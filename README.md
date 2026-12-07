@@ -100,7 +100,7 @@ pacing. To switch to **Off** (Uncapped) or back, select it, choose **Apply**, th
 See the [v1.1 release notes](RELEASE-NOTES-v1.1.md), [v1.0 release notes](RELEASE-NOTES-v1.0.md), and
 [known limitations and ongoing work](KNOWN-ISSUES.md).
 
-The [engine source for this build](https://github.com/Anezium/LookingGlass-PSVita/tree/b7143bcd9f713052b2d0c53e4cf92430b935a058)
+The [engine source for this build](https://github.com/Anezium/LookingGlass-PSVita/tree/1dfe77f75dd7e21ea85316b6dea54a44a94e3e6d)
 is in the Looking Glass Vita fork. The LGPL source and relink bundle and third-party notices accompany the VPK.
 See [Credits and licences](CREDITS.md).
 

@@ -1,19 +1,13 @@
-# Known limitations and ongoing work — v1.0
+# Known limitations and ongoing work — v1.1
 
-## What to expect in v1.0
+## What to expect in v1.1
 
-- **Performance varies by scene.** Busy fights and effects can drop below 30 FPS. In Vita replay tests on a pre-release build, 95% of frames in the measured windows took at most **48.15 ms** in Skool Daze and **43.30 ms** in Pale Realm. These were two samples with a comparison profile before the final Frame Limit and World Map changes. They are not average FPS or measurements of the final VPK.
-- **Loading and brief pauses.** First visits can take longer while shaders are prepared. Some chapter loads take tens of seconds, and boss checkpoints can still cause a short pause. The World Map added about 0.35–0.64 seconds in four paired load tests on Vita. Hollow Hideaway trades some input responsiveness for steadier frame pacing.
-- **Frame limit.** The optional 30 FPS cap is a ceiling. It does not speed up a slow scene. Select **Apply** and restart after changing it.
-- **Rendering differs from PC.** The 3D world is rendered internally at 75% of screen resolution. Fine detail layers are disabled, fog can differ at large surface edges, and dynamic lights do not light the world geometry. Water highlights move, but water does not reflect surrounding scenery. Live in-world camera feeds and mirrors are disabled. The swinging rope animation is simplified, particle counts are capped, and most non-sky background animations remain static.
-- **Game data and saves.** The English 2011 PC data set is the tested base. Other editions and PlayStation TV have not been verified. Original PC saves cannot be imported. Back up your Vita saves before changing builds.
-- **Languages.** French was tested on Vita. German and Spanish packs were tested on a computer only. Changing packs in Game Options requires a restart. See the [installation guide](README.md#optional-languages).
+- **Performance varies by scene.** Heavy encounters (Battle Royale, Jabberwock's Lair, and Blunderbuss blasts) are substantially smoother in v1.1, and Frame Limit now defaults to **30 FPS** for steadier pacing. Very busy scenes can still dip below 30 FPS; you can switch Frame Limit to **Off** (Uncapped) in **Game Options**, select **Apply**, and restart if you prefer uncapped frames.
+- **Loading and shader preparation.** First visits to a chapter can take longer while shaders are prepared and cached. Some chapter loads still take several seconds, and boss checkpoints can cause a brief pause.
+- **Vita rendering budgets.** To keep memory and GPU budgets within PS Vita hardware limits, the 3D world uses per-map internal render scaling, camera portals and mirrors render at low resolution (one recursion level), and dense particle bursts such as the Blunderbuss explosion are budgeted for the Vita GPU. Water highlights animate, while planar water reflections remain omitted.
+- **Game data and saves.** The English 2011 PC data set (`Alice1/bin/base/`) is the tested base. Other PC editions and PlayStation TV have not been verified. Original PC saves cannot be imported. Back up `ux0:data/alice/private/saves/` before updating or switching builds.
+- **Languages.** Optional `.pk3` language packs placed in `ux0:data/alice/base/loc/` are auto-discovered (including European packs such as French, German, Spanish, Dutch, Italian, and Japanese, Central European Windows-1250 packs, and Russian Windows-1251/Cyrillic packs). Changing language in **Game Options** requires selecting **Apply** and restarting. See the [installation guide](README.md#optional-languages).
 
-## What we're working on
+## Reporting an issue
 
-- **Frame pacing in busy fights** without lowering the current render scale. We're using repeatable Vita replays to check changes in Skool Daze and Pale Realm. An experimental change to reuse per-frame buffers has only partial Vita timing coverage and is not included in v1.0.
-- **Load and checkpoint pauses.** We're testing more ways to shorten level setup without increasing peak memory. The latest loading prototype was tested on a computer only and is not included in v1.0.
-- **Visual parity and scene-specific reports.** Rope motion, fog edges, and linked views are candidates for targeted fixes. Earlier reports of smoke drawing through a wall and of a player-camera angle in Fortress of Doors 2 have not been verified on the final build. Neither report is a confirmed v1.0 defect.
-- **More real-hardware coverage.** The exact final executable was tested uncapped on a prepared Vita. A fresh VitaShell installation, a 30 FPS retest on the final executable, an attended play and audio check (including both story films), and German and Spanish pack checks on Vita remain unverified.
-
-If you report an issue, include the chapter or room, what you did just before it, your game language, whether the 30 FPS cap was on, and your Vita model if known. A short clip helps more than an FPS number on its own. Please do not attach game files.
+If you report an issue, include the chapter or room, what you did just before it, your game language, whether the 30 FPS cap was on, and your Vita model if known. A short clip helps more than an FPS number on its own. Please do not attach copyrighted game files.

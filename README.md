@@ -1,9 +1,9 @@
 # American McGee's Alice on PS Vita
 
 An unofficial native port of American McGee's Alice (2000), built on the open-source
-[Looking Glass](https://github.com/looking-glass-project/LookingGlass) engine. **v1.0 is the first public release.**
+[Looking Glass](https://github.com/looking-glass-project/LookingGlass) engine. **v1.1 is the latest release.**
 
-**[Download v1.0 (VPK)](https://github.com/Anezium/Alice-American-McGees-PSVita-Port/releases/tag/v1.0)** | **[Engine Source Code (LookingGlass-PSVita)](https://github.com/Anezium/LookingGlass-PSVita/tree/v1.0)** | **[Known Limitations](KNOWN-ISSUES.md)**
+**[Download v1.1 (VPK)](https://github.com/Anezium/American-McGees-Alice-PSVita-Port/releases/tag/v1.1)** | **[Engine Source Code (LookingGlass-PSVita)](https://github.com/Anezium/LookingGlass-PSVita/tree/v1.1)** | **[Release Notes (v1.1)](RELEASE-NOTES-v1.1.md)** | **[Known Limitations](KNOWN-ISSUES.md)**
 
 The VPK does not include the PC game files or the Sony shader compiler. See [Credits and licences](CREDITS.md)
 for the LiveArea artwork and third-party notices.
@@ -27,7 +27,7 @@ for the LiveArea artwork and third-party notices.
 
 ## Install
 
-1. Download `AmericanMcGeesAlice.vpk` from [Releases](https://github.com/Anezium/Alice-American-McGees-PSVita-Port/releases) and install it with VitaShell.
+1. Download `AmericanMcGeesAlice.vpk` from [Releases](https://github.com/Anezium/American-McGees-Alice-PSVita-Port/releases) and install it with VitaShell. If you already have v1.0 installed, v1.1 installs directly over it (`ALICELG01`, `01.10`) without removing your saves.
 2. Copy these six files from the PC game's `Alice1/bin/base/` directory to `ux0:data/alice/base/`, keeping their names.
 
    | File | Size (bytes) |
@@ -46,13 +46,17 @@ for the LiveArea artwork and third-party notices.
 
 ### Optional languages
 
-English is built into the six base files above. For French, German or Spanish, copy the original pack into
-`ux0:data/alice/base/loc/`: `base_f.pk3` (French), `base_g.pk3` (German) or `base_s.pk3` (Spanish). Keep all six
-base files in `ux0:data/alice/base/`. Checksums for the optional packs are in [INSTALL-CHECK.md](INSTALL-CHECK.md).
+English is built into the six base files above. Place optional localized `.pk3` packs in
+`ux0:data/alice/base/loc/` while keeping all six base files in `ux0:data/alice/base/`:
+
+- Original packs: `base_f.pk3` (French), `base_g.pk3` (German), `base_s.pk3` (Spanish), `base_d.pk3` (Dutch),
+  `base_i.pk3` (Italian), `base_j.pk3` (Japanese). Checksums for verified European packs are in [INSTALL-CHECK.md](INSTALL-CHECK.md).
+- Community translation packs: `.pk3` files in `ux0:data/alice/base/loc/` are auto-discovered, including
+  Windows-1250 Central European subtitles (Czech, Polish, Hungarian, Slovak, Croatian) and Windows-1251 Russian
+  packs (with Cyrillic bitmap font support when shipped inside the pack).
 
 In **Game Options**, set **Language**, select **Apply**, then restart the game. **Auto** uses your Vita's
-system language if its pack is installed and otherwise falls back to English. French was tested on Vita.
-German and Spanish were tested on a computer only. Vita saves can be shared across languages.
+system language if its pack is installed and otherwise falls back to English. Vita saves can be shared across languages.
 
 ## Default controls
 
@@ -71,8 +75,8 @@ German and Spanish were tested on a computer only. Vita saves can be shared acro
 | Start | Pause menu |
 
 The touch screen also works in menus. Use **PS Vita Controls** to remap buttons. **Game Options** includes
-**Always Run**, **Stick Deadzone** and **Frame Limit**. Frame Limit is **Off** by default. To use the optional
-**30 FPS** cap, select it, choose **Apply**, then restart the game.
+**Always Run**, **Stick Deadzone** and **Frame Limit**. Frame Limit defaults to **30 FPS** in v1.1 for steadier
+pacing. To switch to **Off** (Uncapped) or back, select it, choose **Apply**, then restart the game.
 
 ## FAQ and troubleshooting
 
@@ -89,10 +93,10 @@ The touch screen also works in menus. Use **PS Vita Controls** to remap buttons.
 
 ## Release and source
 
-See the [v1.0 release notes](RELEASE-NOTES-v1.0.md) and [known limitations and ongoing work](KNOWN-ISSUES.md). The game does not
-hold 30 fps in all scenes.
+See the [v1.1 release notes](RELEASE-NOTES-v1.1.md), [v1.0 release notes](RELEASE-NOTES-v1.0.md), and
+[known limitations and ongoing work](KNOWN-ISSUES.md).
 
-The [engine source for this build](https://github.com/Anezium/LookingGlass-PSVita/tree/8779401052fe8a0804a0fb1679046dc44d706286)
+The [engine source for this build](https://github.com/Anezium/LookingGlass-PSVita/tree/214d721954f32195824967dd6276aab6c68ad620)
 is in the Looking Glass Vita fork. The LGPL source and relink bundle and third-party notices accompany the VPK.
 See [Credits and licences](CREDITS.md).
 

@@ -24,11 +24,11 @@ Requires the game files from your own English 2011 PC edition bundled with *Alic
 
 | File | Contents | SHA-256 |
 | --- | --- | --- |
-| `AmericanMcGeesAlice.vpk` | Native PS Vita port (`ALICELG01`, version `01.10`) | `6a7d9bdff2aa88c338bd8da581b3a7ca63c188dbfcfccfbdb42c4f7a3d3a4801` |
-| `alice-lgpl-v1.1.tar.gz` | Corresponding LGPL library sources and material to relink the build | `f3901d48c7b26579c22920b303a38cc8e394068c63a834e00e5157bca5c0d872` |
+| `AmericanMcGeesAlice.vpk` | Native PS Vita port (`ALICELG01`, version `01.10`) | `3f8574e95fbb2a9b0ca11bb880646953324a12c2a06f3dd4ce5a9ee5467b0b0d` |
+| `alice-lgpl-v1.1.tar.gz` | Corresponding LGPL library sources and material to relink the build | `24e9815a62a247e2e59b74391ef128098d2d5928874cc840f8020cce5499a496` |
 | `THIRD_PARTY_NOTICES-vita.txt` | Third-party licence and attribution notices | `c66b2a55f3d1060c70bfb7bb30a5eb52f84addf5a5f25950f67b8e92e8b81706` |
-| `SHA256SUMS` | Checksums for these three files | `d31d6d8b9a9ce95ac7c807e774b1934065b78635bde63e3e0a61716d23002c4f` |
+| `SHA256SUMS` | Checksums for these three files | `567bb40ce2ed67b451db50ffa17247e30dee9a5f186b222cd74bd4298b1c3ef0` |
 
-[Engine source at the v1.1 release commit (`214d7219`)](https://github.com/Anezium/LookingGlass-PSVita/tree/214d721954f32195824967dd6276aab6c68ad620) · [Known limitations](https://github.com/Anezium/American-McGees-Alice-PSVita-Port/blob/main/KNOWN-ISSUES.md)
+[Engine source at the v1.1 release commit (`b7143bcd`)](https://github.com/Anezium/LookingGlass-PSVita/tree/b7143bcd9f713052b2d0c53e4cf92430b935a058) · [Known limitations](https://github.com/Anezium/American-McGees-Alice-PSVita-Port/blob/main/KNOWN-ISSUES.md)
 
 *American McGee's Alice* belongs to Electronic Arts. This project is not affiliated with or endorsed by Electronic Arts, Sony, or the Looking Glass project.

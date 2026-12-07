@@ -8,12 +8,16 @@ An unofficial native port of American McGee's Alice (2000), built on the open-so
 The VPK does not include the PC game files or the Sony shader compiler. See [Credits and licences](CREDITS.md)
 for the LiveArea artwork and third-party notices.
 
-## Screenshots (captured on PS Vita)
+## Screenshots
+
+Captured directly on PS Vita hardware (`960×544` native resolution):
 
 | | |
 | :---: | :---: |
-| ![Mad Hatter boss arena on PS Vita](screenshots/gameplay-mad-hatter.png)<br>*Mad Hatter boss arena* | ![Queen of Hearts throne room on PS Vita](screenshots/gameplay-queens-lair.png)<br>*Queen of Hearts' throne room* |
-| ![Original PC World Map loading screen on PS Vita](screenshots/world-map-loading.png)<br>*Original PC World Map loading screen* | ![Cheshire Cat dialogue with French subtitles on PS Vita](screenshots/dialogue-french-subtitles.png)<br>*Cheshire Cat dialogue (French pack)* |
+| ![Royal Grounds on PS Vita](media/screenshot-01-royal-grounds.png)<br>*Royal Grounds* | ![Jabberwock boss fight on PS Vita](media/screenshot-02-jabberwock.png)<br>*Jabberwock's Lair* |
+| ![Mad Hatter boss arena on PS Vita](media/screenshot-03-mad-hatter.png)<br>*Mad Hatter boss arena* | ![Rotating mirror portal in The Keep on PS Vita](media/screenshot-04-keep-mirror.png)<br>*Live mirror portal — The Keep* |
+| ![Live mirror reflection in Mad Hatter's Domain on PS Vita](media/screenshot-05-hatter-mirror.png)<br>*Live mirror reflection — Mad Hatter's Domain* | ![Camera portal doorway in Skool's Out on PS Vita](media/screenshot-06-skool-portal.png)<br>*Camera portal — Skool's Out* |
+| ![Mushroom cavern on PS Vita](media/screenshot-07-mushroom-cavern.png)<br>*Centipede cavern* | ![Pale Realm checkered courtyard on PS Vita](media/screenshot-08-pale-realm.png)<br>*Pale Realm* |
 
 ## What you need
 
@@ -96,7 +100,7 @@ pacing. To switch to **Off** (Uncapped) or back, select it, choose **Apply**, th
 See the [v1.1 release notes](RELEASE-NOTES-v1.1.md), [v1.0 release notes](RELEASE-NOTES-v1.0.md), and
 [known limitations and ongoing work](KNOWN-ISSUES.md).
 
-The [engine source for this build](https://github.com/Anezium/LookingGlass-PSVita/tree/214d721954f32195824967dd6276aab6c68ad620)
+The [engine source for this build](https://github.com/Anezium/LookingGlass-PSVita/tree/b7143bcd9f713052b2d0c53e4cf92430b935a058)
 is in the Looking Glass Vita fork. The LGPL source and relink bundle and third-party notices accompany the VPK.
 See [Credits and licences](CREDITS.md).
 

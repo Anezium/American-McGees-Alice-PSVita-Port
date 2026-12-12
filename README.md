@@ -1,9 +1,9 @@
 # American McGee's Alice on PS Vita
 
-An unofficial native port of American McGee's Alice (2000), built on the open-source
-[Looking Glass](https://github.com/looking-glass-project/LookingGlass) engine. The original PS Vita port is by **Anezium**,
-based on work by **skulitom** and the Looking Glass contributors, with code
-from **periodicalpanda**'s PS5 port. See [NOTICE](NOTICE).
+This unofficial native port of American McGee's Alice (2000) runs on
+[Looking Glass](https://github.com/looking-glass-project/LookingGlass), the open-source engine by **skulitom** and contributors.
+**Anezium** created the [original PS Vita port](https://github.com/Anezium/LookingGlass-PSVita),
+which uses code from [periodicalpanda's PS5 port](https://github.com/periodicalpanda/LookingGlass-PS5). See [NOTICE](NOTICE).
 
 The v1.0 and v1.1 downloads have been withdrawn. Their source tags remain available.
 

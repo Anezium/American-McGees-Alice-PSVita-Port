@@ -2,7 +2,11 @@
 
 ## Port attribution
 
-See [NOTICE](NOTICE) for the original engine, Vita and PS5 credits.
+**Anezium** built the [original PS Vita port](https://github.com/Anezium/LookingGlass-PSVita)
+on [Looking Glass](https://github.com/looking-glass-project/LookingGlass) by **skulitom** and contributors.
+It includes work from [periodicalpanda's PS5 port](https://github.com/periodicalpanda/LookingGlass-PS5).
+See [NOTICE](NOTICE) for the full attribution.
+
 The v1.0 and v1.1 engine sources retain their MIT terms. For later builds,
 consult [the engine licensing terms](https://github.com/Anezium/LookingGlass-PSVita/blob/vita/LEGAL.md#playstation-vita-port)
 and the notices supplied with the build. New Vita contributions by Anezium

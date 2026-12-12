@@ -1,9 +1,13 @@
 # American McGee's Alice on PS Vita
 
 An unofficial native port of American McGee's Alice (2000), built on the open-source
-[Looking Glass](https://github.com/looking-glass-project/LookingGlass) engine. **v1.1 is the latest release.**
+[Looking Glass](https://github.com/looking-glass-project/LookingGlass) engine. The original PS Vita port is by **Anezium**,
+based on work by **skulitom** and the Looking Glass contributors, with code
+from **periodicalpanda**'s PS5 port.
 
-**[Download v1.1 (VPK)](https://github.com/Anezium/American-McGees-Alice-PSVita-Port/releases/tag/v1.1)** | **[Engine Source Code (LookingGlass-PSVita)](https://github.com/Anezium/LookingGlass-PSVita/tree/v1.1)** | **[Release Notes (v1.1)](RELEASE-NOTES-v1.1.md)** | **[Known Limitations](KNOWN-ISSUES.md)**
+The v1.0 and v1.1 downloads have been withdrawn. Their source tags remain available.
+
+**[Engine Source Code (LookingGlass-PSVita)](https://github.com/Anezium/LookingGlass-PSVita/tree/v1.1)** | **[Release Notes (v1.1)](RELEASE-NOTES-v1.1.md)** | **[Known Limitations](KNOWN-ISSUES.md)**
 
 The VPK does not include the PC game files or the Sony shader compiler. See [Credits and licences](CREDITS.md)
 for the LiveArea artwork and third-party notices.
@@ -31,7 +35,7 @@ Captured directly on PS Vita hardware (`960×544` native resolution):
 
 ## Install
 
-1. Download `AmericanMcGeesAlice.vpk` from [Releases](https://github.com/Anezium/American-McGees-Alice-PSVita-Port/releases) and install it with VitaShell. If you already have v1.0 installed, v1.1 installs directly over it (`ALICELG01`, `01.10`) without removing your saves.
+1. If you already have `AmericanMcGeesAlice.vpk`, install it with VitaShell. If you already have v1.0 installed, v1.1 installs directly over it (`ALICELG01`, `01.10`) without removing your saves.
 2. Copy these six files from the PC game's `Alice1/bin/base/` directory to `ux0:data/alice/base/`, keeping their names.
 
    | File | Size (bytes) |

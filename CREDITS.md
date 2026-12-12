@@ -1,5 +1,13 @@
 # Credits and licences
 
+## Port attribution
+
+See [NOTICE](NOTICE) for the original engine, Vita and PS5 credits.
+The v1.0 and v1.1 engine sources retain their MIT terms. For later builds,
+consult [the engine licensing terms](https://github.com/Anezium/LookingGlass-PSVita/blob/vita/LEGAL.md#playstation-vita-port)
+and the notices supplied with the build. New Vita contributions by Anezium
+under Apache 2.0 carry the applicable NOTICE attributions.
+
 ## Engine
 
 This port is built on [Looking Glass](https://github.com/looking-glass-project/LookingGlass) by the Looking Glass

@@ -1,5 +1,9 @@
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/threadmgr.h>
+#ifdef ALICE_DEVICE_TEST
+#include <psp2/kernel/processmgr.h>
+#include <psp2/power.h>
+#endif
 #include "q_shared.h"
 #include "client.h"
 
@@ -7,10 +11,46 @@ unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
 extern void Vita_OpenLog( void );
 extern unsigned Vita_PresentCount( void );
 
+#ifdef ALICE_DEVICE_TEST
+// Time completed engine frames, not GPU commands or the simulation clock.
+static unsigned intervals[1024], sampleCount;
+static uint64_t activeStart, previous;
+
+static int measure_frame( void ) {
+	static unsigned lastPresent;
+	unsigned presented = Vita_PresentCount();
+	uint64_t now = sceKernelGetProcessTimeWide();
+	if ( !activeStart ) {
+		activeStart = now;
+		Com_Printf( "DEVICE: ARM=%d GPU=%d bus=%d MHz\n", scePowerGetArmClockFrequency(),
+		            scePowerGetGpuClockFrequency(), scePowerGetBusClockFrequency() );
+	}
+	if ( now - activeStart >= 5000000 && presented != lastPresent ) {
+		if ( previous )
+			intervals[sampleCount++] = (unsigned)( now - previous );
+		previous = now;
+	}
+	lastPresent = presented;
+	if ( now - activeStart < 25000000 && sampleCount < sizeof( intervals ) / sizeof( intervals[0] ) )
+		return 0;
+	if ( !sampleCount )
+		Sys_Error( "No active frame intervals" );
+	for ( unsigned i = 0; i < sampleCount; ++i )
+		Com_Printf( "DEVICE: interval_us=%u\n", intervals[i] );
+	return 1;
+}
+#endif
+
 static int run_engine( SceSize length, void *arg ) {
 	static char startup[1024] =
 		"+set r_mode -1 +set r_primitives 2 +set r_smp 0 +set r_supersample 1 "
 		"+set r_ignoreGLErrors 1 +set com_maxfps 30 +set com_introplayed 1";
+#ifdef ALICE_DEVICE_TEST
+	char map[MAX_QPATH] = "hatter1";
+	const int test = 0;
+	// Read the installed PK3s as a secondary search root, never a write root.
+	strcat( startup, " +set developer 1 +set fs_cdpath ux0:data/alice +set fs_copyfiles 0" );
+#else
 	// Only the isolated runner adds this marker after unpacking the VPK.
 	char map[MAX_QPATH] = { 0 };
 	SceUID test = sceIoOpen( "app0:boot-test", SCE_O_RDONLY, 0 );
@@ -22,6 +62,7 @@ static int run_engine( SceSize length, void *arg ) {
 		if ( n )
 			strcat( startup, " +set developer 1" );
 	}
+#endif
 	Loc_Init();
 	Sys_Print( "VITA: Com_Init\n" );
 	Com_Init( startup );
@@ -40,20 +81,40 @@ static int run_engine( SceSize length, void *arg ) {
 		if ( frame == 1 )
 			Sys_Print( "VITA: first Com_Frame returned\n" );
 		if ( map[0] ) {
+#ifdef ALICE_DEVICE_TEST
+			if ( frame > 2400 )
+#else
 			if ( frame > 600 )
+#endif
 				Sys_Error( "Timed out waiting for active snapshots, state=%d", cls.state );
-			if ( cls.state != CA_ACTIVE || !cl.snap.valid || cl.snap.serverTime <= lastTime )
+			if ( cls.state != CA_ACTIVE || !cl.snap.valid )
 				continue;
-			lastTime = cl.snap.serverTime;
-			if ( !snapshots ) {
-				firstPresent = Vita_PresentCount();
-				firstTime = lastTime;
+#ifdef ALICE_DEVICE_TEST
+			int done = measure_frame();
+#endif
+			if ( cl.snap.serverTime > lastTime ) {
+				lastTime = cl.snap.serverTime;
+				if ( !snapshots ) {
+					firstPresent = Vita_PresentCount();
+					firstTime = lastTime;
+				}
+				++snapshots;
+#ifdef ALICE_DEVICE_TEST
+				if ( snapshots % 20 == 1 )
+#endif
+					Com_Printf( "VITA: active snapshot %d time=%d entities=%d\n",
+					            cl.snap.messageNum, lastTime, cl.snap.numEntities );
 			}
-			Com_Printf( "VITA: active snapshot %d time=%d entities=%d\n",
-			            cl.snap.messageNum, lastTime, cl.snap.numEntities );
-			// Some maps start with a multi-second fade from black.
-			if ( ++snapshots < 30 || lastTime - firstTime < 5000 )
+#ifdef ALICE_DEVICE_TEST
+			if ( !done )
 				continue;
+			if ( snapshots < 30 || lastTime - firstTime < 5000 )
+				Sys_Error( "Simulation did not progress" );
+#else
+			// Some maps start with a multi-second fade from black.
+			if ( snapshots < 30 || lastTime - firstTime < 5000 )
+				continue;
+#endif
 		} else if ( frame < 12 ) {
 			continue;
 		}

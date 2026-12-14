@@ -28,6 +28,7 @@ typedef struct {
 } Frame;
 typedef struct {
     void *base;
+    int paced;
 #ifdef ALICE_DEVICE_TEST
     unsigned submission;
     uint64_t frame_start;
@@ -57,6 +58,9 @@ static struct {
     int initialized, in_scene, pending;
     int pacing;
     unsigned frame_vcount;
+    // Owned by the serial display callback until DisplayQueueFinish.
+    unsigned display_vcount;
+    int display_paced;
     SceGxmContext *ctx;
     SceGxmRenderTarget *target;
     SceGxmDepthStencilSurface depth;
@@ -172,13 +176,21 @@ static void display(const void *payload) {
     fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
     fb.width = AG_WIDTH;
     fb.height = AG_HEIGHT;
-    int rc = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+    // The CPU starts every other refresh. A late GPU frame must not be
+    // followed by a one-refresh flash if the next frame is ready early.
+    // Wait only on that edge. NEXTFRAME already accounts for one refresh.
+    int rc = 0;
+    if (flip->paced && g.display_paced && sceDisplayGetVcount() == g.display_vcount)
+        rc = sceDisplayWaitVblankStart();
+    if (rc >= 0) rc = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
     if (rc >= 0) rc = sceDisplayWaitVblankStart();
     if (rc < 0) atomic_store(&display_error, rc);
+    g.display_paced = flip->paced;
+    g.display_vcount = sceDisplayGetVcount();
 #ifdef ALICE_DEVICE_TEST
     unsigned slot = flip->submission % DISPLAY_HISTORY;
     displayed[slot].submission = flip->submission;
-    displayed[slot].vcount = sceDisplayGetVcount();
+    displayed[slot].vcount = g.display_vcount;
     displayed[slot].elapsed = flip->frame_start ? sceKernelGetProcessTimeWide() - flip->frame_start : 0;
 #endif
 }
@@ -477,7 +489,7 @@ int gxm_draw(const Draw *d) {
 int gxm_present(void) {
     TRY(begin_scene());
     Frame *f = &g.frames[g.back];
-    Flip flip = { .base=f->pixels };
+    Flip flip = { .base=f->pixels, .paced=g.pacing };
 #ifdef ALICE_DEVICE_TEST
     flip.submission = g.serial;
     flip.frame_start = frame_start;

@@ -2,6 +2,7 @@
 // Consume the renderer's existing qgl dispatch table, not a GL context.
 #include "tr_local.h"
 #include "device.h"
+#include "pack.h"
 
 resolution_t g_ValidResolutions[MAX_VALID_RESOLUTIONS] = { { AG_WIDTH, AG_HEIGHT } };
 int g_ValidFrequencies[MAX_VALID_FREQUENCIES] = { 60 };
@@ -242,27 +243,24 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
     if (mode != GL_TRIANGLES || type != GL_INDEX_TYPE || count % 3 || !s.xyz.data)
         Sys_Error("Unexpected GXM indexed draw");
     const glIndex_t *src = elements;
-    unsigned nv = 0;
-    for (int i = 0; i < count; ++i) {
-        if (src[i] >= SHADER_MAX_VERTEXES) Sys_Error("GXM index out of range");
-        if (src[i] >= nv) nv = src[i]+1;
-    }
+    unsigned hi = highest_index(src, count);
+    if (hi >= SHADER_MAX_VERTEXES) Sys_Error("GXM index out of range");
+    unsigned nv = hi + 1;
     Vertex *v;
     uint16_t *idx;
     stream(nv, count, &v, &idx);
-    for (int i = 0; i < count; ++i) idx[i] = src[i];
-    for (unsigned i = 0; i < nv; ++i) {
-        memcpy(v[i].xyz, s.xyz.data + i*s.xyz.stride, 12);
-        if (s.texture[0] && s.env[0] == GL_REPLACE) memset(v[i].rgba, 255, 4);
-        else memcpy(v[i].rgba, s.rgba.enabled && s.rgba.data ?
-                    s.rgba.data + i*s.rgba.stride : s.vertex.rgba, 4);
-        for (int j = 0; j < 2; ++j) {
-            Array *uv = &s.uv[j];
-            if (s.texture[j] && uv->enabled && uv->data)
-                memcpy(v[i].uv[j], uv->data + i*uv->stride, 8);
-            else memcpy(v[i].uv[j], s.vertex.uv[j], 8);
-        }
-    }
+    stream_indices(idx, src, count);
+    static const byte white[] = {255,255,255,255};
+    Array color = s.rgba, uv[2] = {s.uv[0], s.uv[1]};
+    if (s.texture[0] && s.env[0] == GL_REPLACE) color = (Array){white, 0, 1};
+    else if (!color.enabled || !color.data) color = (Array){s.vertex.rgba, 0, 1};
+    for (int j = 0; j < 2; ++j)
+        if (!s.texture[j] || !uv[j].enabled || !uv[j].data)
+            uv[j] = (Array){(byte *)s.vertex.uv[j], 0, 1};
+    int padded = s.xyz.stride == sizeof(tess.xyz[0]) &&
+                 sizeof(tess.xyz[0]) == 16 && s.xyz.data == (byte *)tess.xyz;
+    stream_vertices(v, nv, s.xyz.data, s.xyz.stride, padded, color.data, color.stride,
+                    uv[0].data, uv[0].stride, uv[1].data, uv[1].stride);
     submit(count, 1);
 }
 

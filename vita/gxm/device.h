@@ -9,8 +9,9 @@ enum { BF_ZERO, BF_ONE, BF_SRC, BF_INV_SRC, BF_DST, BF_INV_DST,
 enum { DEPTH_ALWAYS, DEPTH_LEQUAL, DEPTH_EQUAL };
 enum { CULL_OFF, CULL_FRONT, CULL_BACK };
 typedef struct {
-    float xyz[3], uv[2][2];
+    float xyz[3];
     uint8_t rgba[4];
+    float uv[2][2];
 } Vertex;
 typedef struct {
     float matrix[16], viewport[6], compare[2];

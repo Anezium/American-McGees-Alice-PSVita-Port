@@ -2,6 +2,7 @@
 #include <psp2/io/stat.h>
 #include "server.h"
 #include "client.h"
+#include "gxm/pack.h"
 
 _Static_assert( sizeof( void * ) == 4 && sizeof( qboolean ) == 4, "PC module ABI" );
 
@@ -44,6 +45,31 @@ static int platform_checks( void ) {
 }
 
 static int engine_checks( void ) {
+	uint32_t inputs[35];
+	uint16_t indices[36];
+	for ( unsigned n = 1; n <= 35; ++n ) {
+		for ( unsigned i = 0; i < n; ++i ) inputs[i] = i * 31;
+		indices[n] = 0xabcd;
+		stream_indices( indices, inputs, n );
+		if ( indices[n] != 0xabcd || highest_index( inputs, n ) != (n - 1) * 31 )
+			return report( "ARM index tail failed\n", 13 );
+		for ( unsigned i = 0; i < n; ++i )
+			if ( indices[i] != inputs[i] ) return report( "ARM index copy failed\n", 14 );
+		inputs[n / 2] = UINT32_MAX;
+		if ( highest_index( inputs, n ) != UINT32_MAX ) return report( "ARM index bound failed\n", 15 );
+	}
+	uint8_t attrib[192];
+	Vertex out[9];
+	for ( unsigned i = 0; i < sizeof(attrib); ++i ) attrib[i] = 1 + i * 7;
+	for ( unsigned mask = 0; mask < 16; ++mask ) {
+		unsigned ps = mask & 1 ? 16 : 12, cs = mask & 2 ? 4 : 0;
+		unsigned us = mask & 4 ? 8 : 0, ls = mask & 8 ? 16 : 0;
+		stream_vertices( out, 9, attrib, ps, ps == 16, attrib+1, cs, attrib+2, us, attrib+4, ls );
+		for ( unsigned i = 0; i < 9; ++i )
+			if ( memcmp( out[i].xyz, attrib + i*ps, 12 ) || memcmp( out[i].rgba, attrib+1 + i*cs, 4 ) ||
+				 memcmp( out[i].uv[0], attrib+2 + i*us, 8 ) || memcmp( out[i].uv[1], attrib+4 + i*ls, 8 ) )
+				return report( "ARM vertex layout failed\n", 16 );
+	}
 	vec3_t lo = { -1, -1, -1 }, hi = { 1, 1, 1 };
 	cplane_t plane = { { -1, 2, -3 }, -6 };
 	if ( BoxOnPlaneSide( lo, hi, &plane ) != 1 )

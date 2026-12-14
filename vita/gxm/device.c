@@ -375,7 +375,7 @@ static int allocate_pixels(Texture *t, unsigned bytes) {
     return rejected("texture pool exhausted", -1, __LINE__);
 }
 
-int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba) {
+int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_only) {
     VALID(id < AG_TEXTURES && w && h && w <= 4096 && h <= 4096 && rgba);
     acquire_resources();
     Texture *t = &g.textures[id];
@@ -389,7 +389,9 @@ int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba) {
     if (pitch == w) memcpy(dst, rgba, w*h*4);
     else for (unsigned y = 0; y < h; ++y)
         memcpy(dst + y*pitch*4, (const uint8_t *)rgba + y*w*4, w*4);
-    TRY(sceGxmTextureInitLinear(&t->descriptor, dst, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, w, h, 1));
+    SceGxmTextureFormat format = rgb_only ? SCE_GXM_TEXTURE_FORMAT_X8U8U8U8_1BGR
+                                         : SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;
+    TRY(sceGxmTextureInitLinear(&t->descriptor, dst, format, w, h, 1));
     TRY(sceGxmTextureSetMinFilter(&t->descriptor, SCE_GXM_TEXTURE_FILTER_LINEAR));
     TRY(sceGxmTextureSetMagFilter(&t->descriptor, SCE_GXM_TEXTURE_FILTER_LINEAR));
     return 0;
@@ -406,7 +408,7 @@ int gxm_open(void) {
     TRY(init_frames());
     TRY(init_programs());
     const uint32_t white = 0xffffffff;
-    return gxm_upload(0, 1, 1, &white);
+    return gxm_upload(0, 1, 1, &white, 0);
 }
 
 int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices) {

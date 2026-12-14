@@ -20,7 +20,7 @@ typedef struct {
 
 int gxm_open(void);
 void gxm_close(void);
-int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba);
+int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_only);
 void gxm_delete(unsigned id);
 int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices);
 int gxm_draw(const Draw *draw);

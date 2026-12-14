@@ -113,7 +113,10 @@ COMMAND(TexImage2D, GLenum target, GLint level, GLint internal, GLsizei w, GLsiz
         GLint border, GLenum format, GLenum type, const GLvoid *pixels) {
     if (level) return;
     unsigned id = s.bound[s.unit];
-    if (!id || format != GL_RGBA || type != GL_UNSIGNED_BYTE || gxm_upload(id, w, h, pixels))
+    // The RoQ decoder supplies RGB in four-byte cells with a zero padding
+    // byte. The requested internal format, not that padding, sets opacity.
+    int rgb = internal == 3 || internal == GL_RGB || internal == GL_RGB5 || internal == GL_RGB8;
+    if (!id || format != GL_RGBA || type != GL_UNSIGNED_BYTE || gxm_upload(id, w, h, pixels, rgb))
         Sys_Error("GXM upload failed: id=%u size=%dx%d format=%x", id, w, h, format);
 }
 COMMAND(TexParameterf, GLenum target, GLenum name, GLfloat value) {

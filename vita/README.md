@@ -11,7 +11,7 @@ with GCC 15.2.0), vitaGL, vitaShaRK, SceShaccCgExt and mathneon:
 
 ```sh
 export VITASDK="$HOME/vitasdk"
-make -C vita -j6 check game
+make -C vita -j6 check game gxm
 ```
 
 For the runtime test use the SDL frontend of Vita3K, Python 3, Vulkan and
@@ -22,8 +22,11 @@ export VITA3K="$HOME/wemino-gxm-2601213/AppDir/AppRun"
 export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
 bash vita/smoke.sh
 
-# The following tests also need the local PC installation and shader compiler.
+# Native GXM: local data, no guest shader compiler.
 export ALICE_BASE=/mnt/e/alice-host/alice1-ref/bin/base
+BOOT_MAP=hatter1 BOOT_TIMEOUT=180 bash vita/smoke.sh gxm
+
+# Reference only: vitaGL requires a guest shader compiler.
 export SHACCCG="$HOME/wemino-gxm-2601213/fs/ur0/data/libshacccg.suprx"
 bash vita/boot.sh
 BOOT_MAP=gvillage BOOT_TIMEOUT=150 bash vita/boot.sh
@@ -47,6 +50,9 @@ parity test or an FPS measurement. The normal VPK has no automatic exit.
 
 ## What is built
 
+- `build/gxm.vpk` (`ALDCP0002`): native GXM engine. `build/native/game.elf`
+  and `game.map` in the same native directory provide symbols and link evidence.
+  The target checks `sceGxmDraw` and rejects GL and runtime compiler linkage.
 - `build/engine.vpk` (`ALDCP0001`): engine, server, both game modules and
   the Vita platform adapters. `game.elf` is the corresponding symbolized ELF.
   The guest writes `ux0:data/alice-decomp/engine.log`; the host log is
@@ -61,6 +67,33 @@ parity test or an FPS measurement. The normal VPK has no automatic exit.
   plane tests, reciprocal square root and stereo sample conversion. It validates
   the export tables twice without calling game initialization or loading a map.
 
+## Native graphics
+
+`gxm/adapter.c` consumes the engine's qgl dispatch after stage evaluation,
+including indexed positions, colors, two UV sets, model and projection
+matrices, as well as immediate sky strips and UI quads. Shared renderer
+sources still use vitaGL headers for types and tokens. No GL implementation
+is linked into the native VPK. `gxm/device.c` uses SDK enum sizes and submits
+live batches directly to SceGxm. The context and paired Cg/GXP programs
+come from the local GPL-2.0-only wemino-gxm prototype at `b5579bb`.
+The build embeds the precompiled GXP files, not the Cg text. Shader edits
+require recompilation before packaging. No scene dumps are used.
+
+The 12 MiB stream is fenced at presentation. The 88 MiB texture pool reuses
+pages only after the last referencing scene finishes. This first path uses
+linear base-level filtering, modulation and a subset of alpha comparisons.
+Multi-texture cutouts have a fixed 0.5 threshold. Extended texture combiners,
+fixed-function fog, stencil shadows, user clip planes, scissor, debug lines
+and synchronous framebuffer readback are not implemented. Long sessions,
+map transitions and worst-case memory usage still need qualification.
+
+The native map test requires multiple completed presents with indexed,
+textured perspective draws after the first active snapshot. `ten_ms` is
+elapsed guest time over ten consecutive 3D frame intervals, including
+the engine cap and emulator overhead, not GPU time. Optional `CAPTURE_AT=45`
+writes one private `display.png` in the ignored run directory once at least
+45 snapshots and a non-flat frame are observed. Leave it unset for timing.
+
 ## Boundaries
 
 The linker resolves each module's COMDATs before localizing all definitions
@@ -72,8 +105,7 @@ objects use variable-width enums; the resulting linker warning is expected.
 Audit any SDK structs containing enums before passing them across that boundary.
 
 The default data root is `ux0:data/alice-decomp`, separate from the Rust port.
-The desktop command stream uses a vitaGL bridge at 960x544, not the native
-GXM renderer experiment. The loading screen uses a clear instead of embedded
+Both graphics targets render at 960x544. The loading screen uses a clear instead of embedded
 PC art. Debug stipple, desktop launch, external networking and PC achievements
 are unavailable. The audio thread consumes stereo PCM from the software WAV
 mixer at 48 kHz; MP3, streamed music and cinematic audio are not implemented.

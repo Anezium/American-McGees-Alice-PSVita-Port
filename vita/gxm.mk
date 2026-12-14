@@ -1,9 +1,9 @@
 native := $(BUILD)/native
 shaders := paint_v world_v paint_f clip_f world_f cut_f
-native_objs := $(addprefix $(BUILD)/,main.o runtime.o audio.o combined.o) \
+native_objs := $(native)/main.o $(addprefix $(BUILD)/,runtime.o audio.o combined.o) \
   $(native)/adapter.o $(native)/device.o $(addprefix $(native)/,$(addsuffix .o,$(shaders)))
 native_libs := -lSceAudio_stub -lSceCtrl_stub -lSceDisplay_stub -lSceGxm_stub \
-  -lSceSysmem_stub -lSceSysmodule_stub -lSceIofilemgr_stub -lSceLibKernel_stub -lm
+  -lSceSysmem_stub -lSceSysmodule_stub -lSceIofilemgr_stub -lSceLibKernel_stub -lScePower_stub -lm
 
 .PHONY: gxm
 gxm: $(BUILD)/gxm.vpk
@@ -39,20 +39,21 @@ $(BUILD)/gxm.vpk: $(native)/game.elf ../COPYING.txt
 	vita-mksfoex -s TITLE_ID=ALDCP0002 'Alice - Native GXM' $(native)/param.sfo
 	vita-pack-vpk -s $(native)/param.sfo -b $(native)/eboot.bin -a ../COPYING.txt=COPYING.txt $@
 
--include $(native)/adapter.d $(native)/device.d
+-include $(native)/main.d $(native)/adapter.d $(native)/device.d
 
 # Private physical benchmark; never package the autostart entry in either VPK.
 .PHONY: gxm-device
 gxm-device: $(BUILD)/hardware/eboot.bin
 
-$(BUILD)/hardware/main.o: main.c gxm.mk
+$(BUILD)/hardware/main.o: main_flags := -DALICE_DEVICE_TEST
+$(native)/main.o $(BUILD)/hardware/main.o: main.c gxm.mk
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -DALICE_DEVICE_TEST -c $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DALICE_NATIVE_GXM $(main_flags) -c $< -o $@
 
 $(BUILD)/hardware/game.elf: $(BUILD)/hardware/main.o $(BUILD)/hardware/device.o \
-  $(filter-out $(BUILD)/main.o $(native)/device.o,$(native_objs)) gxm.mk module-gap.ld
+  $(filter-out $(native)/main.o $(native)/device.o,$(native_objs)) gxm.mk module-gap.ld
 	$(CXX) $(ARCH) -Wl,-q,--gc-sections,-Map=$(@D)/game.map,-T,module-gap.ld -o $@ \
-	  $(filter %.o,$^) -Wl,--start-group $(native_libs) -lScePower_stub -Wl,--end-group
+	  $(filter %.o,$^) -Wl,--start-group $(native_libs) -Wl,--end-group
 	! grep -Eq 'lib(vitaGL|vitashark|SceShaccCg)' $(@D)/game.map
 
 $(BUILD)/hardware/eboot.bin: $(BUILD)/hardware/game.elf

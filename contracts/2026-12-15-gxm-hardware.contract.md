@@ -13,7 +13,10 @@ Measure the live native engine on a physical Vita in hatter1. Keep the
 emulator VPK and the owner's original game installation unchanged.
 
 # Non-goals
-No permanent installation, clocks changes, firmware changes or reboots.
+No permanent installation, persistent power settings, firmware changes or reboots.
+After the stock run the owner requested the Looking Glass profile. Request
+444/222/222/166 MHz (ARM, bus, GPU, Xbar) inside the GXM process and
+record the clock readbacks during the same test.
 
 # Constraints and plan
 Reserve the shared slot, verify closed LiveArea and back up owner files.

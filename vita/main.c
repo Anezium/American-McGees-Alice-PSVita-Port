@@ -1,8 +1,10 @@
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/threadmgr.h>
+#ifdef ALICE_NATIVE_GXM
+#include <psp2/power.h>
+#endif
 #ifdef ALICE_DEVICE_TEST
 #include <psp2/kernel/processmgr.h>
-#include <psp2/power.h>
 #include "gxm/device.h"
 #endif
 #include "q_shared.h"
@@ -11,6 +13,30 @@
 unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
 extern void Vita_OpenLog( void );
 extern unsigned Vita_PresentCount( void );
+
+#ifdef ALICE_NATIVE_GXM
+// Same process-level requests as Looking Glass. Report the effective values
+// separately so a system override never passes for a measurement at this profile.
+static void log_clocks( const char *phase ) {
+	char line[192];
+	snprintf( line, sizeof( line ), "CLOCKS: phase=%s arm=%d bus=%d gpu=%d xbar=%d battery=%d ac=%d\n",
+	          phase, scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(),
+	          scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency(),
+	          scePowerGetBatteryLifePercent(), scePowerIsPowerOnline() );
+	Sys_Print( line );
+}
+
+static void startup_clocks( void ) {
+	char line[128];
+	int arm = scePowerSetArmClockFrequency( 444 );
+	int bus = scePowerSetBusClockFrequency( 222 );
+	int gpu = scePowerSetGpuClockFrequency( 222 );
+	int xbar = scePowerSetGpuXbarClockFrequency( 166 );
+	snprintf( line, sizeof( line ), "CLOCKS: set_rc=%d,%d,%d,%d\n", arm, bus, gpu, xbar );
+	Sys_Print( line );
+	log_clocks( "startup" );
+}
+#endif
 
 #ifdef ALICE_DEVICE_TEST
 // Time completed engine frames, not GPU commands or the simulation clock.
@@ -24,8 +50,7 @@ static int measure_frame( void ) {
 	uint64_t now = sceKernelGetProcessTimeWide();
 	if ( !activeStart ) {
 		activeStart = now;
-		Com_Printf( "DEVICE: ARM=%d GPU=%d bus=%d MHz\n", scePowerGetArmClockFrequency(),
-		            scePowerGetGpuClockFrequency(), scePowerGetBusClockFrequency() );
+		log_clocks( "active" );
 	}
 	if ( now - activeStart >= 5000000 && presented != lastPresent ) {
 		if ( previous ) {
@@ -39,6 +64,7 @@ static int measure_frame( void ) {
 		return 0;
 	if ( !sampleCount )
 		Sys_Error( "No active frame intervals" );
+	log_clocks( "end" );
 	for ( unsigned i = 0; i < sampleCount; ++i )
 		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u\n",
 		            intervals[i], timing[i].scene_us, timing[i].finish_us, timing[i].queue_us );
@@ -134,6 +160,9 @@ static int run_engine( SceSize length, void *arg ) {
 
 int main( void ) {
 	Vita_OpenLog();
+#ifdef ALICE_NATIVE_GXM
+	startup_clocks();
+#endif
 	Sys_Print( "VITA: entered main\n" );
 	// Map loading nests large stack frames (patch subdivision alone uses 187 KB).
 	SceUID engine = sceKernelCreateThread( "AliceEngine", run_engine, 0x10000100,

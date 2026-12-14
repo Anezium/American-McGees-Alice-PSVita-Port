@@ -114,7 +114,7 @@ typedef struct
 	clipHandle_t ( *CM_InlineModel )( int index ); // 0 = world, 1+ = bmodels
 	int ( *CM_NumInlineModels )( void );
 	int ( *CM_PointContents )( const vec3_t p, int headnode );
-	int ( *CM_TransformedPointContents )( const vec3_t p, int headnode, vec3_t origin, vec3_t angles );
+	int ( *CM_TransformedPointContents )( const vec3_t p, int headnode, const vec3_t origin, const vec3_t angles );
 	void ( *CM_BoxTrace )( trace_t *results, const vec3_t start, const vec3_t end,
 		const vec3_t mins, const vec3_t maxs,
 		int headnode, int brushmask, qboolean cylinder );
@@ -170,9 +170,9 @@ typedef struct
 	qhandle_t ( *R_RegisterSkin )( const char *name );
 	qhandle_t ( *R_RegisterShader )( const char *name );
 	qhandle_t ( *R_RegisterShaderNoMip )( const char *name );
-	void ( *R_AddRefEntityToScene )( refEntity_t *ent );
-	void ( *R_AddRefSpriteToScene )( refEntity_t *ent );
-	void ( *R_AddLightToScene )( vec3_t origin, float intensity, float r, float g, float b, int type );
+	void ( *R_AddRefEntityToScene )( const refEntity_t *ent );
+	void ( *R_AddRefSpriteToScene )( const refEntity_t *ent );
+	void ( *R_AddLightToScene )( const vec3_t origin, float intensity, float r, float g, float b, int type );
 	void ( *R_AddPolyToScene )( qhandle_t hShader, int numVerts, const polyVert_t *verts, int renderfx );
 	void ( *R_SetColor )( const vec4_t rgba ); // NULL = 1,1,1,1
 	void ( *R_DrawStretchPic )( float x, float y, float w, float h,

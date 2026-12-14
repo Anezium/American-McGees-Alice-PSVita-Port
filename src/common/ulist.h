@@ -20,7 +20,7 @@ public:
 	~UList();
 
 	void AddHead( T &head );
-	void AddTail( T &tail );
+	void AddTail( const T &tail );
 
 	bool IterateFromHead(); // Returns true if landed on an item
 	bool IterateFromTail(); // ...
@@ -85,7 +85,7 @@ void UList<T>::AddHead( T &head ) {
 }
 
 template <class T>
-void UList<T>::AddTail( T &tail ) {
+void UList<T>::AddTail( const T &tail ) {
 	UListItem<T> *newone = new UListItem<T>;
 
 	newone->item = tail;

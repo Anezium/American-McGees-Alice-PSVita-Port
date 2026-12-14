@@ -174,6 +174,17 @@ int BoxOnPlaneSide2 (vec3_t emins, vec3_t emaxs, struct cplane_s *p)
 
 ==================
 */
+#ifdef ALICE_VITA
+int BoxOnPlaneSide( vec3_t emins, vec3_t emaxs, struct cplane_s *p ) {
+	float high = 0, low = 0;
+	for ( int i = 0; i < 3; ++i ) {
+		const float n = p->normal[i];
+		high += n * ( n < 0 ? emins[i] : emaxs[i] );
+		low += n * ( n < 0 ? emaxs[i] : emins[i] );
+	}
+	return ( high >= p->dist ) | ( ( low < p->dist ) << 1 );
+}
+#else
 #pragma warning( disable: 4035 )
 __declspec( naked ) int BoxOnPlaneSide (vec3_t emins, vec3_t emaxs, struct cplane_s *p)
 {
@@ -406,6 +417,7 @@ Lerror:
 }
 
 #pragma warning( default: 4035 )
+#endif
 
 float	Q_random( int *seed ) {
 	return ( Q_rand( seed ) & 0xffff ) / (float)0x10000;
@@ -802,6 +814,13 @@ void AccumulatePosition( vec3_t dstOrigin, vec3_t childOrigin, vec3_t parentOrig
 /*
 ** float q_rsqrt( float number )
 */
+#ifdef ALICE_VITA
+float Q_rsqrt( float f ) {
+	union { float value; unsigned int bits; } x = { f };
+	x.bits = 0x5f3759dfu - ( x.bits >> 1 );
+	return x.value * ( 1.5f - 0.5f * f * x.value * x.value );
+}
+#else
 static const float ONE_HALF = 0.5f;
 static const float THREE_HALVES = 1.5f;
 __declspec(naked) float Q_rsqrt ( float f )
@@ -831,6 +850,8 @@ __declspec(naked) float Q_rsqrt ( float f )
 		ret
 	}
 }
+
+#endif
 
 float Q_fabs( float f ) {
 	int tmp = * ( int * ) &f;
@@ -2129,4 +2150,3 @@ int	PlaneTypeForNormal (vec3_t normal) {
 	
 	return PLANE_NON_AXIAL;
 }
-

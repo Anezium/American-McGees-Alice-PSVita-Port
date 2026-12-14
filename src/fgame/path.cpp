@@ -7,7 +7,7 @@
 //
 
 #include "g_local.h"
-#include "path.h"
+#include "navigate.h" // Includes path.h before defining PathFinder templates.
 #include "debuglines.h"
 
 Path::Path() {
@@ -339,4 +339,3 @@ int Path::NumNodes( void ) {
 float Path::Length( void ) {
 	return pathlength;
 }
-

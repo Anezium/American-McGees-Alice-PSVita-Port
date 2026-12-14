@@ -179,7 +179,7 @@ returns the blocked flags (1 = floor, 2 = step / wall)
 */
 #define STOP_EPSILON 0.1
 
-int G_ClipVelocity( Vector &in, Vector &normal, Vector &out, float overbounce ) {
+int G_ClipVelocity( Vector &in, const Vector &normal, Vector &out, float overbounce ) {
 	int   i;
 	int   blocked;
 	float backoff;
@@ -207,7 +207,7 @@ int G_ClipVelocity( Vector &in, Vector &normal, Vector &out, float overbounce ) 
 	return blocked;
 }
 
-void G_ReflectVelocity( Vector &in, Vector &normal, Vector &out, float scale ) {
+void G_ReflectVelocity( Vector &in, const Vector &normal, Vector &out, float scale ) {
 	Vector dir;
 	float  speed;
 	float  dot;

@@ -47,7 +47,11 @@
 #define	QDECL	__cdecl
 
 #define	CPUSTRING	"win-x86"
+#ifdef ALICE_VITA
+#define PATH_SEP '/'
+#else
 #define	PATH_SEP '\\'
+#endif
 
 #define	BASEGAME			"base"
 

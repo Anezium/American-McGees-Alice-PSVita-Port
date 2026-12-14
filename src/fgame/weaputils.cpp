@@ -1433,7 +1433,7 @@ float BulletAttack( Vector start, Vector dir, Vector right, Vector up, float ran
 
 					bounce_start = trace.endpos;
 
-					trace = G_Trace( bounce_start, vec_zero, vec_zero, (Vector &)( bounce_start + real_dir ), (Entity *)NULL, MASK_SHOT, qfalse, "BulletAttack2" );
+					trace = G_Trace( bounce_start, vec_zero, vec_zero, bounce_start + real_dir, (Entity *)NULL, MASK_SHOT, qfalse, "BulletAttack2" );
 
 					// Add tracer
 
@@ -1803,5 +1803,4 @@ void DamageOverTime::Think( void ) {
 
 	framecount++;
 }
-
 

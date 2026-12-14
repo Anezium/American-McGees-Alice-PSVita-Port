@@ -11,7 +11,7 @@
 #include "level.h"
 #include "g_phys.h"
 #include "debuglines.h"
-#include "BSpline.h"
+#include "bspline.h"
 
 void BSpline::Set( Vector *control_points_, int num_control_points_, splinetype_t type ) {
 	int i;

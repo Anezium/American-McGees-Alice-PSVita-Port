@@ -97,7 +97,7 @@ public:
 		floatValue = val;
 	};
 
-	EventVar( Vector &vec ) {
+	EventVar( const Vector &vec ) {
 		type = IS_VECTOR;
 		dirtyFlags = DIRTY_ALL & ~DIRTY_VECTOR;
 		vectorValue = vec;
@@ -155,6 +155,9 @@ void L_ProcessPendingEvents( void );
 void L_InitEvents( void );
 void L_ShutdownEvents( void );
 }
+#else
+void L_ProcessPendingEvents( void );
+void L_InitEvents( void );
 #endif
 
 class Listener;
@@ -263,7 +266,7 @@ public:
 	void         AddTokens( int argc, const char **argv );
 	void         AddString( const char *text );
 	void         AddString( str &text );
-	void         AddVector( Vector &vec );
+	void         AddVector( const Vector &vec );
 	int          GetLineNumber( void );
 
 	void          SetSourceObject( Listener *source );
@@ -372,7 +375,7 @@ inline void Event::AddInteger( int val ) {
 	data->AddObject( var );
 }
 
-inline void Event::AddVector( Vector &vec ) {
+inline void Event::AddVector( const Vector &vec ) {
 	if ( !data ) {
 		data = new Container<EventVar>;
 		data->Resize( 1 );
@@ -479,6 +482,11 @@ public:
 	qboolean     PostponeEvent( Event &event, float time );
 	void         PostEvent( Event *event, float time, int flags = 0 );
 	void         PostEvent( Event &event, float time, int flags = 0 );
+#ifdef ALICE_VITA
+	void         PostEvent( Event &&event, float time, int flags = 0 ) {
+		PostEvent( event, time, flags );
+	}
+#endif
 	qboolean     ProcessEvent( Event *event );
 	qboolean     ProcessEvent( Event &event );
 	void         CancelEventsOfType( Event *event );

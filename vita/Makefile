@@ -1,0 +1,51 @@
+VITASDK ?= $(HOME)/vitasdk
+export PATH := $(VITASDK)/bin:$(PATH)
+PREFIX := $(VITASDK)/bin/arm-vita-eabi-
+CC := $(PREFIX)gcc
+CXX := $(PREFIX)g++
+LD := $(PREFIX)ld
+NM := $(PREFIX)nm
+OBJCOPY := $(PREFIX)objcopy
+BUILD ?= build
+
+CPPFLAGS := -DNDEBUG -DALICE_VITA -include compat.h -I../src \
+  $(addprefix -I../src/,cgame common fgame qcommon renderer)
+ARCH := -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard
+COMMON := $(ARCH) -O1 -fsigned-char -fno-short-enums -fno-strict-aliasing -ffunction-sections \
+  -fdata-sections -MMD -MP
+CFLAGS := $(COMMON) -std=gnu99
+CXXFLAGS := $(COMMON) -std=gnu++11 -fno-operator-names
+
+# Shared files must be compiled independently with each DLL's definitions.
+sources = $(shell sed -n 's/.*<ClCompile Include="[^"]*\\src\\\([^"]*\)".*/\1/p' \
+  ../vs2026/$(1).vcxproj | tr '\\' '/' | grep -v '^win32/')
+cg := $(addprefix $(BUILD)/cg/,$(addsuffix .o,$(call sources,cgamex86)))
+fg := $(addprefix $(BUILD)/fg/,$(addsuffix .o,$(call sources,fgamex86)))
+engine := $(addprefix $(BUILD)/engine/,$(addsuffix .o,$(call sources,alice)))
+
+.PHONY: modules engine
+modules: $(BUILD)/cgame.o $(BUILD)/fgame.o
+engine: $(BUILD)/engine.o
+
+$(cg): CPPFLAGS += -DCGAME_DLL
+$(fg): CPPFLAGS += -DGAME_DLL
+define compile
+$(BUILD)/$(1)/%.c.o: ../src/%.c Makefile compat.h
+	@mkdir -p $$(@D)
+	$$(CC) $$(CPPFLAGS) $$(CFLAGS) -c $$< -o $$@
+$(BUILD)/$(1)/%.cpp.o: ../src/%.cpp Makefile compat.h
+	@mkdir -p $$(@D)
+	$$(CXX) $$(CPPFLAGS) $$(CXXFLAGS) -c $$< -o $$@
+endef
+$(foreach module,cg fg engine,$(eval $(call compile,$(module))))
+
+$(BUILD)/cgame.o: $(cg)
+	$(LD) -r -o $@.tmp $^
+	$(OBJCOPY) -G GetCGameAPI $@.tmp $@
+$(BUILD)/fgame.o: $(fg)
+	$(LD) -r -o $@.tmp $^
+	$(OBJCOPY) -G GetGameAPI $@.tmp $@
+$(BUILD)/engine.o: $(engine)
+	$(LD) -r -o $@ $^
+
+-include $(cg:.o=.d) $(fg:.o=.d) $(engine:.o=.d)

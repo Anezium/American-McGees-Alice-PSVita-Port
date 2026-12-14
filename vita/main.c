@@ -3,6 +3,7 @@
 #ifdef ALICE_DEVICE_TEST
 #include <psp2/kernel/processmgr.h>
 #include <psp2/power.h>
+#include "gxm/device.h"
 #endif
 #include "q_shared.h"
 #include "client.h"
@@ -14,6 +15,7 @@ extern unsigned Vita_PresentCount( void );
 #ifdef ALICE_DEVICE_TEST
 // Time completed engine frames, not GPU commands or the simulation clock.
 static unsigned intervals[1024], sampleCount;
+static GxmTiming timing[1024];
 static uint64_t activeStart, previous;
 
 static int measure_frame( void ) {
@@ -26,8 +28,10 @@ static int measure_frame( void ) {
 		            scePowerGetGpuClockFrequency(), scePowerGetBusClockFrequency() );
 	}
 	if ( now - activeStart >= 5000000 && presented != lastPresent ) {
-		if ( previous )
+		if ( previous ) {
+			timing[sampleCount] = gxm_last_timing;
 			intervals[sampleCount++] = (unsigned)( now - previous );
+		}
 		previous = now;
 	}
 	lastPresent = presented;
@@ -36,7 +40,8 @@ static int measure_frame( void ) {
 	if ( !sampleCount )
 		Sys_Error( "No active frame intervals" );
 	for ( unsigned i = 0; i < sampleCount; ++i )
-		Com_Printf( "DEVICE: interval_us=%u\n", intervals[i] );
+		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u\n",
+		            intervals[i], timing[i].scene_us, timing[i].finish_us, timing[i].queue_us );
 	return 1;
 }
 #endif

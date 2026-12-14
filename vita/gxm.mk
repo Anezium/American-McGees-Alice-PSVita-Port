@@ -17,9 +17,10 @@ $(native)/adapter.o: gxm/adapter.c gxm.mk
 	$(CC) $(CPPFLAGS) $(CFLAGS) -O2 -c $< -o $@
 
 # GXM structs (especially SceGxmBlendInfo) require the SDK's enum ABI.
-$(native)/device.o: gxm/device.c gxm.mk
+$(BUILD)/hardware/device.o: device_flags := -DALICE_DEVICE_TEST
+$(native)/device.o $(BUILD)/hardware/device.o: gxm/device.c gxm.mk
 	@mkdir -p $(@D)
-	$(CC) $(ARCH) -MMD -MP -std=gnu11 -Wall -Wextra -O2 -c $< -o $@
+	$(CC) $(ARCH) $(device_flags) -MMD -MP -std=gnu11 -Wall -Wextra -O2 -c $< -o $@
 
 $(native)/%.o: gxm/%.gxp gxm.mk
 	@mkdir -p $(@D)
@@ -48,7 +49,8 @@ $(BUILD)/hardware/main.o: main.c gxm.mk
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DALICE_DEVICE_TEST -c $< -o $@
 
-$(BUILD)/hardware/game.elf: $(BUILD)/hardware/main.o $(filter-out $(BUILD)/main.o,$(native_objs)) gxm.mk module-gap.ld
+$(BUILD)/hardware/game.elf: $(BUILD)/hardware/main.o $(BUILD)/hardware/device.o \
+  $(filter-out $(BUILD)/main.o $(native)/device.o,$(native_objs)) gxm.mk module-gap.ld
 	$(CXX) $(ARCH) -Wl,-q,--gc-sections,-Map=$(@D)/game.map,-T,module-gap.ld -o $@ \
 	  $(filter %.o,$^) -Wl,--start-group $(native_libs) -lScePower_stub -Wl,--end-group
 	! grep -Eq 'lib(vitaGL|vitashark|SceShaccCg)' $(@D)/game.map
@@ -57,4 +59,4 @@ $(BUILD)/hardware/eboot.bin: $(BUILD)/hardware/game.elf
 	vita-elf-create $< $(@D)/game.velf
 	vita-make-fself -s -c $(@D)/game.velf $@
 
--include $(BUILD)/hardware/main.d
+-include $(BUILD)/hardware/main.d $(BUILD)/hardware/device.d

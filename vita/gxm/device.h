@@ -25,3 +25,9 @@ void gxm_delete(unsigned id);
 int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices);
 int gxm_draw(const Draw *draw);
 int gxm_present(void);
+#ifdef ALICE_DEVICE_TEST
+typedef struct {
+    unsigned scene_us, finish_us, queue_us;
+} GxmTiming;
+extern GxmTiming gxm_last_timing;
+#endif

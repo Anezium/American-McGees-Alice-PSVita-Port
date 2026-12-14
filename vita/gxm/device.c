@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Context and display queue adapted from wemino-gxm b5579bb.
 #include "device.h"
+#ifdef ALICE_DEVICE_TEST
+#include <psp2/kernel/processmgr.h>
+#endif
 #include <psp2/display.h>
 #include <psp2/gxm.h>
 #include <psp2/kernel/sysmem.h>
@@ -327,8 +330,16 @@ int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices) 
     return 0;
 }
 
+#ifdef ALICE_DEVICE_TEST
+static uint64_t scene_start;
+GxmTiming gxm_last_timing;
+#endif
+
 static int begin_scene(void) {
     if (g.in_scene) return 0;
+#ifdef ALICE_DEVICE_TEST
+    scene_start = sceKernelGetProcessTimeWide();
+#endif
     TRY(atomic_load(&display_error));
     Frame *f = &g.frames[g.back];
     TRY(sceGxmBeginScene(g.ctx, 0, g.target, NULL, NULL, f->sync, &f->color, &g.depth));
@@ -380,8 +391,14 @@ int gxm_present(void) {
     Flip flip = { .base=f->pixels };
     TRY(sceGxmEndScene(g.ctx, NULL, NULL));
     g.in_scene = 0;
+#ifdef ALICE_DEVICE_TEST
+    uint64_t submitted = sceKernelGetProcessTimeWide();
+#endif
     // Fence before reusing the mapped stream and mutable images.
     sceGxmFinish(g.ctx);
+#ifdef ALICE_DEVICE_TEST
+    uint64_t finished = sceKernelGetProcessTimeWide();
+#endif
     if (g.retired) {
         for (unsigned i = 0; i < PAGES; ++i)
             if (g.pages[i] == PAGE_RETIRED) g.pages[i] = PAGE_FREE;
@@ -391,6 +408,11 @@ int gxm_present(void) {
     ++g.serial;
     TRY(sceGxmPadHeartbeat(&f->color, f->sync));
     TRY(sceGxmDisplayQueueAddEntry(g.frames[g.front].sync, f->sync, &flip));
+#ifdef ALICE_DEVICE_TEST
+    gxm_last_timing.scene_us = submitted - scene_start;
+    gxm_last_timing.finish_us = finished - submitted;
+    gxm_last_timing.queue_us = sceKernelGetProcessTimeWide() - finished;
+#endif
     g.front = g.back;
     g.back = (g.back + 1) % SWAP_COUNT;
     return 0;

@@ -129,6 +129,10 @@ without compiled vertex arrays.
 ==================
 */
 static void R_DrawElements( int numIndexes, const glIndex_t *indexes ) {
+#ifdef ALICE_VITA
+	// No glArrayElement on Vita. Submit the already indexed triangles directly.
+	qglDrawElements( GL_TRIANGLES, numIndexes, GL_INDEX_TYPE, indexes );
+#else
 	int primitives;
 
 	primitives = r_primitives->integer;
@@ -160,6 +164,7 @@ static void R_DrawElements( int numIndexes, const glIndex_t *indexes ) {
 		R_DrawStripElements( numIndexes, indexes, R_ArrayElementDiscrete );
 		return;
 	}
+#endif
 
 	// anything else will cause no drawing
 }

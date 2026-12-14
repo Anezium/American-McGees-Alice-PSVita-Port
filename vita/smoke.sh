@@ -50,6 +50,8 @@ cat > "$cfg" <<EOF
 initial-setup: false
 pref-path: $run/fs/
 backend-renderer: Vulkan
+disable-surface-sync: false
+memory-mapping: disabled
 audio-backend: SDL
 audio-volume: 0
 show-welcome: false
@@ -58,15 +60,24 @@ discord-rich-presence: false
 check-for-updates-mode: 0
 log-level: 2
 EOF
+command=("$VITA3K" -f -c "$cfg" --frontend sdl -r "$title")
+if [[ -n ${BOOT_MAP:-} && $package == engine ]]; then
+    command=(python3 "$PWD/display_test.py" "$data/engine.log" "${command[@]}")
+fi
 cd "$run"
 rc=0
-timeout -k 3s "${BOOT_TIMEOUT:-40}s" xvfb-run -a "$VITA3K" -f -c "$cfg" --frontend sdl -r "$title" \
+timeout -k 3s "${BOOT_TIMEOUT:-40}s" xvfb-run -a -s '-screen 0 960x544x24' "${command[@]}" \
     > console.log 2>&1 || rc=$?
 if [[ $package == engine ]]; then
     log="$data/engine.log"
     if test -f "$log"; then tail -15 "$log" | cut -c1-160; fi
     expected=0
-    if [[ -n ${BOOT_MAP:-} ]]; then expected=12; fi
+    if [[ -n ${BOOT_MAP:-} ]]; then
+        expected=$(grep -c '^VITA: active snapshot ' "$log" || true)
+        if (( expected < 30 )); then rc=1; fi
+        grep '^Xvfb:' console.log | tail -4 || true
+        if ! grep -Fq 'PASS: varied host frames' console.log; then rc=1; fi
+    fi
     if (( rc )) || ! grep -Fq 'Common Initialization Complete' "$log" ||
        ! grep -Eq "VITA: [0-9]+ frames complete, [1-9][0-9]* presents, $expected snapshots" "$log" ||
        grep -Eq 'VITA FATAL|^ERROR:' "$log" ||

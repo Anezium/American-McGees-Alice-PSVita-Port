@@ -31,7 +31,7 @@ static int run_engine( SceSize length, void *arg ) {
 		Com_Printf( "VITA: starting map %s\n", map );
 		Cbuf_AddText( va( "map %s\n", map ) );
 	}
-	int snapshots = 0, lastTime = -1;
+	int snapshots = 0, firstTime = 0, lastTime = -1;
 	unsigned firstPresent = Vita_PresentCount();
 	for ( unsigned frame = 1; ; ++frame ) {
 		Com_Frame();
@@ -45,11 +45,14 @@ static int run_engine( SceSize length, void *arg ) {
 			if ( cls.state != CA_ACTIVE || !cl.snap.valid || cl.snap.serverTime <= lastTime )
 				continue;
 			lastTime = cl.snap.serverTime;
-			if ( !snapshots )
+			if ( !snapshots ) {
 				firstPresent = Vita_PresentCount();
+				firstTime = lastTime;
+			}
 			Com_Printf( "VITA: active snapshot %d time=%d entities=%d\n",
 			            cl.snap.messageNum, lastTime, cl.snap.numEntities );
-			if ( ++snapshots < 12 )
+			// Some maps start with a multi-second fade from black.
+			if ( ++snapshots < 30 || lastTime - firstTime < 5000 )
 				continue;
 		} else if ( frame < 12 ) {
 			continue;

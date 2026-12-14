@@ -709,7 +709,7 @@ static Event *RealAllocateEvent( void ) {
 }
 
 static void RealDeallocateEvent( Event *event ) {
-	::delete[] ( (void *)event );
+	::delete[] reinterpret_cast<char *>( event );
 	Event_totalmemallocated -= sizeof( Event );
 }
 
@@ -2564,5 +2564,4 @@ inline void Program::setEntity( int ofs, Entity *ent ) {
 	}
 }
 #endif
-
 

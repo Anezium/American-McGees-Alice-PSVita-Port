@@ -46,10 +46,11 @@
 
 #define	QDECL	__cdecl
 
-#define	CPUSTRING	"win-x86"
 #ifdef ALICE_VITA
+#define CPUSTRING "vita-arm"
 #define PATH_SEP '/'
 #else
+#define	CPUSTRING	"win-x86"
 #define	PATH_SEP '\\'
 #endif
 

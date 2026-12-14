@@ -7,6 +7,7 @@ LD := $(PREFIX)ld
 NM := $(PREFIX)nm
 OBJCOPY := $(PREFIX)objcopy
 BUILD ?= build
+.DELETE_ON_ERROR:
 
 CPPFLAGS := -DNDEBUG -DALICE_VITA -include compat.h -I../src \
   $(addprefix -I../src/,cgame common fgame qcommon renderer)
@@ -40,24 +41,27 @@ endef
 $(foreach module,cg fg engine,$(eval $(call compile,$(module))))
 
 # Resolve COMDATs inside each DLL, never across modules with different allocators.
-$(BUILD)/cgame.o: $(cg)
-	$(LD) -r --force-group-allocation -o $@.tmp $^
+$(BUILD)/cgame.o: $(cg) ../vs2026/cgamex86.vcxproj
+	$(LD) -r --force-group-allocation -o $@.tmp $(cg)
 	$(OBJCOPY) -G GetCGameAPI $@.tmp $@
-$(BUILD)/fgame.o: $(fg)
-	$(LD) -r --force-group-allocation -o $@.tmp $^
+$(BUILD)/fgame.o: $(fg) ../vs2026/fgamex86.vcxproj
+	$(LD) -r --force-group-allocation -o $@.tmp $(fg)
 	$(OBJCOPY) -G GetGameAPI $@.tmp $@
-$(BUILD)/engine.o: $(engine)
-	$(LD) -r -o $@ $^
+$(BUILD)/engine.o: $(engine) ../vs2026/alice.vcxproj
+	$(LD) -r -o $@ $(engine)
 
 $(BUILD)/%.o: %.c Makefile compat.h
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/combined.o: $(BUILD)/engine.o $(BUILD)/modules.o $(BUILD)/fgame.o $(BUILD)/cgame.o
+platform := $(BUILD)/modules.o $(BUILD)/system.o
+$(BUILD)/combined.o: $(BUILD)/engine.o $(platform) $(BUILD)/fgame.o $(BUILD)/cgame.o
 	$(LD) -r -o $@ $^
 	$(NM) -u -C $@ > $(BUILD)/imports.txt
 
-$(BUILD)/probe.elf: $(BUILD)/probe.o $(BUILD)/modules.o $(BUILD)/fgame.o $(BUILD)/cgame.o
+$(BUILD)/probe.elf: $(BUILD)/probe.o $(platform) $(BUILD)/fgame.o $(BUILD)/cgame.o \
+  $(BUILD)/engine/fgame/q_math.c.o $(BUILD)/engine/qcommon/common.c.o \
+  $(BUILD)/engine/qcommon/snd_mix.c.o
 	$(CXX) $(ARCH) -Wl,-q,--gc-sections,-Map=$(BUILD)/probe.map -o $@ $^ \
 	  -lSceIofilemgr_stub -lSceLibKernel_stub -lm
 
@@ -69,8 +73,9 @@ $(BUILD)/probe.vpk: $(BUILD)/probe.elf
 
 .PHONY: check
 check: $(BUILD)/combined.o $(BUILD)/probe.vpk
+	test "$(words $(engine)) $(words $(cg)) $(words $(fg))" = "123 29 82"
 	test "$$($(NM) -g --defined-only $(BUILD)/cgame.o | awk '{print $$3}')" = GetCGameAPI
 	test "$$($(NM) -g --defined-only $(BUILD)/fgame.o | awk '{print $$3}')" = GetGameAPI
 	$(PREFIX)size $(BUILD)/combined.o $(BUILD)/probe.elf
 
--include $(cg:.o=.d) $(fg:.o=.d) $(engine:.o=.d) $(BUILD)/probe.d $(BUILD)/modules.d
+-include $(cg:.o=.d) $(fg:.o=.d) $(engine:.o=.d) $(BUILD)/probe.d $(platform:.o=.d)

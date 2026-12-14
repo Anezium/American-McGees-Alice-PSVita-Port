@@ -2,6 +2,7 @@
 
 #include <strings.h>
 
+#define VITA_DATA_DIR "ux0:data/alice-decomp"
 #define __cdecl
 #define __stdcall
 #ifndef __fastcall

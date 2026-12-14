@@ -776,7 +776,7 @@ void Com_Shutdown (void) {
 
 const char *Com_GetMyGamesPath( void ) {
 #ifdef ALICE_VITA
-	return "ux0:data/alice-decomp/";
+	return VITA_DATA_DIR "/";
 #else
 	static char	shortPath[MAX_PATH];
 	wchar_t		path[MAX_PATH];

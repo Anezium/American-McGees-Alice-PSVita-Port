@@ -5,8 +5,11 @@
 
 _Static_assert( sizeof( void * ) == 4 && sizeof( qboolean ) == 4, "PC module ABI" );
 
+extern int *snd_p, snd_linear_count;
+extern short *snd_out;
+extern void S_WriteLinearBlastStereo16( void );
+
 static int report( const char *message, int result ) {
-	sceIoMkdir( "ux0:data", 0777 );
 	int fd = sceIoOpen( "ux0:data/avprobe01.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666 );
 	if ( fd < 0 )
 		return 1;
@@ -16,9 +19,64 @@ static int report( const char *message, int result ) {
 	return written == len ? result : 1;
 }
 
+static int platform_checks( void ) {
+	int start = Sys_Milliseconds();
+	Sys_Sleep( 3 );
+	if ( Sys_Milliseconds() <= start )
+		return report( "Clock did not advance\n", 5 );
+	if ( strcmp( Sys_DefaultBasePath(), VITA_DATA_DIR ) ||
+	     strcmp( Com_GetMyGamesPath(), VITA_DATA_DIR "/" ) )
+		return report( "Invalid data root\n", 6 );
+	int count;
+	char **files = Sys_ListFiles( "app0:sce_sys", ".SFO", &count );
+	int valid = count == 1 && !strcmp( files[0], "param.sfo" ) && !files[1];
+	Sys_FreeFileList( files );
+	if ( !valid )
+		return report( "SFO lookup failed\n", 7 );
+	files = Sys_ListFiles( "app0:", "/", &count );
+	valid = 0;
+	for ( int i = 0; i < count; ++i )
+		valid |= !strcmp( files[i], "sce_sys" );
+	Sys_FreeFileList( files );
+	if ( !valid )
+		return report( "Directory lookup failed\n", 8 );
+	return 0;
+}
+
+static int engine_checks( void ) {
+	vec3_t lo = { -1, -1, -1 }, hi = { 1, 1, 1 };
+	cplane_t plane = { { -1, 2, -3 }, -6 };
+	if ( BoxOnPlaneSide( lo, hi, &plane ) != 1 )
+		return report( "Plane minimum failed\n", 9 );
+	plane.dist = 6;
+	if ( BoxOnPlaneSide( lo, hi, &plane ) != 3 )
+		return report( "Plane boundary failed\n", 10 );
+	plane.dist = 7;
+	if ( BoxOnPlaneSide( lo, hi, &plane ) != 2 || !( fabsf( Q_rsqrt( 4 ) - 0.5f ) < 0.001f ) )
+		return report( "ARM math failed\n", 11 );
+	int samples[] = { -9000000, 9000000, -257, 512 };
+	short output[4] = { 0 }, expected[] = { -32768, 32767, -2, 2 };
+	snd_p = samples;
+	snd_out = output;
+	snd_linear_count = 4;
+	S_WriteLinearBlastStereo16();
+	snd_p = NULL;
+	snd_out = NULL;
+	snd_linear_count = 0;
+	if ( memcmp( output, expected, sizeof( expected ) ) )
+		return report( "Stereo conversion failed\n", 12 );
+	return 0;
+}
+
 int main( void ) {
 	static game_import_t imports;
+	Sys_Mkdir( "ux0:data" );
 	report( "Entered main\n", 0 );
+	int result = platform_checks();
+	if ( !result )
+		result = engine_checks();
+	if ( result )
+		return result;
 	// Inspect the tables only: Init needs a populated engine and game data.
 	for ( int i = 0; i < 2; ++i ) {
 		game_export_t *g = Sys_GetGameAPI( &imports );
@@ -33,5 +91,5 @@ int main( void ) {
 		Sys_UnloadCGame();
 		Sys_UnloadGame();
 	}
-	return report( "PASS: game and client export tables, two cycles\n", 0 );
+	return report( "PASS: clock, files, math, PCM, game and client exports (two cycles)\n", 0 );
 }

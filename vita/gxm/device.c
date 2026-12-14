@@ -26,6 +26,8 @@ typedef struct {
 typedef struct { void *base; } Flip;
 enum { PAINT, WORLD, FLAT, CLIP, LIGHT, CUT, PROGRAMS };
 enum { MAX_PIPELINES = 96, STREAM_BYTES = 12 << 20, TEX_BYTES = 88 << 20 };
+enum { PAGE_BYTES = 4096, PAGES = TEX_BYTES / PAGE_BYTES };
+enum { PAGE_FREE, PAGE_LIVE, PAGE_RETIRED };
 extern const unsigned char paint_v_gxp_start[], world_v_gxp_start[];
 extern const unsigned char paint_f_gxp_start[], clip_f_gxp_start[];
 extern const unsigned char world_f_gxp_start[], cut_f_gxp_start[];
@@ -60,7 +62,8 @@ static struct {
     unsigned registered, count;
     Texture textures[AG_TEXTURES];
     uint8_t *pixels, *stream;
-    unsigned allocated, used, serial, index_count;
+    uint8_t pages[PAGES];
+    unsigned retired, used, serial, index_count;
     Vertex *vertices;
     uint16_t *indices;
 } g;
@@ -257,17 +260,38 @@ static int bind_pipeline(const Draw *d, unsigned v, unsigned f) {
     return 0;
 }
 
+static void release_pixels(Texture *t) {
+    if (!t->capacity) return;
+    // An image can be replaced between draws in a single scene.
+    int pending = t->last_use == g.serial;
+    memset(g.pages + t->offset / PAGE_BYTES, pending ? PAGE_RETIRED : PAGE_FREE, t->capacity / PAGE_BYTES);
+    if (pending) g.retired = 1;
+    memset(t, 0, sizeof(*t));
+}
+
+static int allocate_pixels(Texture *t, unsigned bytes) {
+    unsigned count = (bytes + PAGE_BYTES - 1) / PAGE_BYTES;
+    unsigned run = 0;
+    for (unsigned i = 0; i < PAGES; ++i) {
+        run = g.pages[i] == PAGE_FREE ? run + 1 : 0;
+        if (run != count) continue;
+        unsigned first = i + 1 - count;
+        memset(g.pages + first, PAGE_LIVE, count);
+        t->offset = first * PAGE_BYTES;
+        t->capacity = count * PAGE_BYTES;
+        return 0;
+    }
+    return rejected("texture pool exhausted", -1, __LINE__);
+}
+
 int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba) {
     VALID(id < AG_TEXTURES && w && h && w <= 4096 && h <= 4096 && rgba);
     Texture *t = &g.textures[id];
     unsigned pitch = (w + 7) & ~7u;
-    unsigned bytes = (pitch * h * 4 + 63) & ~63u;
-    // Never overwrite a texture still referenced by a queued draw.
+    unsigned bytes = pitch * h * 4;
     if (t->capacity < bytes || t->last_use == g.serial) {
-        VALID(bytes <= TEX_BYTES - g.allocated);
-        t->offset = g.allocated;
-        t->capacity = bytes;
-        g.allocated += bytes;
+        release_pixels(t);
+        TRY(allocate_pixels(t, bytes));
     }
     uint8_t *dst = g.pixels + t->offset;
     if (pitch == w) memcpy(dst, rgba, w*h*4);
@@ -280,11 +304,7 @@ int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba) {
 }
 
 void gxm_delete(unsigned id) {
-    if (id && id < AG_TEXTURES) memset(&g.textures[id], 0, sizeof(Texture));
-    // Renderer restarts discard the entire image set.
-    for (unsigned i = 1; i < AG_TEXTURES; ++i)
-        if (g.textures[i].capacity) return;
-    if (!g.in_scene) g.allocated = g.textures[0].capacity;
+    if (id && id < AG_TEXTURES) release_pixels(&g.textures[id]);
 }
 
 int gxm_open(void) {
@@ -362,6 +382,11 @@ int gxm_present(void) {
     g.in_scene = 0;
     // Fence before reusing the mapped stream and mutable images.
     sceGxmFinish(g.ctx);
+    if (g.retired) {
+        for (unsigned i = 0; i < PAGES; ++i)
+            if (g.pages[i] == PAGE_RETIRED) g.pages[i] = PAGE_FREE;
+        g.retired = 0;
+    }
     g.used = 0;
     ++g.serial;
     TRY(sceGxmPadHeartbeat(&f->color, f->sync));

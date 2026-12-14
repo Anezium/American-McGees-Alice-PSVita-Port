@@ -30,7 +30,7 @@ static struct {
     GLenum face, func, env[2], primitive;
     float compare[2], viewport[6], clearDepth;
     byte clearColor[4];
-    unsigned count, draws, textured, dual, triangles;
+    unsigned count, draws, textured, dual, triangles, samples, start;
     Vertex immediate[SHADER_MAX_VERTEXES];
 } s;
 static unsigned presents;
@@ -392,9 +392,18 @@ void GLimp_Init(void) {
 void GLimp_EndFrame(void) {
     if (gxm_present()) Sys_Error("GXM presentation failed");
     ++presents;
-    if (s.textured && presents % 10 == 0 && developer && developer->integer)
-        Sys_Print(va("GXM: present=%u indexed3d=%u triangles=%u dual=%u draws=%u\n",
-                     presents, s.textured, s.triangles, s.dual, s.draws));
+    if (s.textured && developer && developer->integer) {
+        unsigned now = Sys_Milliseconds();
+        if (!s.samples) s.start = now;
+        if (++s.samples == 11) {
+            Sys_Print(va("GXM: present=%u indexed3d=%u triangles=%u dual=%u draws=%u ten_ms=%u\n",
+                         presents, s.textured, s.triangles, s.dual, s.draws, now - s.start));
+            s.start = now;
+            s.samples = 1;
+        }
+    } else {
+        s.samples = 0;
+    }
     s.draws = s.textured = s.triangles = s.dual = 0;
 }
 unsigned Vita_PresentCount(void) { return presents; }

@@ -2,10 +2,10 @@
 #include <psp2/kernel/threadmgr.h>
 #ifdef ALICE_NATIVE_GXM
 #include <psp2/power.h>
+#include "gxm/device.h"
 #endif
 #ifdef ALICE_DEVICE_TEST
 #include <psp2/kernel/processmgr.h>
-#include "gxm/device.h"
 #endif
 #include "q_shared.h"
 #include "client.h"
@@ -13,6 +13,14 @@
 unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
 extern void Vita_OpenLog( void );
 extern unsigned Vita_PresentCount( void );
+
+int Vita_FrameLimit( int fps, int fallback ) {
+#ifdef ALICE_NATIVE_GXM
+	if ( gxm_pace( fps == 30 && cls.state == CA_ACTIVE && cl.snap.valid ) )
+		return 1;
+#endif
+	return fallback;
+}
 
 #ifdef ALICE_NATIVE_GXM
 // Same process-level requests as Looking Glass. Report the effective values
@@ -69,9 +77,10 @@ static int measure_frame( void ) {
 		Sys_Error( "Display queue failed" );
 	log_clocks( "end" );
 	for ( unsigned i = 0; i < sampleCount; ++i )
-		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u vb=%u\n",
+		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u vb=%u idle_us=%u scan_us=%u\n",
 		            intervals[i], timing[i].scene_us, timing[i].finish_us, timing[i].queue_us,
-		            gxm_display_interval( timing[i].submission ) );
+		            gxm_display_interval( timing[i].submission ), timing[i].idle_us,
+		            gxm_display_time( timing[i].submission ) );
 	return 1;
 }
 #endif

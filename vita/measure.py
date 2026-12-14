@@ -45,7 +45,7 @@ def summarize(path, require_clocks=False):
         "over35": sum(x > 35 for x in times), "over50": sum(x > 50 for x in times),
     }
     for key in ("scene_us", "finish_us", "queue_us", "idle_us", "server_us", "front_us",
-                "backend_us", "pcm_us", "pack_us", "draw_us"):
+                "backend_us", "pcm_us", "pack_us", "draw_us", "scan_us"):
         if all(key in r for r in rows):
             result[key[:-3] + "_ms"] = statistics.mean(r[key] for r in rows) / 1000
     counts = [r["vb"] for r in rows if "vb" in r]

@@ -9,6 +9,10 @@
 #include "qcommon.h"
 #include <setjmp.h>
 
+#ifdef ALICE_VITA
+extern int Vita_FrameLimit( int fps, int fallback );
+#endif
+
 jmp_buf abortframe;		// an ERR_DROP occured, exit the entire frame
 
 static fileHandle_t logfile;
@@ -1446,6 +1450,9 @@ void Com_Frame( void ) {
 			frameRemainder -= com_maxfps->integer;
 			minMsec++;
 		}
+#ifdef ALICE_VITA
+		minMsec = Vita_FrameLimit( com_maxfps->integer, minMsec );
+#endif
 	} else {
 		minMsec = 1;
 	}

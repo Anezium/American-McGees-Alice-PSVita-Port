@@ -30,6 +30,7 @@ typedef struct {
     void *base;
 #ifdef ALICE_DEVICE_TEST
     unsigned submission;
+    uint64_t frame_start;
 #endif
 } Flip;
 enum { PAINT, WORLD, FLAT, CLIP, LIGHT, CUT, PROGRAMS };
@@ -54,6 +55,8 @@ typedef struct {
 
 static struct {
     int initialized, in_scene, pending;
+    int pacing;
+    unsigned frame_vcount;
     SceGxmContext *ctx;
     SceGxmRenderTarget *target;
     SceGxmDepthStencilSurface depth;
@@ -78,9 +81,9 @@ static struct {
 static atomic_int display_error;
 #ifdef ALICE_DEVICE_TEST
 enum { DISPLAY_HISTORY = 2048 };
-static struct { unsigned submission, vcount; } displayed[DISPLAY_HISTORY];
-static uint64_t scene_start;
-static unsigned wait_us;
+static struct { unsigned submission, vcount, elapsed; } displayed[DISPLAY_HISTORY];
+static uint64_t scene_start, frame_start;
+static unsigned wait_us, idle_us;
 GxmTiming gxm_last_timing;
 
 int gxm_drain_display(void) {
@@ -96,7 +99,38 @@ unsigned gxm_display_interval(unsigned submission) {
         return 0;
     return displayed[i].vcount - displayed[prev].vcount;
 }
+
+unsigned gxm_display_time(unsigned submission) {
+    unsigned i = submission % DISPLAY_HISTORY;
+    return displayed[i].submission == submission ? displayed[i].elapsed : 0;
+}
 #endif
+
+// Start the simulation on the display clock. Sample controls *after* waiting.
+// If the last frame already consumed two refreshes, carry on immediately.
+// Loading screens, timedemos and the GL reference keep the engine limiter.
+int gxm_pace(int active) {
+    if (!active || !g.initialized) {
+        g.pacing = 0;
+        return 0;
+    }
+#ifdef ALICE_DEVICE_TEST
+    uint64_t before = sceKernelGetProcessTimeWide();
+#endif
+    unsigned now = sceDisplayGetVcount();
+    unsigned elapsed = g.pacing ? now - g.frame_vcount : 1;
+    if (elapsed < 2 && sceDisplayWaitVblankStartMulti(2 - elapsed) < 0) {
+        g.pacing = 0;
+        return 0;
+    }
+    g.frame_vcount = sceDisplayGetVcount();
+    g.pacing = 1;
+#ifdef ALICE_DEVICE_TEST
+    frame_start = sceKernelGetProcessTimeWide();
+    idle_us = frame_start - before;
+#endif
+    return 1;
+}
 
 static int rejected(const char *where, int code, int line) {
     sceClibPrintf("[agxm] error line=%d result=%08x call=%s\n", line, (unsigned)code, where);
@@ -145,6 +179,7 @@ static void display(const void *payload) {
     unsigned slot = flip->submission % DISPLAY_HISTORY;
     displayed[slot].submission = flip->submission;
     displayed[slot].vcount = sceDisplayGetVcount();
+    displayed[slot].elapsed = flip->frame_start ? sceKernelGetProcessTimeWide() - flip->frame_start : 0;
 #endif
 }
 
@@ -443,6 +478,7 @@ int gxm_present(void) {
     Flip flip = { .base=f->pixels };
 #ifdef ALICE_DEVICE_TEST
     flip.submission = g.serial;
+    flip.frame_start = frame_start;
 #endif
     TRY(sceGxmEndScene(g.ctx, NULL, NULL));
     g.in_scene = 0;
@@ -457,6 +493,7 @@ int gxm_present(void) {
     gxm_last_timing.finish_us = wait_us;
     gxm_last_timing.queue_us = sceKernelGetProcessTimeWide() - submitted;
     gxm_last_timing.submission = g.serial;
+    gxm_last_timing.idle_us = idle_us;
     wait_us = 0;
 #endif
     g.front = g.back;

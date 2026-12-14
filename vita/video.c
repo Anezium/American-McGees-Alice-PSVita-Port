@@ -5,6 +5,7 @@ resolution_t g_ValidResolutions[MAX_VALID_RESOLUTIONS] = { { WIDTH, HEIGHT } };
 int g_ValidFrequencies[MAX_VALID_FREQUENCIES] = { 60 };
 int g_NumValidRes = 1, g_NumValidFreq = 1;
 static qboolean initialized;
+static unsigned presents;
 static GLuint textures[1024 + MAX_DRAWIMAGES];
 
 // The PC engine invents names starting at 1024. vitaGL allocates its own.
@@ -150,14 +151,20 @@ void GLimp_Init( void ) {
 
 void GLimp_EndFrame( void ) {
 	vglSwapBuffers( GL_FALSE );
+	++presents;
 }
+
+unsigned Vita_PresentCount( void ) { return presents; }
 
 void GLimp_Shutdown( void ) { if ( initialized ) glFinish(); }
 qboolean GLimp_ChangeMode( int mode ) { return mode == -1 || mode == 0; }
 qboolean GLimp_ChangeFullscreen( qboolean fullscreen ) { return fullscreen; }
 void GLimp_Suspend( void ) { if ( initialized ) glFinish(); }
 void GLimp_Resume( void ) {}
-void GLimp_LogComment( char *comment ) { Sys_Print( comment ); }
+void GLimp_LogComment( char *comment ) {
+	if ( r_logFile && r_logFile->integer )
+		Sys_Print( comment );
+}
 void GLimp_SetGamma( unsigned char r[256], unsigned char g[256], unsigned char b[256] ) {}
 
 // The engine's synchronous renderer is selected by returning false here.

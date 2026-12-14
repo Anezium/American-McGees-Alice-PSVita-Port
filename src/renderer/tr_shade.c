@@ -178,6 +178,9 @@ SURFACE SHADERS
 =============================================================
 */
 
+#ifdef ALICE_VITA
+__attribute__((aligned(16)))
+#endif
 shaderCommands_t tess;
 static qboolean  setArraysOnce;
 

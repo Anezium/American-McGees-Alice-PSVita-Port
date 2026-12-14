@@ -38,7 +38,8 @@ if [[ $package == engine ]]; then
     done
     cp "$ALICE_BASE"/{default_pc.cfg,bind_pc.scr,controls_pc_int.urc,*.tga} "$data/base/"
     cp -r "$ALICE_BASE/INT/." "$data/base/INT/"
-    touch "$app/boot-test"
+    [[ ${BOOT_MAP:-} =~ ^[a-z0-9_]{0,48}$ ]] || { echo 'Invalid map name'; exit 2; }
+    printf '%s' "${BOOT_MAP:-}" > "$app/boot-test"
 fi
 export HOME="$run/home" XDG_CONFIG_HOME="$run/config" XDG_DATA_HOME="$run/data"
 export XDG_CACHE_HOME="$run/cache" XDG_STATE_HOME="$run/state"
@@ -64,13 +65,17 @@ timeout -k 3s "${BOOT_TIMEOUT:-40}s" xvfb-run -a "$VITA3K" -f -c "$cfg" --fronte
 if [[ $package == engine ]]; then
     log="$data/engine.log"
     if test -f "$log"; then tail -15 "$log" | cut -c1-160; fi
+    expected=0
+    if [[ -n ${BOOT_MAP:-} ]]; then expected=12; fi
     if (( rc )) || ! grep -Fq 'Common Initialization Complete' "$log" ||
-       ! grep -Fq 'VITA: 12 frames complete' "$log" ||
+       ! grep -Eq "VITA: [0-9]+ frames complete, [1-9][0-9]* presents, $expected snapshots" "$log" ||
+       grep -Eq 'VITA FATAL|^ERROR:' "$log" ||
+       grep -Fq '[invalid_access]' console.log ||
        ! grep -Fq 'The app exited with code 0' console.log; then
         tail -10 console.log | cut -c1-190
         exit 1
     fi
-    echo 'PASS: engine init and 12 Com_Frame calls'
+    echo "PASS: engine init and display submissions, $expected active snapshots"
     exit 0
 fi
 if (( rc )); then tail -12 console.log; exit "$rc"; fi

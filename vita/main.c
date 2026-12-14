@@ -1,4 +1,5 @@
 #include <psp2/io/fcntl.h>
+#include <psp2/kernel/threadmgr.h>
 #include "q_shared.h"
 #include "client.h"
 
@@ -6,12 +7,10 @@ unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
 extern void Vita_OpenLog( void );
 extern unsigned Vita_PresentCount( void );
 
-int main( void ) {
+static int run_engine( SceSize length, void *arg ) {
 	static char startup[1024] =
 		"+set r_mode -1 +set r_primitives 2 +set r_smp 0 +set r_supersample 1 "
 		"+set r_ignoreGLErrors 1 +set com_maxfps 30 +set com_introplayed 1";
-	Vita_OpenLog();
-	Sys_Print( "VITA: entered main\n" );
 	// Only the isolated runner adds this marker after unpacking the VPK.
 	char map[MAX_QPATH] = { 0 };
 	SceUID test = sceIoOpen( "app0:boot-test", SCE_O_RDONLY, 0 );
@@ -62,4 +61,21 @@ int main( void ) {
 		S_Shutdown( qtrue );
 		Sys_Quit();
 	}
+}
+
+int main( void ) {
+	Vita_OpenLog();
+	Sys_Print( "VITA: entered main\n" );
+	// Map loading nests large stack frames (patch subdivision alone uses 187 KB).
+	SceUID engine = sceKernelCreateThread( "AliceEngine", run_engine, 0x10000100,
+	                                       2 * 1024 * 1024, 0, 0, NULL );
+	if ( engine < 0 )
+		Sys_Error( "Could not create engine thread: %x", engine );
+	int result = sceKernelStartThread( engine, 0, NULL );
+	if ( result < 0 )
+		Sys_Error( "Could not start engine thread: %x", result );
+	if ( sceKernelWaitThreadEnd( engine, &result, NULL ) < 0 )
+		Sys_Error( "Could not wait for engine thread" );
+	sceKernelDeleteThread( engine );
+	return result;
 }

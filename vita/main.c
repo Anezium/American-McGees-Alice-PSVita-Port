@@ -19,10 +19,11 @@ extern unsigned Vita_PresentCount( void );
 // separately so a system override never passes for a measurement at this profile.
 static void log_clocks( const char *phase ) {
 	char line[192];
-	snprintf( line, sizeof( line ), "CLOCKS: phase=%s arm=%d bus=%d gpu=%d xbar=%d battery=%d ac=%d\n",
+	snprintf( line, sizeof( line ), "CLOCKS: phase=%s arm=%d bus=%d gpu=%d xbar=%d battery=%d ac=%d charging=%d remaining=%d\n",
 	          phase, scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(),
 	          scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency(),
-	          scePowerGetBatteryLifePercent(), scePowerIsPowerOnline() );
+	          scePowerGetBatteryLifePercent(), scePowerIsPowerOnline(),
+	          scePowerIsBatteryCharging(), scePowerGetBatteryRemainCapacity() );
 	Sys_Print( line );
 }
 
@@ -64,10 +65,13 @@ static int measure_frame( void ) {
 		return 0;
 	if ( !sampleCount )
 		Sys_Error( "No active frame intervals" );
+	if ( gxm_drain_display() < 0 )
+		Sys_Error( "Display queue failed" );
 	log_clocks( "end" );
 	for ( unsigned i = 0; i < sampleCount; ++i )
-		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u\n",
-		            intervals[i], timing[i].scene_us, timing[i].finish_us, timing[i].queue_us );
+		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u vb=%u\n",
+		            intervals[i], timing[i].scene_us, timing[i].finish_us, timing[i].queue_us,
+		            gxm_display_interval( timing[i].submission ) );
 	return 1;
 }
 #endif

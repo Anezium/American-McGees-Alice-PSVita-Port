@@ -26,7 +26,12 @@ typedef struct {
     SceGxmColorSurface color;
     void *pixels;
 } Frame;
-typedef struct { void *base; } Flip;
+typedef struct {
+    void *base;
+#ifdef ALICE_DEVICE_TEST
+    unsigned submission;
+#endif
+} Flip;
 enum { PAINT, WORLD, FLAT, CLIP, LIGHT, CUT, PROGRAMS };
 enum { MAX_PIPELINES = 96, STREAM_BYTES = 12 << 20, TEX_BYTES = 88 << 20 };
 enum { PAGE_BYTES = 4096, PAGES = TEX_BYTES / PAGE_BYTES };
@@ -48,7 +53,7 @@ typedef struct {
 } Texture;
 
 static struct {
-    int initialized, in_scene;
+    int initialized, in_scene, pending;
     SceGxmContext *ctx;
     SceGxmRenderTarget *target;
     SceGxmDepthStencilSurface depth;
@@ -71,6 +76,27 @@ static struct {
     uint16_t *indices;
 } g;
 static atomic_int display_error;
+#ifdef ALICE_DEVICE_TEST
+enum { DISPLAY_HISTORY = 2048 };
+static struct { unsigned submission, vcount; } displayed[DISPLAY_HISTORY];
+static uint64_t scene_start;
+static unsigned wait_us;
+GxmTiming gxm_last_timing;
+
+int gxm_drain_display(void) {
+    sceGxmDisplayQueueFinish();
+    return atomic_load(&display_error);
+}
+
+// Only called after draining the display queue, outside the measured window.
+unsigned gxm_display_interval(unsigned submission) {
+    unsigned i = submission % DISPLAY_HISTORY;
+    unsigned prev = (submission - 1) % DISPLAY_HISTORY;
+    if (displayed[i].submission != submission || displayed[prev].submission != submission - 1)
+        return 0;
+    return displayed[i].vcount - displayed[prev].vcount;
+}
+#endif
 
 static int rejected(const char *where, int code, int line) {
     sceClibPrintf("[agxm] error line=%d result=%08x call=%s\n", line, (unsigned)code, where);
@@ -115,6 +141,11 @@ static void display(const void *payload) {
     int rc = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
     if (rc >= 0) rc = sceDisplayWaitVblankStart();
     if (rc < 0) atomic_store(&display_error, rc);
+#ifdef ALICE_DEVICE_TEST
+    unsigned slot = flip->submission % DISPLAY_HISTORY;
+    displayed[slot].submission = flip->submission;
+    displayed[slot].vcount = sceDisplayGetVcount();
+#endif
 }
 
 static int init_context(void) {
@@ -263,6 +294,28 @@ static int bind_pipeline(const Draw *d, unsigned v, unsigned f) {
     return 0;
 }
 
+// Let simulation, input and scene preparation start as soon as the previous
+// frame is queued. There is still just one mapped geometry stream. A fence
+// must precede its next write, a texture mutation or an empty scene.
+static void acquire_resources(void) {
+    if (!g.pending) return;
+#ifdef ALICE_DEVICE_TEST
+    uint64_t start = sceKernelGetProcessTimeWide();
+#endif
+    sceGxmFinish(g.ctx);
+#ifdef ALICE_DEVICE_TEST
+    wait_us = sceKernelGetProcessTimeWide() - start;
+#endif
+    if (g.retired) {
+        for (unsigned i = 0; i < PAGES; ++i)
+            if (g.pages[i] == PAGE_RETIRED) g.pages[i] = PAGE_FREE;
+        g.retired = 0;
+    }
+    g.used = 0;
+    ++g.serial;
+    g.pending = 0;
+}
+
 static void release_pixels(Texture *t) {
     if (!t->capacity) return;
     // An image can be replaced between draws in a single scene.
@@ -289,6 +342,7 @@ static int allocate_pixels(Texture *t, unsigned bytes) {
 
 int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba) {
     VALID(id < AG_TEXTURES && w && h && w <= 4096 && h <= 4096 && rgba);
+    acquire_resources();
     Texture *t = &g.textures[id];
     unsigned pitch = (w + 7) & ~7u;
     unsigned bytes = pitch * h * 4;
@@ -307,6 +361,7 @@ int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba) {
 }
 
 void gxm_delete(unsigned id) {
+    acquire_resources();
     if (id && id < AG_TEXTURES) release_pixels(&g.textures[id]);
 }
 
@@ -321,6 +376,7 @@ int gxm_open(void) {
 
 int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices) {
     VALID(nv && nv <= 65535 && ni && ni <= 1048576);
+    acquire_resources();
     unsigned bytes = (sizeof(Vertex)*nv + sizeof(uint16_t)*ni + 15) & ~15u;
     VALID(bytes <= STREAM_BYTES - g.used);
     *vertices = g.vertices = (Vertex *)(g.stream + g.used);
@@ -330,13 +386,9 @@ int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices) 
     return 0;
 }
 
-#ifdef ALICE_DEVICE_TEST
-static uint64_t scene_start;
-GxmTiming gxm_last_timing;
-#endif
-
 static int begin_scene(void) {
     if (g.in_scene) return 0;
+    acquire_resources();
 #ifdef ALICE_DEVICE_TEST
     scene_start = sceKernelGetProcessTimeWide();
 #endif
@@ -389,29 +441,23 @@ int gxm_present(void) {
     TRY(begin_scene());
     Frame *f = &g.frames[g.back];
     Flip flip = { .base=f->pixels };
+#ifdef ALICE_DEVICE_TEST
+    flip.submission = g.serial;
+#endif
     TRY(sceGxmEndScene(g.ctx, NULL, NULL));
     g.in_scene = 0;
+    g.pending = 1;
 #ifdef ALICE_DEVICE_TEST
     uint64_t submitted = sceKernelGetProcessTimeWide();
 #endif
-    // Fence before reusing the mapped stream and mutable images.
-    sceGxmFinish(g.ctx);
-#ifdef ALICE_DEVICE_TEST
-    uint64_t finished = sceKernelGetProcessTimeWide();
-#endif
-    if (g.retired) {
-        for (unsigned i = 0; i < PAGES; ++i)
-            if (g.pages[i] == PAGE_RETIRED) g.pages[i] = PAGE_FREE;
-        g.retired = 0;
-    }
-    g.used = 0;
-    ++g.serial;
     TRY(sceGxmPadHeartbeat(&f->color, f->sync));
     TRY(sceGxmDisplayQueueAddEntry(g.frames[g.front].sync, f->sync, &flip));
 #ifdef ALICE_DEVICE_TEST
     gxm_last_timing.scene_us = submitted - scene_start;
-    gxm_last_timing.finish_us = finished - submitted;
-    gxm_last_timing.queue_us = sceKernelGetProcessTimeWide() - finished;
+    gxm_last_timing.finish_us = wait_us;
+    gxm_last_timing.queue_us = sceKernelGetProcessTimeWide() - submitted;
+    gxm_last_timing.submission = g.serial;
+    wait_us = 0;
 #endif
     g.front = g.back;
     g.back = (g.back + 1) % SWAP_COUNT;

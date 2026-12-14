@@ -27,7 +27,9 @@ int gxm_draw(const Draw *draw);
 int gxm_present(void);
 #ifdef ALICE_DEVICE_TEST
 typedef struct {
-    unsigned scene_us, finish_us, queue_us;
+    unsigned scene_us, finish_us, queue_us, submission;
 } GxmTiming;
 extern GxmTiming gxm_last_timing;
+int gxm_drain_display(void);
+unsigned gxm_display_interval(unsigned submission);
 #endif

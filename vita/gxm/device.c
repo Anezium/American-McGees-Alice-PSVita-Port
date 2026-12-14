@@ -180,7 +180,7 @@ static void display(const void *payload) {
     // followed by a one-refresh flash if the next frame is ready early.
     // Wait only on that edge. NEXTFRAME already accounts for one refresh.
     int rc = 0;
-    if (flip->paced && g.display_paced && sceDisplayGetVcount() == g.display_vcount)
+    if (flip->paced && g.display_paced && (unsigned)sceDisplayGetVcount() == g.display_vcount)
         rc = sceDisplayWaitVblankStart();
     if (rc >= 0) rc = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
     if (rc >= 0) rc = sceDisplayWaitVblankStart();

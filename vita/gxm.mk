@@ -54,9 +54,14 @@ $(BUILD)/hardware/runtime.o: runtime.c gxm.mk
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DALICE_DEVICE_TEST -c $< -o $@
 
+timed := Com_Frame SV_Frame CL_Frame SCR_UpdateScreen RB_ExecuteRenderCommands S_Update Sys_Print FS_ReadFile
+# Keep the engine translation units separate until the final link so ld can
+# intercept calls across units. The public VPK never links timing.o.
 $(BUILD)/hardware/game.elf: $(BUILD)/hardware/main.o $(BUILD)/hardware/device.o $(BUILD)/hardware/runtime.o \
-  $(filter-out $(native)/main.o $(native)/device.o $(BUILD)/runtime.o,$(native_objs)) gxm.mk module-gap.ld
+  $(BUILD)/timing.o $(engine) $(platform) $(BUILD)/fgame.o $(BUILD)/cgame.o \
+  $(filter-out $(BUILD)/combined.o $(native)/main.o $(native)/device.o $(BUILD)/runtime.o,$(native_objs)) gxm.mk module-gap.ld
 	$(CXX) $(ARCH) -Wl,-q,--gc-sections,-Map=$(@D)/game.map,-T,module-gap.ld -o $@ \
+	  $(foreach func,$(timed),-Wl,--wrap=$(func)) \
 	  $(filter %.o,$^) -Wl,--start-group $(native_libs) -Wl,--end-group
 	! grep -Eq 'lib(vitaGL|vitashark|SceShaccCg)' $(@D)/game.map
 
@@ -64,4 +69,4 @@ $(BUILD)/hardware/eboot.bin: $(BUILD)/hardware/game.elf
 	vita-elf-create $< $(@D)/game.velf
 	vita-make-fself -s -c $(@D)/game.velf $@
 
--include $(BUILD)/hardware/main.d $(BUILD)/hardware/device.d $(BUILD)/hardware/runtime.d
+-include $(BUILD)/hardware/main.d $(BUILD)/hardware/device.d $(BUILD)/hardware/runtime.d $(BUILD)/timing.d

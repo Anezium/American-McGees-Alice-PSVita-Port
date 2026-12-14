@@ -7,6 +7,7 @@
 #ifdef ALICE_DEVICE_TEST
 #include <psp2/ctrl.h>
 #include <psp2/kernel/processmgr.h>
+#include "timing.h"
 #endif
 #include "q_shared.h"
 #include "client.h"
@@ -52,6 +53,7 @@ static void startup_clocks( void ) {
 // Time completed engine frames, not GPU commands or the simulation clock.
 static unsigned intervals[1024], sampleCount;
 static GxmTiming timing[1024];
+static VitaFrameCost costs[1024];
 static uint64_t activeStart, previous;
 static int exercise;
 static unsigned motionCount;
@@ -114,6 +116,7 @@ static int measure_frame( void ) {
 	}
 	if ( now - activeStart >= 5000000 && presented != lastPresent ) {
 		if ( previous ) {
+			costs[sampleCount] = vita_cost;
 			timing[sampleCount] = gxm_last_timing;
 			intervals[sampleCount++] = (unsigned)( now - previous );
 		}
@@ -131,11 +134,15 @@ static int measure_frame( void ) {
 		Com_Printf( "MOTION: ms=%u pos=%.2f,%.2f,%.2f view=%.2f,%.2f\n", motion[i].msec,
 		            motion[i].pos[0], motion[i].pos[1], motion[i].pos[2],
 		            motion[i].view[0], motion[i].view[1] );
-	for ( unsigned i = 0; i < sampleCount; ++i )
-		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u vb=%u idle_us=%u scan_us=%u\n",
+	for ( unsigned i = 0; i < sampleCount; ++i ) {
+		VitaFrameCost *cost = &costs[i];
+		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u vb=%u idle_us=%u scan_us=%u "
+		            "sv=%u cl=%u scr=%u bk=%u snd=%u log=%u read=%u slow=%u file=%s\n",
 		            intervals[i], timing[i].scene_us, timing[i].finish_us, timing[i].queue_us,
 		            gxm_display_interval( timing[i].submission ), timing[i].idle_us,
-		            gxm_display_time( timing[i].submission ) );
+		            gxm_display_time( timing[i].submission ), cost->server, cost->client, cost->screen,
+		            cost->backend, cost->audio, cost->log, cost->reads, cost->longest, cost->file );
+	}
 	return 1;
 }
 #endif

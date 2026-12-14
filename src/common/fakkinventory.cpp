@@ -183,6 +183,7 @@ int CL_Draw3DModel( float x, float y, float w, float h, int hmodel, float *const
 
 	re.AddRefEntityToScene( &ent );
 	re.RenderScene( &refdef );
+	return 0;
 }
 #pragma warning( default : 4716 )
 

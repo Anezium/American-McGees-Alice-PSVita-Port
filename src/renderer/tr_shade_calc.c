@@ -2008,10 +2008,14 @@ void RB_SkelMesh( skelSurface_t *surf ) {
 }
 
 long myftol( float f ) {
+#ifdef ALICE_VITA
+	return lrintf( f );
+#else
 	static int tmp;
 	__asm fld f
 	__asm fistp tmp
 	__asm mov eax, tmp
+#endif
 }
 
 /*

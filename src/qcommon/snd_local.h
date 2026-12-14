@@ -5,7 +5,11 @@
 
 #include "q_shared.h"
 #include "qcommon.h"
+#ifdef ALICE_VITA
+typedef struct vita_sample_s *HSAMPLE;
+#else
 #include "mss.h"
+#endif
 
 typedef struct {
 	int			left;	// the final values will be clamped to +/- 0x00ffff00 and shifted down
@@ -180,7 +184,9 @@ extern	int	music_fadestarttime;
 extern	int	music_fadedirection;
 extern	int	music_volume_changed;
 
+#ifndef ALICE_VITA
 extern int ( AILCALL *AIL_sample_status )( HSAMPLE handle );
+#endif
 
 qboolean	S_LoadSound( const char *name, sfx_t *sfx );
 void	S_PaintChannels( int endtime );

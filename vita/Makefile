@@ -39,13 +39,38 @@ $(BUILD)/$(1)/%.cpp.o: ../src/%.cpp Makefile compat.h
 endef
 $(foreach module,cg fg engine,$(eval $(call compile,$(module))))
 
+# Resolve COMDATs inside each DLL, never across modules with different allocators.
 $(BUILD)/cgame.o: $(cg)
-	$(LD) -r -o $@.tmp $^
+	$(LD) -r --force-group-allocation -o $@.tmp $^
 	$(OBJCOPY) -G GetCGameAPI $@.tmp $@
 $(BUILD)/fgame.o: $(fg)
-	$(LD) -r -o $@.tmp $^
+	$(LD) -r --force-group-allocation -o $@.tmp $^
 	$(OBJCOPY) -G GetGameAPI $@.tmp $@
 $(BUILD)/engine.o: $(engine)
 	$(LD) -r -o $@ $^
 
--include $(cg:.o=.d) $(fg:.o=.d) $(engine:.o=.d)
+$(BUILD)/%.o: %.c Makefile compat.h
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/combined.o: $(BUILD)/engine.o $(BUILD)/modules.o $(BUILD)/fgame.o $(BUILD)/cgame.o
+	$(LD) -r -o $@ $^
+	$(NM) -u -C $@ > $(BUILD)/imports.txt
+
+$(BUILD)/probe.elf: $(BUILD)/probe.o $(BUILD)/modules.o $(BUILD)/fgame.o $(BUILD)/cgame.o
+	$(CXX) $(ARCH) -Wl,-q,--gc-sections,-Map=$(BUILD)/probe.map -o $@ $^ \
+	  -lSceIofilemgr_stub -lSceLibKernel_stub -lm
+
+$(BUILD)/probe.vpk: $(BUILD)/probe.elf
+	vita-elf-create $< $(BUILD)/probe.velf
+	vita-make-fself -s -c $(BUILD)/probe.velf $(BUILD)/eboot.bin
+	vita-mksfoex -s TITLE_ID=AVPROBE01 'ARM Module Probe' $(BUILD)/param.sfo
+	vita-pack-vpk -s $(BUILD)/param.sfo -b $(BUILD)/eboot.bin -a ../COPYING.txt=COPYING.txt $@
+
+.PHONY: check
+check: $(BUILD)/combined.o $(BUILD)/probe.vpk
+	test "$$($(NM) -g --defined-only $(BUILD)/cgame.o | awk '{print $$3}')" = GetCGameAPI
+	test "$$($(NM) -g --defined-only $(BUILD)/fgame.o | awk '{print $$3}')" = GetGameAPI
+	$(PREFIX)size $(BUILD)/combined.o $(BUILD)/probe.elf
+
+-include $(cg:.o=.d) $(fg:.o=.d) $(engine:.o=.d) $(BUILD)/probe.d $(BUILD)/modules.d

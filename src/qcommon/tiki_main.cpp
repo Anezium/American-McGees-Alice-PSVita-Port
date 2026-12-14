@@ -1,4 +1,6 @@
+#ifndef ALICE_VITA
 #include <windows.h>
+#endif
 
 extern "C" {
 #include "q_shared.h"
@@ -224,7 +226,11 @@ void TIKI_Error( const char *fmt, ... ) {
 	va_end( argptr );
 
 	if ( developer && developer->integer >= 2 ) {
+#ifdef ALICE_VITA
+		Com_Printf( "TIKI_Error: %s\n", text );
+#else
 		MessageBox( NULL, text, "TIKI_Error.", MB_OK );
+#endif
 		return;
 	}
 

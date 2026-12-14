@@ -149,7 +149,7 @@ int MUSIC_LoadSoundtrackFile( const char *name ) {
 	char          args[16][64];
 	char          token[1024];
 	const char   *text;
-	char         *buffer;
+	void         *buffer;
 	music_song_t *song;
 	int           argc;
 	int           i;

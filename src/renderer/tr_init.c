@@ -154,7 +154,7 @@ cvar_t	*r_lightcoronasize;
 cvar_t	*r_useglfog;
 cvar_t	*r_debuglines_depthmask;
 cvar_t	*r_skelsubdivision;
-cvar_t	*fps;
+extern cvar_t	*fps;
 cvar_t	*r_toggle;
 
 void ( APIENTRY * qglMultiTexCoord2fARB )( GLenum texture, GLfloat s, GLfloat t );

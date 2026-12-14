@@ -7,9 +7,15 @@
  *
  *****************************************************************************/
 
+#ifdef ALICE_VITA
+#include <psp2/io/devctl.h>
+#include <limits.h>
+#include <time.h>
+#else
 #include <windows.h>
 #include <io.h>
 #include <direct.h>
+#endif
 #include <errno.h>
 #include <sys/stat.h>
 
@@ -1560,6 +1566,7 @@ void FS_TouchFile_f( void ) {
 	}
 }
 
+#ifndef ALICE_VITA
 int FS_DosDirCompareName( const void *a, const void *b ) {
 	return _stricmp( ( ( struct _finddata_t * )a )->name, ( ( struct _finddata_t * )b )->name );
 }
@@ -1973,6 +1980,7 @@ void FS_DosDir_f( void ) {
 		Com_Printf( "No files found\n" );
 	}
 }
+#endif
 
 //===========================================================================
 
@@ -2153,8 +2161,12 @@ static void FS_Startup( const char *gameName ) {
 
 	// add our commands
 	Cmd_AddCommand ("path", FS_Path_f);
+#ifdef ALICE_VITA
+	Cmd_AddCommand ("dir", FS_Dir_f );
+#else
 	Cmd_AddCommand ("dir", FS_DosDir_f );
 	Cmd_AddCommand ("cd", FS_ChangeDir_f );
+#endif
 	Cmd_AddCommand ("touchFile", FS_TouchFile_f );
 
 	// print the current search paths
@@ -2256,6 +2268,17 @@ void	FS_Flush( fileHandle_t f ) {
 }
 
 void FS_FileTime( const char *filename, char *date, char *size ) {
+#ifdef ALICE_VITA
+	struct stat info;
+	struct tm local;
+	date[0] = size[0] = 0;
+	if ( stat( FS_BuildOSPath( fs_basepath->string, fs_gamedir, filename ), &info ) == 0 &&
+	     localtime_r( &info.st_mtime, &local ) ) {
+		sprintf( date, "%2d/%02d/%04d %2d:%02d%c", local.tm_mon + 1, local.tm_mday, local.tm_year + 1900,
+			( local.tm_hour + 12 ) % 12, local.tm_min, local.tm_hour >= 12 ? 'p' : 'a' );
+		sprintf( size, "%ld", (long)info.st_size );
+	}
+#else
 	struct _finddata_t	fileinfo;
 	long			handle;
 	struct tm		*t;
@@ -2273,6 +2296,7 @@ void FS_FileTime( const char *filename, char *date, char *size ) {
 		sprintf( size, "%d", fileinfo.size );
 	}
 	_findclose( handle );
+#endif
 }
 
 int FS_FileNewer( const char *src, const char *dest ) {
@@ -2303,6 +2327,12 @@ void FS_DeleteFile( const char *filename ) {
 }
 
 int FS_FreeDiskSpaceKB( void ) {
+#ifdef ALICE_VITA
+	SceIoDevInfo info;
+	if ( sceIoDevctl( "ux0:", 0x3001, NULL, 0, &info, sizeof( info ) ) < 0 )
+		return 0;
+	return ( info.free_size >> 10 ) > INT_MAX ? INT_MAX : (int)( info.free_size >> 10 );
+#else
 	const char		*path;
 	char			drive[4];
 	ULARGE_INTEGER	freeBytesAvailable;
@@ -2351,6 +2381,7 @@ int FS_FreeDiskSpaceKB( void ) {
 		}
 	}
 	return result;
+#endif
 }
 
 void FS_CopyGameFile( const char *fromPath, const char *toPath ) {

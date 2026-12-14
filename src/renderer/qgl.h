@@ -5,8 +5,20 @@
 #ifndef __QGL_H__
 #define __QGL_H__
 
+#ifdef ALICE_VITA
+#include <vitaGL.h>
+#define APIENTRY
+// Desktop command tokens, not a claim of support by the Vita backend.
+#define GL_BACK_LEFT 0x0402
+#define GL_BACK_RIGHT 0x0403
+#define GL_LINE_STIPPLE 0x0B24
+#define GL_RGB5 0x8050
+#define GL_STENCIL_INDEX 0x1901
+#define GL_TEXTURE_BORDER_COLOR 0x1004
+#else
 #include <windows.h>
 #include <gl/gl.h>
+#endif
 
 //===========================================================================
 
@@ -433,6 +445,7 @@ extern  void ( APIENTRY * qglVertex4sv )(const GLshort *v);
 extern  void ( APIENTRY * qglVertexPointer )(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer);
 extern  void ( APIENTRY * qglViewport )(GLint x, GLint y, GLsizei width, GLsizei height);
 
+#ifndef ALICE_VITA
 extern  int   ( WINAPI * qwglChoosePixelFormat )(HDC, CONST PIXELFORMATDESCRIPTOR *);
 extern  int   ( WINAPI * qwglDescribePixelFormat) (HDC, int, UINT, LPPIXELFORMATDESCRIPTOR);
 extern  int   ( WINAPI * qwglGetPixelFormat)(HDC);
@@ -466,5 +479,6 @@ extern BOOL ( WINAPI * qwglRealizeLayerPalette)(HDC, int, BOOL);
 extern BOOL ( WINAPI * qwglSwapLayerBuffers)(HDC, UINT);
 
 extern BOOL ( WINAPI * qwglSwapIntervalEXT)( int interval );
+#endif
 
 #endif

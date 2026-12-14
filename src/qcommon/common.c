@@ -1,7 +1,9 @@
 // common.c -- misc functions used in client and server
 
+#ifndef ALICE_VITA
 #include <windows.h>
 #include <shlobj.h>
+#endif
 
 #include "q_shared.h"
 #include "qcommon.h"
@@ -773,6 +775,9 @@ void Com_Shutdown (void) {
 }
 
 const char *Com_GetMyGamesPath( void ) {
+#ifdef ALICE_VITA
+	return "ux0:data/alice-decomp/";
+#else
 	static char	shortPath[MAX_PATH];
 	wchar_t		path[MAX_PATH];
 	wchar_t		wpath[MAX_PATH];
@@ -786,6 +791,7 @@ const char *Com_GetMyGamesPath( void ) {
 		WideCharToMultiByte( CP_ACP, 0, path, -1, shortPath, MAX_PATH, NULL, NULL );
 	}
 	return shortPath;
+#endif
 }
 
 const char *Com_GetArchiveFileName( const char *filename, const char *extension ) {

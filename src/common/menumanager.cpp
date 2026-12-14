@@ -139,6 +139,7 @@ bool MenuManager::RestoreCVars( const char *name ) {
 	if ( menu ) {
 		return menu->RestoreCVars( name );
 	}
+	return false;
 }
 #pragma warning( pop )
 

@@ -11,6 +11,14 @@ int*     snd_p;
 int      snd_linear_count;
 short*   snd_out;
 
+#ifdef ALICE_VITA
+void S_WriteLinearBlastStereo16( void ) {
+	for ( int i = 0; i < snd_linear_count; ++i ) {
+		int sample = snd_p[i] >> 8;
+		snd_out[i] = sample > 32767 ? 32767 : sample < -32768 ? -32768 : sample;
+	}
+}
+#else
 __declspec( naked ) void S_WriteLinearBlastStereo16 (void)
 {
 	__asm {
@@ -54,6 +62,8 @@ LClampDone2:
  ret
 	}
 }
+
+#endif
 
 void S_TransferStereo16 (unsigned long *pbuf, int endtime)
 {

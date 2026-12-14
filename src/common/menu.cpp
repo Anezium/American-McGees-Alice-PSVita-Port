@@ -87,6 +87,7 @@ bool Menu::RestoreCVars( const char *name ) {
 			}
 		}
 	}
+	return true;
 }
 #pragma warning( default : 4716 )
 
@@ -146,6 +147,7 @@ bool Menu::ResetCVars( const char *name ) {
 			}
 		}
 	}
+	return true;
 }
 #pragma warning( default : 4716 )
 

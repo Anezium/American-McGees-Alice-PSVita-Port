@@ -284,6 +284,16 @@ void SetFull2DWindow( qboolean bEnable ) {
 	Set2DWindow( x, 0, w, glConfig.vidHeight, 0, w, glConfig.vidHeight, 0, -1, 1 );
 }
 
+#ifdef ALICE_VITA
+// The Windows loading artwork is embedded in the PC executable.
+void DrawInitialLoadingScreen( int frames, qboolean freeBuffer, int fade ) {
+	for ( int i = 0; i < frames; ++i ) {
+		qglClearColor( 0, 0, 0, 1 );
+		qglClear( GL_COLOR_BUFFER_BIT );
+		GLimp_EndFrame();
+	}
+}
+#else
 #include "loading_image.h"
 #include "loading_en.h"
 #include "loading_fr.h"
@@ -404,3 +414,4 @@ void DrawInitialLoadingScreen( int frames, qboolean bFreeBuffer, int initialFade
 		loadingImageBuffer = NULL;
 	}
 }
+#endif

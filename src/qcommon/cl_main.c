@@ -1192,6 +1192,10 @@ extern int				numDebugLines;
 CL_InitRef
 ============
 */
+static const char *CL_EntityString( void ) {
+	return CM_EntityString();
+}
+
 void CL_InitRef( void ) {
 	refimport_t	ri;
 	refexport_t	*ret;
@@ -1231,7 +1235,7 @@ void CL_InitRef( void ) {
 	ri.TIKI_RegisterTiki = TIKI_RegisterTiki;
 	ri.TIKI_CalculateBounds = TIKI_CalculateBounds;
 	ri.TIKI_GlobalRadius = TIKI_GlobalRadius;
-	ri.CM_EntityString = CM_EntityString;
+	ri.CM_EntityString = CL_EntityString;
 	ri.CM_BoxTrace = CM_BoxTrace;
 	ri.SetPerformanceCounters = CL_RefSetPerformanceCounters;
 	ri.debugLines = &DebugLines;

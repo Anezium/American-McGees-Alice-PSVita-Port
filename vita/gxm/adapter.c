@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Consume the renderer's existing qgl dispatch table, not a GL context.
+#include "tr_local.h"
+#include "device.h"
+
+resolution_t g_ValidResolutions[MAX_VALID_RESOLUTIONS] = { { AG_WIDTH, AG_HEIGHT } };
+int g_ValidFrequencies[MAX_VALID_FREQUENCIES] = { 60 };
+int g_NumValidRes = 1, g_NumValidFreq = 1;
+_Static_assert(1024 + MAX_DRAWIMAGES <= AG_TEXTURES, "texture name range");
+_Static_assert(SHADER_MAX_VERTEXES <= UINT16_MAX, "GXM index range");
+
+typedef struct {
+    const byte *data;
+    unsigned stride;
+    int enabled;
+} Array;
+typedef struct {
+    float stack[8][16];
+    unsigned top;
+} Matrix;
+static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+static struct {
+    Matrix model, projection, *current;
+    Array xyz, uv[2], rgba;
+    Vertex vertex;
+    unsigned unit, client, bound[2], clamp[AG_TEXTURES];
+    int texture[2], blend, depth, alpha, offset, cull;
+    int write, mask, bias, units;
+    unsigned src, dst;
+    GLenum face, func, env[2], primitive;
+    float compare[2], viewport[6], clearDepth;
+    byte clearColor[4];
+    unsigned count, draws, textured, dual, triangles;
+    Vertex immediate[SHADER_MAX_VERTEXES];
+} s;
+static unsigned presents;
+static int initialized;
+
+#define COMMAND(name, ...) \
+    static void cmd##name(__VA_ARGS__); \
+    __typeof__(qgl##name) qgl##name = cmd##name; \
+    static void cmd##name(__VA_ARGS__)
+
+static void multiply(const float *a, const float *b, float *out) {
+    float tmp[16];
+    for (int i = 0; i < 16; i += 4)
+        for (int j = 0; j < 4; ++j)
+            tmp[i+j] = a[i]*b[j] + a[i+1]*b[j+4] + a[i+2]*b[j+8] + a[i+3]*b[j+12];
+    memcpy(out, tmp, sizeof(tmp));
+}
+
+static float *top(Matrix *m) { return m->stack[m->top]; }
+COMMAND(MatrixMode, GLenum mode) { s.current = mode == GL_PROJECTION ? &s.projection : &s.model; }
+COMMAND(LoadMatrixf, const GLfloat *m) { memcpy(top(s.current), m, sizeof(identity)); }
+COMMAND(LoadIdentity, void) { cmdLoadMatrixf(identity); }
+COMMAND(PushMatrix, void) {
+    Matrix *m = s.current;
+    if (m->top == 7) Sys_Error("GXM matrix overflow");
+    memcpy(m->stack[m->top+1], top(m), sizeof(identity));
+    ++m->top;
+}
+COMMAND(PopMatrix, void) {
+    if (!s.current->top) Sys_Error("GXM matrix underflow");
+    --s.current->top;
+}
+COMMAND(Translatef, GLfloat x, GLfloat y, GLfloat z) {
+    float *m = top(s.current);
+    for (int i = 0; i < 4; ++i)
+        m[12+i] += m[i]*x + m[4+i]*y + m[8+i]*z;
+}
+COMMAND(Ortho, GLdouble l, GLdouble r, GLdouble b, GLdouble t, GLdouble n, GLdouble f) {
+    float m[16] = {2/(r-l),0,0,0, 0,2/(t-b),0,0, 0,0,-2/(f-n),0,
+                   -(r+l)/(r-l),-(t+b)/(t-b),-(f+n)/(f-n),1};
+    multiply(m, top(s.current), top(s.current));
+}
+COMMAND(Viewport, GLint x, GLint y, GLsizei w, GLsizei h) {
+    s.viewport[0] = x + w*.5f;
+    s.viewport[1] = w*.5f;
+    s.viewport[2] = AG_HEIGHT - y - h*.5f;
+    s.viewport[3] = -h*.5f;
+}
+COMMAND(DepthRange, GLclampd n, GLclampd f) {
+    s.viewport[4] = n;
+    s.viewport[5] = f-n;
+}
+
+static unsigned unit(GLenum token) {
+    if (token != GL_TEXTURE0_ARB && token != GL_TEXTURE1_ARB)
+        Sys_Error("Invalid GXM texture unit %x", token);
+    return token - GL_TEXTURE0_ARB;
+}
+static void active(GLenum token) { s.unit = unit(token); }
+static void client_active(GLenum token) { s.client = unit(token); }
+static void multi_coord(GLenum token, GLfloat u, GLfloat v) {
+    float *uv = s.vertex.uv[unit(token)];
+    uv[0] = u;
+    uv[1] = v;
+}
+COMMAND(BindTexture, GLenum target, GLuint id) {
+    if (id >= AG_TEXTURES) Sys_Error("Invalid GXM texture %u", id);
+    s.bound[s.unit] = id;
+}
+COMMAND(DeleteTextures, GLsizei count, const GLuint *ids) {
+    for (int i = 0; i < count; ++i) {
+        if (ids[i] >= AG_TEXTURES) continue;
+        for (int j = 0; j < 2; ++j)
+            if (s.bound[j] == ids[i]) s.bound[j] = 0;
+        s.clamp[ids[i]] = 0;
+        gxm_delete(ids[i]);
+    }
+}
+COMMAND(TexImage2D, GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h,
+        GLint border, GLenum format, GLenum type, const GLvoid *pixels) {
+    if (level) return;
+    unsigned id = s.bound[s.unit];
+    if (!id || format != GL_RGBA || type != GL_UNSIGNED_BYTE || gxm_upload(id, w, h, pixels))
+        Sys_Error("GXM upload failed: id=%u size=%dx%d format=%x", id, w, h, format);
+}
+COMMAND(TexParameterf, GLenum target, GLenum name, GLfloat value) {
+    unsigned bit = name == GL_TEXTURE_WRAP_S ? 1 : name == GL_TEXTURE_WRAP_T ? 2 : 0;
+    unsigned *clamp = &s.clamp[s.bound[s.unit]];
+    if (value == GL_REPEAT) *clamp &= ~bit;
+    else *clamp |= bit;
+}
+COMMAND(TexParameterfv, GLenum target, GLenum name, const GLfloat *v) {
+    cmdTexParameterf(target, name, v[0]);
+}
+COMMAND(TexEnvf, GLenum target, GLenum name, GLfloat value) {
+    if (name == GL_TEXTURE_ENV_MODE) s.env[s.unit] = value;
+}
+
+static void enable(GLenum cap, int on) {
+    switch (cap) {
+    case GL_TEXTURE_2D: s.texture[s.unit] = on; break;
+    case GL_BLEND: s.blend = on; break;
+    case GL_DEPTH_TEST: s.depth = on; break;
+    case GL_ALPHA_TEST: s.alpha = on; break;
+    case GL_CULL_FACE: s.cull = on; break;
+    case GL_POLYGON_OFFSET_FILL: s.offset = on; break;
+    }
+}
+COMMAND(Enable, GLenum cap) { enable(cap, 1); }
+COMMAND(Disable, GLenum cap) { enable(cap, 0); }
+COMMAND(CullFace, GLenum face) { s.face = face; }
+COMMAND(DepthFunc, GLenum func) { s.func = func; }
+COMMAND(DepthMask, GLboolean write) { s.write = write; }
+COMMAND(PolygonOffset, GLfloat factor, GLfloat units) { s.bias = factor; s.units = units; }
+COMMAND(ColorMask, GLboolean r, GLboolean g, GLboolean b, GLboolean a) {
+    s.mask = (r ? 2 : 0) | (g ? 4 : 0) | (b ? 8 : 0) | (a ? 1 : 0);
+}
+COMMAND(AlphaFunc, GLenum func, GLclampf ref) {
+    float sign = func == GL_LESS || func == GL_LEQUAL ? -1 : 1;
+    s.compare[0] = sign;
+    s.compare[1] = ref*sign + (func == GL_LESS || func == GL_GREATER ? .0001f : 0);
+}
+static unsigned factor(GLenum token) {
+    switch (token) {
+    case GL_ZERO: return BF_ZERO;
+    case GL_ONE: return BF_ONE;
+    case GL_SRC_COLOR: return BF_SRC;
+    case GL_ONE_MINUS_SRC_COLOR: return BF_INV_SRC;
+    case GL_DST_COLOR: return BF_DST;
+    case GL_ONE_MINUS_DST_COLOR: return BF_INV_DST;
+    case GL_SRC_ALPHA: return BF_ALPHA;
+    case GL_ONE_MINUS_SRC_ALPHA: return BF_INV_ALPHA;
+    case GL_DST_ALPHA: return BF_DST_ALPHA;
+    case GL_ONE_MINUS_DST_ALPHA: return BF_INV_DST_ALPHA;
+    case GL_SRC_ALPHA_SATURATE: return BF_SATURATE;
+    default: Sys_Error("Invalid GXM blend factor %x", token); return BF_ZERO;
+    }
+}
+COMMAND(BlendFunc, GLenum src, GLenum dst) { s.src = factor(src); s.dst = factor(dst); }
+
+static byte channel(float f) { return f <= 0 ? 0 : f >= 1 ? 255 : (byte)(f*255+.5f); }
+COMMAND(Color4f, GLfloat r, GLfloat g, GLfloat b, GLfloat a) {
+    byte color[] = {channel(r), channel(g), channel(b), channel(a)};
+    memcpy(s.vertex.rgba, color, 4);
+}
+COMMAND(Color3f, GLfloat r, GLfloat g, GLfloat b) { cmdColor4f(r,g,b,1); }
+COMMAND(Color3fv, const GLfloat *v) { cmdColor3f(v[0],v[1],v[2]); }
+COMMAND(Color4ubv, const GLubyte *v) { memcpy(s.vertex.rgba, v, 4); }
+COMMAND(TexCoord2f, GLfloat u, GLfloat v) { multi_coord(GL_TEXTURE0_ARB, u, v); }
+COMMAND(TexCoord2fv, const GLfloat *v) { cmdTexCoord2f(v[0], v[1]); }
+
+static void stream(unsigned nv, unsigned ni, Vertex **v, uint16_t **idx) {
+    if (gxm_stream(nv, ni, v, idx))
+        Sys_Error("GXM stream exhausted: draws=%u vertices=%u indices=%u", s.draws, nv, ni);
+}
+static void submit(unsigned count, int indexed) {
+    Draw d = {0};
+    float *projection = top(&s.projection);
+    multiply(top(&s.model), projection, d.matrix);
+    // The engine projects to [-w,w]; GXM clips Z against [0,w].
+    for (int i = 2; i < 16; i += 4)
+        d.matrix[i] = (d.matrix[i] + d.matrix[i+1]) * .5f;
+    memcpy(d.viewport, s.viewport, sizeof(d.viewport));
+    if (s.alpha) memcpy(d.compare, s.compare, sizeof(d.compare));
+    for (int i = 0; i < 2; ++i) {
+        d.texture[i] = s.texture[i] ? s.bound[i] : 0;
+        d.clamp[i] = s.clamp[d.texture[i]];
+    }
+    d.src = s.blend ? s.src : BF_ONE;
+    d.dst = s.blend ? s.dst : BF_ZERO;
+    d.depth = !s.depth ? DEPTH_ALWAYS : s.func == GL_EQUAL ? DEPTH_EQUAL : DEPTH_LEQUAL;
+    d.write = s.write && s.depth;
+    d.mask = s.mask;
+    d.cull = !s.cull ? CULL_OFF : s.face == GL_FRONT ? CULL_FRONT : CULL_BACK;
+    if (s.offset) { d.bias = s.bias; d.units = s.units; }
+    if (gxm_draw(&d)) Sys_Error("GXM draw failed: %u/%u", d.texture[0], d.texture[1]);
+    ++s.draws;
+    if (indexed && projection[11] != 0 && d.texture[0] && d.mask) {
+        ++s.textured;
+        s.triangles += count / 3;
+        if (d.texture[1]) ++s.dual;
+    }
+}
+
+static void client_state(GLenum cap, int on) {
+    if (cap == GL_COLOR_ARRAY) s.rgba.enabled = on;
+    if (cap == GL_TEXTURE_COORD_ARRAY) s.uv[s.client].enabled = on;
+}
+COMMAND(EnableClientState, GLenum cap) { client_state(cap, 1); }
+COMMAND(DisableClientState, GLenum cap) { client_state(cap, 0); }
+COMMAND(VertexPointer, GLint size, GLenum type, GLsizei stride, const GLvoid *data) {
+    if (type != GL_FLOAT || size != 3) Sys_Error("Unexpected GXM position format");
+    s.xyz = (Array){data, stride ? stride : 12, 1};
+}
+COMMAND(ColorPointer, GLint size, GLenum type, GLsizei stride, const GLvoid *data) {
+    if (type != GL_UNSIGNED_BYTE || size != 4) Sys_Error("Unexpected GXM color format");
+    s.rgba = (Array){data, stride ? stride : 4, s.rgba.enabled};
+}
+COMMAND(TexCoordPointer, GLint size, GLenum type, GLsizei stride, const GLvoid *data) {
+    if (type != GL_FLOAT || size != 2) Sys_Error("Unexpected GXM UV format");
+    Array *uv = &s.uv[s.client];
+    *uv = (Array){data, stride ? stride : 8, uv->enabled};
+}
+COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *elements) {
+    if (count <= 0) return;
+    if (mode != GL_TRIANGLES || type != GL_INDEX_TYPE || count % 3 || !s.xyz.data)
+        Sys_Error("Unexpected GXM indexed draw");
+    const glIndex_t *src = elements;
+    unsigned nv = 0;
+    for (int i = 0; i < count; ++i) {
+        if (src[i] >= SHADER_MAX_VERTEXES) Sys_Error("GXM index out of range");
+        if (src[i] >= nv) nv = src[i]+1;
+    }
+    Vertex *v;
+    uint16_t *idx;
+    stream(nv, count, &v, &idx);
+    for (int i = 0; i < count; ++i) idx[i] = src[i];
+    for (unsigned i = 0; i < nv; ++i) {
+        memcpy(v[i].xyz, s.xyz.data + i*s.xyz.stride, 12);
+        if (s.texture[0] && s.env[0] == GL_REPLACE) memset(v[i].rgba, 255, 4);
+        else memcpy(v[i].rgba, s.rgba.enabled && s.rgba.data ?
+                    s.rgba.data + i*s.rgba.stride : s.vertex.rgba, 4);
+        for (int j = 0; j < 2; ++j) {
+            Array *uv = &s.uv[j];
+            if (s.texture[j] && uv->enabled && uv->data)
+                memcpy(v[i].uv[j], uv->data + i*uv->stride, 8);
+            else memcpy(v[i].uv[j], s.vertex.uv[j], 8);
+        }
+    }
+    submit(count, 1);
+}
+
+COMMAND(Begin, GLenum mode) { s.primitive = mode; s.count = 0; }
+COMMAND(Vertex3f, GLfloat x, GLfloat y, GLfloat z) {
+    if (s.count >= SHADER_MAX_VERTEXES) Sys_Error("GXM immediate batch too large");
+    s.vertex.xyz[0] = x; s.vertex.xyz[1] = y; s.vertex.xyz[2] = z;
+    s.immediate[s.count++] = s.vertex;
+}
+COMMAND(Vertex3fv, const GLfloat *v) { cmdVertex3f(v[0], v[1], v[2]); }
+COMMAND(Vertex2f, GLfloat x, GLfloat y) { cmdVertex3f(x, y, 0); }
+COMMAND(Vertex2i, GLint x, GLint y) { cmdVertex3f(x, y, 0); }
+COMMAND(End, void) {
+    unsigned n = s.count, ni;
+    if (n < 3) return;
+    switch (s.primitive) {
+    case GL_TRIANGLES: ni = n/3*3; break;
+    case GL_QUADS: ni = n/4*6; break;
+    case GL_POLYGON:
+    case GL_TRIANGLE_STRIP: ni = (n-2)*3; break;
+    default: return; // Debug lines.
+    }
+    if (!ni) return;
+    Vertex *v;
+    uint16_t *idx;
+    stream(n, ni, &v, &idx);
+    memcpy(v, s.immediate, n*sizeof(Vertex));
+    for (unsigned i = 0; i < ni; i += 3) {
+        unsigned k = i/3;
+        if (s.primitive == GL_QUADS) {
+            unsigned base = k/2*4;
+            idx[i] = base; idx[i+1] = base+1+(k&1); idx[i+2] = base+2+(k&1);
+        } else if (s.primitive == GL_TRIANGLES) {
+            idx[i] = i; idx[i+1] = i+1; idx[i+2] = i+2;
+        } else {
+            int strip = s.primitive == GL_TRIANGLE_STRIP;
+            idx[i] = strip ? k+(k&1) : 0;
+            idx[i+1] = k+1-(strip && (k&1)); idx[i+2] = k+2;
+        }
+    }
+    submit(ni, 0);
+}
+
+COMMAND(ClearColor, GLclampf r, GLclampf g, GLclampf b, GLclampf a) {
+    byte color[] = {channel(r), channel(g), channel(b), channel(a)};
+    memcpy(s.clearColor, color, 4);
+}
+COMMAND(ClearDepth, GLclampd depth) { s.clearDepth = depth; }
+COMMAND(Clear, GLbitfield flags) {
+    if (!(flags & (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT))) return;
+    Draw d = {.src = BF_ONE, .write = !!(flags & GL_DEPTH_BUFFER_BIT),
+              .mask = flags & GL_COLOR_BUFFER_BIT ? s.mask : 0};
+    memcpy(d.matrix, identity, sizeof(identity));
+    memcpy(d.viewport, s.viewport, sizeof(d.viewport));
+    d.viewport[4] = 0;
+    d.viewport[5] = 1;
+    Vertex *v;
+    uint16_t *idx;
+    stream(3, 3, &v, &idx);
+    for (unsigned i = 0; i < 3; ++i) {
+        idx[i] = i;
+        v[i] = (Vertex){.xyz = {i == 1 ? 3 : -1, i == 2 ? 3 : -1, s.clearDepth}};
+        memcpy(v[i].rgba, s.clearColor, 4);
+    }
+    if (gxm_draw(&d)) Sys_Error("GXM clear failed");
+}
+
+static GLenum get_error(void) { return GL_NO_ERROR; }
+__typeof__(qglGetError) qglGetError = get_error;
+COMMAND(GetIntegerv, GLenum name, GLint *out) { *out = name == GL_MAX_TEXTURE_SIZE ? 4096 : 0; }
+// No synchronous readback yet. Suppress occluded flares and return empty captures.
+COMMAND(ReadPixels, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, GLvoid *data) {
+    unsigned bytes = type == GL_FLOAT ? 4 : format == GL_RGB ? 3 : format == GL_RGBA ? 4 : 1;
+    if (w > 0 && h > 0) memset(data, 0, w*h*bytes);
+}
+// Fixed display target, linear sampling, and unsupported desktop/debug states.
+COMMAND(Finish, void) {}
+COMMAND(DrawBuffer, GLenum mode) {}
+COMMAND(PixelStorei, GLenum name, GLint value) {}
+COMMAND(ShadeModel, GLenum mode) {}
+COMMAND(CallList, GLuint list) {}
+COMMAND(ClipPlane, GLenum plane, const GLdouble *eq) {}
+COMMAND(Scissor, GLint x, GLint y, GLsizei w, GLsizei h) {}
+COMMAND(PolygonMode, GLenum face, GLenum mode) {}
+COMMAND(LineStipple, GLint factor, GLushort pattern) {}
+COMMAND(LineWidth, GLfloat width) {}
+COMMAND(Fogf, GLenum name, GLfloat value) {}
+COMMAND(Fogfv, GLenum name, const GLfloat *values) {}
+COMMAND(ClearStencil, GLint value) {}
+COMMAND(StencilFunc, GLenum func, GLint ref, GLuint mask) {}
+COMMAND(StencilMask, GLuint mask) {}
+COMMAND(StencilOp, GLenum fail, GLenum zfail, GLenum pass) {}
+
+void GLimp_Init(void) {
+    if (!initialized) {
+        if (gxm_open()) Sys_Error("Native GXM initialization failed");
+        initialized = 1;
+        memset(&s, 0, sizeof(s));
+        s.current = &s.model;
+        memcpy(top(&s.model), identity, sizeof(identity));
+        memcpy(top(&s.projection), identity, sizeof(identity));
+        cmdColor4f(1, 1, 1, 1);
+        cmdViewport(0, 0, AG_WIDTH, AG_HEIGHT);
+        cmdDepthRange(0, 1);
+        s.clearDepth = 1;
+        s.mask = 15;
+        s.src = BF_ONE;
+        Sys_Print("VITA: native GXM ready 960x544\n");
+    }
+    glConfig.vidWidth = AG_WIDTH;
+    glConfig.vidHeight = AG_HEIGHT;
+    glConfig.windowAspect = (float)AG_WIDTH / AG_HEIGHT;
+    glConfig.wideScreen = 1;
+    glConfig.isFullscreen = qtrue;
+    glConfig.displayFrequency = 60;
+    glConfig.colorBits = glConfig.depthBits = 32;
+    glConfig.stencilBits = 0;
+    glConfig.hardwareType = GLHW_GENERIC;
+    glConfig.driverType = GLDRV_ICD;
+    glConfig.maxActiveTextures = 2;
+    glConfig.textureEnvAddAvailable = qfalse;
+    Q_strncpyz(glConfig.vendor_string, "PowerVR", sizeof(glConfig.vendor_string));
+    Q_strncpyz(glConfig.renderer_string, "Vita SGX543 native GXM", sizeof(glConfig.renderer_string));
+    Q_strncpyz(glConfig.version_string, "GXM", sizeof(glConfig.version_string));
+    qglActiveTextureARB = active;
+    qglClientActiveTextureARB = client_active;
+    qglMultiTexCoord2fARB = multi_coord;
+}
+
+void GLimp_EndFrame(void) {
+    if (gxm_present()) Sys_Error("GXM presentation failed");
+    ++presents;
+    if (s.textured && presents % 10 == 0 && developer && developer->integer)
+        Sys_Print(va("GXM: present=%u indexed3d=%u triangles=%u dual=%u draws=%u\n",
+                     presents, s.textured, s.triangles, s.dual, s.draws));
+    s.draws = s.textured = s.triangles = s.dual = 0;
+}
+unsigned Vita_PresentCount(void) { return presents; }
+void GLimp_Shutdown(void) { gxm_close(); initialized = 0; }
+qboolean GLimp_ChangeMode(int mode) { return mode == -1 || mode == 0; }
+qboolean GLimp_ChangeFullscreen(qboolean fullscreen) { return fullscreen; }
+void GLimp_Suspend(void) {}
+void GLimp_Resume(void) {}
+void GLimp_LogComment(char *msg) { if (r_logFile && r_logFile->integer) Sys_Print(msg); }
+void GLimp_SetGamma(unsigned char r[256], unsigned char g[256], unsigned char b[256]) {}
+qboolean GLimp_SpawnRenderThread(void (*fn)(void)) { return qfalse; }
+void *GLimp_RendererSleep(void) { return NULL; }
+void GLimp_FrontEndSleep(void) {}
+void GLimp_WakeRenderer(void *data) { Sys_Error("Unexpected threaded renderer"); }

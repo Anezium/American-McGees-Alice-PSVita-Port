@@ -81,3 +81,4 @@ check: $(BUILD)/combined.o $(BUILD)/probe.vpk
 -include $(cg:.o=.d) $(fg:.o=.d) $(engine:.o=.d) $(BUILD)/probe.d $(platform:.o=.d)
 
 include game.mk
+include gxm.mk

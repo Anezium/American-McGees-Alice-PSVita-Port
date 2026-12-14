@@ -7,6 +7,7 @@ package=${1:-probe}
 case "$package" in
     probe) title=AVPROBE01 ;;
     engine) title=ALDCP0001 ;;
+    gxm) title=ALDCP0002 ;;
     *) exit 2 ;;
 esac
 test -s "$out/$package.vpk"
@@ -15,15 +16,18 @@ echo "Isolated run: $run"
 app="$run/fs/ux0/app/$title"
 mkdir -p "$app"
 python3 -m zipfile -e "$out/$package.vpk" "$app"
-if [[ $package == engine ]]; then
+if [[ $package != probe ]]; then
     : "${ALICE_BASE:?Path to your PC base directory}"
-    : "${SHACCCG:?Path to your libshacccg.suprx}"
     test -s "$ALICE_BASE/pak0.pk3"
-    test -s "$SHACCCG"
     data="$run/fs/ux0/data/alice-decomp"
-    mkdir -p "$data/base/INT" "$run/fs/ur0/data/external"
-    cp "$SHACCCG" "$run/fs/ur0/data/libshacccg.suprx"
-    cp "$SHACCCG" "$run/fs/ur0/data/external/libshacccg.suprx"
+    mkdir -p "$data/base/INT"
+    if [[ $package == engine ]]; then
+        : "${SHACCCG:?Path to your libshacccg.suprx}"
+        test -s "$SHACCCG"
+        mkdir -p "$run/fs/ur0/data/external"
+        cp "$SHACCCG" "$run/fs/ur0/data/libshacccg.suprx"
+        cp "$SHACCCG" "$run/fs/ur0/data/external/libshacccg.suprx"
+    fi
     # Only link to private copies, never to the original installation.
     cache="$out/archives-$(printf %s "$ALICE_BASE" | sha256sum | cut -c1-16)"
     mkdir -p "$cache"
@@ -61,14 +65,14 @@ check-for-updates-mode: 0
 log-level: 2
 EOF
 command=("$VITA3K" -f -c "$cfg" --frontend sdl -r "$title")
-if [[ -n ${BOOT_MAP:-} && $package == engine ]]; then
+if [[ -n ${BOOT_MAP:-} && $package != probe ]]; then
     command=(python3 "$PWD/display_test.py" "$data/engine.log" "${command[@]}")
 fi
 cd "$run"
 rc=0
 timeout -k 3s "${BOOT_TIMEOUT:-40}s" xvfb-run -a -s '-screen 0 960x544x24' "${command[@]}" \
     > console.log 2>&1 || rc=$?
-if [[ $package == engine ]]; then
+if [[ $package != probe ]]; then
     log="$data/engine.log"
     if test -f "$log"; then tail -15 "$log" | cut -c1-160; fi
     expected=0
@@ -77,7 +81,16 @@ if [[ $package == engine ]]; then
         if (( expected < 30 )); then rc=1; fi
         grep '^Xvfb:' console.log | tail -4 || true
         if ! grep -Fq 'PASS: varied host frames' console.log; then rc=1; fi
+        if [[ $package == gxm ]]; then
+            if ! awk '/^VITA: active snapshot / {live=1}
+                live && /^GXM: present=[0-9]+ indexed3d=[1-9][0-9]* triangles=[1-9]/ {n++; last=$0}
+                END {print last; exit n < 2}' "$log"; then
+                echo 'Missing live GXM submissions'
+                rc=1
+            fi
+        fi
     fi
+    if [[ $package == gxm ]] && ! grep -Fq 'VITA: native GXM ready' "$log"; then rc=1; fi
     if (( rc )) || ! grep -Fq 'Common Initialization Complete' "$log" ||
        ! grep -Eq "VITA: [0-9]+ frames complete, [1-9][0-9]* presents, $expected snapshots" "$log" ||
        grep -Eq 'VITA FATAL|^ERROR:' "$log" ||
@@ -86,7 +99,7 @@ if [[ $package == engine ]]; then
         tail -10 console.log | cut -c1-190
         exit 1
     fi
-    echo "PASS: engine init and display submissions, $expected active snapshots"
+    echo "PASS: $package init and display submissions, $expected active snapshots"
     exit 0
 fi
 if (( rc )); then tail -12 console.log; exit "$rc"; fi

@@ -1,0 +1,41 @@
+native := $(BUILD)/native
+shaders := paint_v world_v paint_f clip_f world_f cut_f
+native_objs := $(addprefix $(BUILD)/,main.o runtime.o audio.o combined.o) \
+  $(native)/adapter.o $(native)/device.o $(addprefix $(native)/,$(addsuffix .o,$(shaders)))
+native_libs := -lSceAudio_stub -lSceCtrl_stub -lSceDisplay_stub -lSceGxm_stub \
+  -lSceSysmem_stub -lSceSysmodule_stub -lSceIofilemgr_stub -lSceLibKernel_stub -lm
+
+.PHONY: gxm
+gxm: $(BUILD)/gxm.vpk
+	@$(NM) $(native)/game.elf > $(native)/symbols.txt
+	@grep -Eq ' sceGxmDraw$$' $(native)/symbols.txt
+	@! grep -Eq ' [TtWwU] (vgl[A-Z]|gl[A-Z]|shark_)' $(native)/symbols.txt
+	@! grep -Eq 'lib(vitaGL|vitashark|SceShaccCg)' $(native)/game.map
+
+$(native)/adapter.o: gxm/adapter.c gxm.mk
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -O2 -c $< -o $@
+
+# GXM structs (especially SceGxmBlendInfo) require the SDK's enum ABI.
+$(native)/device.o: gxm/device.c gxm.mk
+	@mkdir -p $(@D)
+	$(CC) $(ARCH) -MMD -MP -std=gnu11 -Wall -Wextra -O2 -c $< -o $@
+
+$(native)/%.o: gxm/%.gxp gxm.mk
+	@mkdir -p $(@D)
+	cd gxm && $(OBJCOPY) -I binary -O elf32-littlearm -B arm \
+	  --set-section-alignment .data=4 --rename-section .data=.rodata,alloc,load,readonly,data,contents \
+	  --redefine-sym _binary_$*_gxp_start=$*_gxp_start $*.gxp $(abspath $@)
+
+$(native)/game.elf: $(native_objs) gxm.mk module-gap.ld
+	$(CXX) $(ARCH) -Wl,-q,--gc-sections,-Map=$(native)/game.map,-T,module-gap.ld -o $@ \
+	  $(native_objs) -Wl,--start-group $(native_libs) -Wl,--end-group
+	$(PREFIX)size $@
+
+$(BUILD)/gxm.vpk: $(native)/game.elf ../COPYING.txt
+	vita-elf-create $< $(native)/game.velf
+	vita-make-fself -s -c $(native)/game.velf $(native)/eboot.bin
+	vita-mksfoex -s TITLE_ID=ALDCP0002 'Alice - Native GXM' $(native)/param.sfo
+	vita-pack-vpk -s $(native)/param.sfo -b $(native)/eboot.bin -a ../COPYING.txt=COPYING.txt $@
+
+-include $(native)/adapter.d $(native)/device.d

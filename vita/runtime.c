@@ -86,6 +86,10 @@ void IN_Frame( void ) {
 	SceCtrlData pad;
 	if ( sceCtrlPeekBufferPositive( 0, &pad, 1 ) < 1 )
 		return;
+#ifdef ALICE_DEVICE_TEST
+	extern void Vita_ExercisePad( SceCtrlData *pad );
+	Vita_ExercisePad( &pad );
+#endif
 	unsigned down = pad.buttons & 0x00ffffffu;
 	if ( pad.ly < 80 ) down |= 1u << 24;
 	if ( pad.ly > 176 ) down |= 1u << 25;

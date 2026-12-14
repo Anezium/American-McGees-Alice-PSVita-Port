@@ -5,6 +5,7 @@
 #include "gxm/device.h"
 #endif
 #ifdef ALICE_DEVICE_TEST
+#include <psp2/ctrl.h>
 #include <psp2/kernel/processmgr.h>
 #endif
 #include "q_shared.h"
@@ -52,6 +53,49 @@ static void startup_clocks( void ) {
 static unsigned intervals[1024], sampleCount;
 static GxmTiming timing[1024];
 static uint64_t activeStart, previous;
+static int exercise;
+static unsigned motionCount;
+static struct { unsigned msec; vec3_t pos, view; } motion[26];
+
+static void read_scenario( char map[MAX_QPATH] ) {
+	SceUID fd = sceIoOpen( VITA_DATA_DIR "/bench-map", SCE_O_RDONLY, 0 );
+	if ( fd < 0 )
+		return;
+	char request[MAX_QPATH] = {0};
+	int bytes = sceIoRead( fd, request, sizeof( request ) );
+	sceIoClose( fd );
+	if ( bytes <= 0 || bytes >= (int)sizeof( request ) )
+		Sys_Error( "Invalid benchmark request size" );
+	exercise = !strncmp( request, "walk-", 5 );
+	int offset = exercise ? 5 : 0;
+	if ( bytes <= offset || strspn( request + offset, "abcdefghijklmnopqrstuvwxyz0123456789_" ) != bytes - offset )
+		Sys_Error( "Invalid benchmark level name" );
+	Q_strncpyz( map, request + offset, MAX_QPATH );
+}
+
+// Feed the regular pad translation and local game commands. Never teleport
+// the player or write the camera, simulation clock or player state.
+void Vita_ExercisePad( SceCtrlData *pad ) {
+	if ( !exercise || !activeStart )
+		return;
+	unsigned ms = (unsigned)((sceKernelGetProcessTimeWide() - activeStart) / 1000);
+	if ( ms < 5000 )
+		return;
+	if ( ms < 10300 || (ms >= 13800 && ms < 17700) )
+		pad->ly = 0;
+	if ( (ms >= 6800 && ms < 7100) || (ms >= 14800 && ms < 15100) )
+		pad->buttons |= SCE_CTRL_TRIANGLE;
+	if ( ms >= 10500 && ms < 11600 )
+		pad->lx = 0;
+	if ( ms >= 12000 && ms < 12400 )
+		pad->rx = 204;
+	if ( ms >= 18000 && ms < 18500 )
+		pad->buttons |= SCE_CTRL_RTRIGGER;
+	if ( ms >= 19000 && ms < 20500 )
+		pad->ly = 255;
+	if ( ms >= 21200 && ms < 21600 )
+		pad->rx = 52;
+}
 
 static int measure_frame( void ) {
 	static unsigned lastPresent;
@@ -60,6 +104,13 @@ static int measure_frame( void ) {
 	if ( !activeStart ) {
 		activeStart = now;
 		log_clocks( "active" );
+	}
+	if ( exercise && motionCount < sizeof( motion ) / sizeof( motion[0] ) &&
+	     now - activeStart >= motionCount * 1000000u ) {
+		motion[motionCount].msec = (unsigned)((now - activeStart) / 1000);
+		VectorCopy( cl.snap.ps.origin, motion[motionCount].pos );
+		VectorCopy( cl.snap.ps.viewangles, motion[motionCount].view );
+		++motionCount;
 	}
 	if ( now - activeStart >= 5000000 && presented != lastPresent ) {
 		if ( previous ) {
@@ -76,6 +127,10 @@ static int measure_frame( void ) {
 	if ( gxm_drain_display() < 0 )
 		Sys_Error( "Display queue failed" );
 	log_clocks( "end" );
+	for ( unsigned i = 0; i < motionCount; ++i )
+		Com_Printf( "MOTION: ms=%u pos=%.2f,%.2f,%.2f view=%.2f,%.2f\n", motion[i].msec,
+		            motion[i].pos[0], motion[i].pos[1], motion[i].pos[2],
+		            motion[i].view[0], motion[i].view[1] );
 	for ( unsigned i = 0; i < sampleCount; ++i )
 		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u vb=%u idle_us=%u scan_us=%u\n",
 		            intervals[i], timing[i].scene_us, timing[i].finish_us, timing[i].queue_us,
@@ -92,6 +147,7 @@ static int run_engine( SceSize length, void *arg ) {
 #ifdef ALICE_DEVICE_TEST
 	char map[MAX_QPATH] = "hatter1";
 	const int test = 0;
+	read_scenario( map );
 	// Read the installed PK3s as a secondary search root, never a write root.
 	strcat( startup, " +set developer 1 +set fs_cdpath ux0:data/alice +set fs_copyfiles 0" );
 #else

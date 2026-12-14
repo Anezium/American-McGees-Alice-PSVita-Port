@@ -515,7 +515,15 @@ typedef struct
 #define MAX_DEFNAME        128
 #define MAX_SKELNAME       128
 
-typedef struct
+#ifdef ALICE_VITA
+// Retail CIK commands and animations can follow unpadded strings.
+// ARM float and doubleword loads require stronger alignment than this.
+#define TIKI_DISK_RECORD __attribute__((packed))
+#else
+#define TIKI_DISK_RECORD
+#endif
+
+typedef struct TIKI_DISK_RECORD
 {
 	int frame_num;
 	int num_args;
@@ -543,7 +551,7 @@ typedef struct
 #define  MDL_ANIM_DELTA_DRIVEN   ( 1 << 0 )
 #define  MDL_ANIM_DEFAULT_ANGLES ( 1 << 3 )
 
-typedef struct
+typedef struct TIKI_DISK_RECORD
 {
 	char  alias[MAX_ANIMDEFNAME];     // anim name from grabbing
 	char  fullname[MAX_ANIMFULLNAME]; // the full path name of the animation
@@ -556,6 +564,8 @@ typedef struct
 	int   num_server_cmds;
 	int   ofs_server_cmds;
 } dtikianimdef_t;
+
+#undef TIKI_DISK_RECORD
 
 //
 // surface flags for models

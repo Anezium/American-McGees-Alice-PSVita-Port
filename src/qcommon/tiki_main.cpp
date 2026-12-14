@@ -1906,7 +1906,8 @@ void TIKI_SwapCachedTIKI( dtiki_t *tiki ) {
 
 	for ( i = 0; i < tiki->num_anims; i++ ) {
 		animdef = (dtikianimdef_t *)( (byte *)tiki + tiki->ofs_animdefs[i] );
-		animdef->weight = LittleFloat( &animdef->weight );
+		float weight = animdef->weight;
+		animdef->weight = LittleFloat( &weight );
 		animdef->blendtime = LittleLong( animdef->blendtime );
 		animdef->flags = LittleLong( animdef->flags );
 		animdef->num_client_cmds = LittleLong( animdef->num_client_cmds );

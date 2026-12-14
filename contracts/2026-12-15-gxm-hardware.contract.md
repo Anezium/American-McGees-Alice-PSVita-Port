@@ -2,8 +2,8 @@
 task: gxm-hardware
 date: 2026-12-15
 status: active
-scope_globs: ["vita/main.c", "vita/gxm.mk", "vita/gxm/**", "vita/README.md", "contracts/2026-12-15-gxm-hardware.contract.md"]
-forbidden_globs: ["vita/build/**", "src/**", "vita/video.c"]
+scope_globs: ["vita/main.c", "vita/gxm.mk", "vita/gxm/**", "vita/README.md", "src/qcommon/qfiles.h", "src/qcommon/tiki_main.cpp", "contracts/2026-12-15-gxm-hardware.contract.md"]
+forbidden_globs: ["vita/build/**", "vita/video.c"]
 test_commands: ["make -C vita -j6 gxm-device"]
 max_failures: 2
 ---
@@ -35,3 +35,11 @@ Use the WGXM13 host adapter in alice-gates. Stop on conflicting ownership,
 unrecognized file changes or ambiguous staging. Preserve dumps. Choose
 sample duration and diagnostic verbosity locally. Do not infer performance
 from emulator timings or include loading in the steady-state measurement.
+
+## Hardware-driven scope change
+First run: data abort at game.elf+0x2a29a in TIKI_Anim_Random after 979
+entities. The ARM float load used 0x852e3b0d + 176. The retail spider
+CIK record starts at offset 0x439d from 0x852df770, matching the dump.
+Allow byte-aligned CIK commands and animation definitions on Vita without
+changing the serialized sizes. Regression gate: pass this exact map startup
+on hardware, not just under Vita3K.

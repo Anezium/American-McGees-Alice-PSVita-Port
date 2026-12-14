@@ -12,7 +12,7 @@ BUILD ?= build
 CPPFLAGS := -DNDEBUG -DALICE_VITA -include compat.h -I../src \
   $(addprefix -I../src/,cgame common fgame qcommon renderer)
 ARCH := -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard
-COMMON := $(ARCH) -O1 -fsigned-char -fno-short-enums -fno-strict-aliasing -ffunction-sections \
+COMMON := $(ARCH) -O2 -fsigned-char -fno-short-enums -fno-strict-aliasing -ffunction-sections \
   -fdata-sections -MMD -MP
 CFLAGS := $(COMMON) -std=gnu99
 CXXFLAGS := $(COMMON) -std=gnu++11 -fno-operator-names

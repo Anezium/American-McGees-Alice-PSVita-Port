@@ -3,15 +3,47 @@ set -euo pipefail
 cd "$(dirname "$0")"
 : "${VITA3K:?Set VITA3K to the Vita3K executable or extracted AppRun}"
 out=$(realpath "${BUILD:-build}")
-test -s "$out/probe.vpk"
-run=$(mktemp -d "$out/smoke.XXXXXX")
+package=${1:-probe}
+case "$package" in
+    probe) title=AVPROBE01 ;;
+    engine) title=ALDCP0001 ;;
+    *) exit 2 ;;
+esac
+test -s "$out/$package.vpk"
+run=$(mktemp -d "$out/$package.XXXXXX")
 echo "Isolated run: $run"
+app="$run/fs/ux0/app/$title"
+mkdir -p "$app"
+python3 -m zipfile -e "$out/$package.vpk" "$app"
+if [[ $package == engine ]]; then
+    : "${ALICE_BASE:?Path to your PC base directory}"
+    : "${SHACCCG:?Path to your libshacccg.suprx}"
+    test -s "$ALICE_BASE/pak0.pk3"
+    test -s "$SHACCCG"
+    data="$run/fs/ux0/data/alice-decomp"
+    mkdir -p "$data/base/INT" "$run/fs/ur0/data/external"
+    cp "$SHACCCG" "$run/fs/ur0/data/libshacccg.suprx"
+    cp "$SHACCCG" "$run/fs/ur0/data/external/libshacccg.suprx"
+    # Only link to private copies, never to the original installation.
+    cache="$out/archives-$(printf %s "$ALICE_BASE" | sha256sum | cut -c1-16)"
+    mkdir -p "$cache"
+    for archive in "$ALICE_BASE"/pak[0-5]*.pk3; do
+        cached="$cache/$(basename "$archive")"
+        if ! test -f "$cached" || [[ $archive -nt $cached ]] ||
+           [[ $(stat -c %s "$archive") != $(stat -c %s "$cached") ]]; then
+            cp -p "$archive" "$cached.tmp"
+            mv "$cached.tmp" "$cached"
+        fi
+        ln "$cached" "$data/base/" || cp "$cached" "$data/base/"
+    done
+    cp "$ALICE_BASE"/{default_pc.cfg,bind_pc.scr,controls_pc_int.urc,*.tga} "$data/base/"
+    cp -r "$ALICE_BASE/INT/." "$data/base/INT/"
+    touch "$app/boot-test"
+fi
 export HOME="$run/home" XDG_CONFIG_HOME="$run/config" XDG_DATA_HOME="$run/data"
 export XDG_CACHE_HOME="$run/cache" XDG_STATE_HOME="$run/state"
 export SDL_AUDIODRIVER=dummy QT_QPA_PLATFORM=xcb
-app="$run/fs/ux0/app/AVPROBE01"
-mkdir -p "$app" "$HOME" "$XDG_CONFIG_HOME/Vita3K"
-python3 -m zipfile -e "$out/probe.vpk" "$app"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME/Vita3K"
 cfg="$XDG_CONFIG_HOME/Vita3K/config.yml"
 cat > "$cfg" <<EOF
 initial-setup: false
@@ -26,8 +58,22 @@ check-for-updates-mode: 0
 log-level: 2
 EOF
 cd "$run"
-timeout -k 3s 40s xvfb-run -a "$VITA3K" -f -c "$cfg" --frontend sdl -r AVPROBE01 \
-    > console.log 2>&1 || { rc=$?; tail -12 console.log; exit "$rc"; }
+rc=0
+timeout -k 3s "${BOOT_TIMEOUT:-40}s" xvfb-run -a "$VITA3K" -f -c "$cfg" --frontend sdl -r "$title" \
+    > console.log 2>&1 || rc=$?
+if [[ $package == engine ]]; then
+    log="$data/engine.log"
+    if test -f "$log"; then tail -15 "$log" | cut -c1-160; fi
+    if (( rc )) || ! grep -Fq 'Common Initialization Complete' "$log" ||
+       ! grep -Fq 'VITA: 12 frames complete' "$log" ||
+       ! grep -Fq 'The app exited with code 0' console.log; then
+        tail -10 console.log | cut -c1-190
+        exit 1
+    fi
+    echo 'PASS: engine init and 12 Com_Frame calls'
+    exit 0
+fi
+if (( rc )); then tail -12 console.log; exit "$rc"; fi
 marker="$run/fs/ux0/data/avprobe01.txt"
 if ! grep -Fxq 'PASS: clock, files, math, PCM, game and client exports (two cycles)' "$marker" ||
    ! grep -Fq 'The app exited with code 0' console.log; then

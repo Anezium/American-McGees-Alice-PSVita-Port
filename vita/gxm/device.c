@@ -1,0 +1,400 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Context and display queue adapted from wemino-gxm b5579bb.
+#include "device.h"
+#include <psp2/display.h>
+#include <psp2/gxm.h>
+#include <psp2/kernel/sysmem.h>
+#include <stddef.h>
+#include <psp2/kernel/clib.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdatomic.h>
+
+enum { SWAP_COUNT = 3, PATCH_BYTES = 64 * 1024, MAX_BLOCKS = 24 };
+enum Usage { GPU, VRAM, VERT_USSE, FRAG_USSE };
+typedef struct {
+    SceUID id;
+    enum Usage kind;
+    void *base;
+    unsigned offset;
+} Block;
+typedef struct {
+    SceGxmSyncObject *sync;
+    SceGxmColorSurface color;
+    void *pixels;
+} Frame;
+typedef struct { void *base; } Flip;
+enum { PAINT, WORLD, FLAT, CLIP, LIGHT, CUT, PROGRAMS };
+enum { MAX_PIPELINES = 96, STREAM_BYTES = 12 << 20, TEX_BYTES = 88 << 20 };
+extern const unsigned char paint_v_gxp_start[], world_v_gxp_start[];
+extern const unsigned char paint_f_gxp_start[], clip_f_gxp_start[];
+extern const unsigned char world_f_gxp_start[], cut_f_gxp_start[];
+static const unsigned char *const code[] = {
+    paint_v_gxp_start, world_v_gxp_start, paint_f_gxp_start,
+    clip_f_gxp_start, world_f_gxp_start, cut_f_gxp_start
+};
+typedef struct {
+    unsigned key;
+    SceGxmFragmentProgram *fp;
+} Pipeline;
+typedef struct {
+    SceGxmTexture descriptor;
+    unsigned offset, capacity, last_use;
+} Texture;
+
+static struct {
+    int initialized, in_scene;
+    SceGxmContext *ctx;
+    SceGxmRenderTarget *target;
+    SceGxmDepthStencilSurface depth;
+    Frame frames[SWAP_COUNT];
+    unsigned front, back;
+    void *host;
+    Block blocks[MAX_BLOCKS];
+    unsigned nblocks;
+    SceGxmShaderPatcher *patcher;
+    SceGxmShaderPatcherId id[PROGRAMS];
+    SceGxmVertexProgram *vp[2];
+    const SceGxmProgramParameter *matrix[2], *gain, *compare;
+    Pipeline pipelines[MAX_PIPELINES];
+    unsigned registered, count;
+    Texture textures[AG_TEXTURES];
+    uint8_t *pixels, *stream;
+    unsigned allocated, used, serial, index_count;
+    Vertex *vertices;
+    uint16_t *indices;
+} g;
+static atomic_int display_error;
+
+static int rejected(const char *where, int code, int line) {
+    sceClibPrintf("[agxm] error line=%d result=%08x call=%s\n", line, (unsigned)code, where);
+    return -1;
+}
+#define TRY(call) do { int rc_ = (call); if (rc_ < 0) return rejected(#call, rc_, __LINE__); } while (0)
+#define VALID(test) do { if (!(test)) return rejected(#test, -1, __LINE__); } while (0)
+
+static Block *reserve(enum Usage kind, unsigned bytes) {
+    if (g.nblocks == MAX_BLOCKS) return NULL;
+    unsigned page = kind == VRAM ? 256u * 1024u : 4096u;
+    unsigned size = (bytes + page - 1) & ~(page - 1);
+    SceKernelMemBlockType type = kind == VRAM ? SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW :
+                                              SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE;
+    Block b = { .kind = kind };
+    b.id = sceKernelAllocMemBlock("AGXM", type, size, NULL);
+    if (b.id < 0) { rejected("allocate", b.id, __LINE__); return NULL; }
+    int rc = sceKernelGetMemBlockBase(b.id, &b.base);
+    if (rc >= 0) {
+        if (kind == VERT_USSE) rc = sceGxmMapVertexUsseMemory(b.base, size, &b.offset);
+        else if (kind == FRAG_USSE) rc = sceGxmMapFragmentUsseMemory(b.base, size, &b.offset);
+        else rc = sceGxmMapMemory(b.base, size, SCE_GXM_MEMORY_ATTRIB_RW);
+    }
+    if (rc < 0) {
+        rejected("map", rc, __LINE__);
+        sceKernelFreeMemBlock(b.id);
+        return NULL;
+    }
+    g.blocks[g.nblocks] = b;
+    return &g.blocks[g.nblocks++];
+}
+
+static void display(const void *payload) {
+    const Flip *flip = payload;
+    SceDisplayFrameBuf fb = {0};
+    fb.size = sizeof(fb);
+    fb.base = flip->base;
+    fb.pitch = AG_WIDTH;
+    fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
+    fb.width = AG_WIDTH;
+    fb.height = AG_HEIGHT;
+    int rc = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+    if (rc >= 0) rc = sceDisplayWaitVblankStart();
+    if (rc < 0) atomic_store(&display_error, rc);
+}
+
+static int init_context(void) {
+    const SceGxmInitializeParams params = {
+        .displayQueueMaxPendingCount = 1,
+        .displayQueueCallback = display,
+        .displayQueueCallbackDataSize = sizeof(Flip),
+        .parameterBufferSize = SCE_GXM_DEFAULT_PARAMETER_BUFFER_SIZE
+    };
+    TRY(sceGxmInitialize(&params));
+    g.initialized = 1;
+    Block *vdm = reserve(GPU, SCE_GXM_DEFAULT_VDM_RING_BUFFER_SIZE);
+    Block *vert = reserve(GPU, SCE_GXM_DEFAULT_VERTEX_RING_BUFFER_SIZE);
+    Block *frag = reserve(GPU, SCE_GXM_DEFAULT_FRAGMENT_RING_BUFFER_SIZE);
+    Block *usse = reserve(FRAG_USSE, SCE_GXM_DEFAULT_FRAGMENT_USSE_RING_BUFFER_SIZE);
+    g.host = malloc(SCE_GXM_MINIMUM_CONTEXT_HOST_MEM_SIZE);
+    VALID(vdm && vert && frag && usse && g.host);
+    SceGxmContextParams cp = {
+        .hostMem = g.host, .hostMemSize = SCE_GXM_MINIMUM_CONTEXT_HOST_MEM_SIZE,
+        .vdmRingBufferMem = vdm->base, .vdmRingBufferMemSize = SCE_GXM_DEFAULT_VDM_RING_BUFFER_SIZE,
+        .vertexRingBufferMem = vert->base, .vertexRingBufferMemSize = SCE_GXM_DEFAULT_VERTEX_RING_BUFFER_SIZE,
+        .fragmentRingBufferMem = frag->base, .fragmentRingBufferMemSize = SCE_GXM_DEFAULT_FRAGMENT_RING_BUFFER_SIZE,
+        .fragmentUsseRingBufferMem = usse->base,
+        .fragmentUsseRingBufferMemSize = SCE_GXM_DEFAULT_FRAGMENT_USSE_RING_BUFFER_SIZE,
+        .fragmentUsseRingBufferOffset = usse->offset
+    };
+    TRY(sceGxmCreateContext(&cp, &g.ctx));
+    SceGxmRenderTargetParams rt = {
+        .width = AG_WIDTH, .height = AG_HEIGHT, .scenesPerFrame = 1,
+        .multisampleMode = SCE_GXM_MULTISAMPLE_NONE, .driverMemBlock = -1
+    };
+    TRY(sceGxmCreateRenderTarget(&rt, &g.target));
+    return 0;
+}
+
+static int init_frames(void) {
+    enum { SAMPLES = AG_WIDTH * AG_HEIGHT };
+    _Static_assert(!(AG_WIDTH % 32 || AG_HEIGHT % 32), "depth tile alignment");
+    for (unsigned i = 0; i < SWAP_COUNT; ++i) {
+        Frame *f = &g.frames[i];
+        Block *b = reserve(VRAM, SAMPLES * 4);
+        VALID(b);
+        f->pixels = b->base;
+        memset(f->pixels, 0, SAMPLES * 4);
+        TRY(sceGxmColorSurfaceInit(&f->color, SCE_GXM_COLOR_FORMAT_A8B8G8R8,
+            SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE,
+            SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, AG_WIDTH, AG_HEIGHT, AG_WIDTH, f->pixels));
+        TRY(sceGxmSyncObjectCreate(&f->sync));
+    }
+    g.back = 1;
+    Block *depth = reserve(GPU, SAMPLES * 4);
+    Block *stencil = reserve(GPU, SAMPLES);
+    VALID(depth && stencil);
+    TRY(sceGxmDepthStencilSurfaceInit(&g.depth, SCE_GXM_DEPTH_STENCIL_FORMAT_DF32M_S8,
+        SCE_GXM_DEPTH_STENCIL_SURFACE_TILED, AG_WIDTH, depth->base, stencil->base));
+    sceGxmDepthStencilSurfaceSetBackgroundDepth(&g.depth, 1.0f);
+    sceGxmDepthStencilSurfaceSetBackgroundStencil(&g.depth, 0);
+    Block *stream = reserve(GPU, STREAM_BYTES);
+    Block *pixels = reserve(VRAM, TEX_BYTES);
+    VALID(stream && pixels);
+    g.stream = stream->base;
+    g.pixels = pixels->base;
+    g.serial = 1;
+    return 0;
+}
+
+static void *patch_alloc(void *unused, SceSize size) { (void)unused; return malloc(size); }
+static void patch_free(void *unused, void *p) { (void)unused; free(p); }
+
+static int init_programs(void) {
+    Block *data = reserve(GPU, PATCH_BYTES);
+    Block *vs = reserve(VERT_USSE, PATCH_BYTES);
+    Block *fs = reserve(FRAG_USSE, PATCH_BYTES);
+    VALID(data && vs && fs);
+    SceGxmShaderPatcherParams pp = {
+        .hostAllocCallback = patch_alloc, .hostFreeCallback = patch_free,
+        .bufferMem = data->base, .bufferMemSize = PATCH_BYTES,
+        .vertexUsseMem = vs->base, .vertexUsseMemSize = PATCH_BYTES, .vertexUsseOffset = vs->offset,
+        .fragmentUsseMem = fs->base, .fragmentUsseMemSize = PATCH_BYTES, .fragmentUsseOffset = fs->offset
+    };
+    TRY(sceGxmShaderPatcherCreate(&pp, &g.patcher));
+    for (unsigned i = 0; i < PROGRAMS; ++i) {
+        const SceGxmProgram *p = (const SceGxmProgram *)code[i];
+        TRY(sceGxmProgramCheck(p));
+        TRY(sceGxmShaderPatcherRegisterProgram(g.patcher, p, &g.id[i]));
+        ++g.registered;
+    }
+    const SceGxmVertexStream stream = {
+        .stride = sizeof(Vertex), .indexSource = SCE_GXM_INDEX_SOURCE_INDEX_16BIT
+    };
+    const char *names[] = {"position", "uv", "color", "lm", "uv2"};
+    SceGxmVertexAttribute attr[] = {
+        {0, offsetof(Vertex, xyz), SCE_GXM_ATTRIBUTE_FORMAT_F32, 3, 0},
+        {0, offsetof(Vertex, uv[0]), SCE_GXM_ATTRIBUTE_FORMAT_F32, 2, 0},
+        {0, offsetof(Vertex, rgba), SCE_GXM_ATTRIBUTE_FORMAT_U8N, 4, 0},
+        {0, offsetof(Vertex, uv[1]), SCE_GXM_ATTRIBUTE_FORMAT_F32, 2, 0},
+        {0, offsetof(Vertex, uv[1]), SCE_GXM_ATTRIBUTE_FORMAT_F32, 2, 0}
+    };
+    for (unsigned i = PAINT; i <= WORLD; ++i) {
+        const SceGxmProgram *p = (const SceGxmProgram *)code[i];
+        unsigned n = i == PAINT ? 3 : 5;
+        g.matrix[i] = sceGxmProgramFindParameterByName(p, "wvp");
+        VALID(g.matrix[i]);
+        for (unsigned j = 0; j < n; ++j) {
+            const SceGxmProgramParameter *a = sceGxmProgramFindParameterByName(p, names[j]);
+            VALID(a);
+            attr[j].regIndex = sceGxmProgramParameterGetResourceIndex(a);
+        }
+        TRY(sceGxmShaderPatcherCreateVertexProgram(g.patcher, g.id[i], attr, n, &stream, 1, &g.vp[i]));
+    }
+    g.gain = sceGxmProgramFindParameterByName((const SceGxmProgram *)code[PAINT], "gain");
+    g.compare = sceGxmProgramFindParameterByName((const SceGxmProgram *)code[CLIP], "compare");
+    VALID(g.gain && g.compare);
+    return 0;
+}
+
+static int bind_pipeline(const Draw *d, unsigned v, unsigned f) {
+    static const SceGxmBlendFactor factors[] = {
+        SCE_GXM_BLEND_FACTOR_ZERO, SCE_GXM_BLEND_FACTOR_ONE,
+        SCE_GXM_BLEND_FACTOR_SRC_COLOR, SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_COLOR,
+        SCE_GXM_BLEND_FACTOR_DST_COLOR, SCE_GXM_BLEND_FACTOR_ONE_MINUS_DST_COLOR,
+        SCE_GXM_BLEND_FACTOR_SRC_ALPHA, SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        SCE_GXM_BLEND_FACTOR_DST_ALPHA, SCE_GXM_BLEND_FACTOR_ONE_MINUS_DST_ALPHA,
+        SCE_GXM_BLEND_FACTOR_SRC_ALPHA_SATURATE
+    };
+    unsigned key = f | d->src << 4 | d->dst << 8 | d->mask << 12;
+    unsigned i = 0;
+    while (i < g.count && g.pipelines[i].key != key) ++i;
+    VALID(i < MAX_PIPELINES);
+    Pipeline *p = &g.pipelines[i];
+    if (i == g.count) {
+        SceGxmBlendInfo blend = {
+            .colorMask = d->mask, .colorFunc = SCE_GXM_BLEND_FUNC_ADD,
+            .alphaFunc = SCE_GXM_BLEND_FUNC_ADD,
+            .colorSrc = factors[d->src], .colorDst = factors[d->dst],
+            .alphaSrc = SCE_GXM_BLEND_FACTOR_ONE, .alphaDst = SCE_GXM_BLEND_FACTOR_ZERO
+        };
+        TRY(sceGxmShaderPatcherCreateFragmentProgram(g.patcher, g.id[f],
+            SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4, SCE_GXM_MULTISAMPLE_NONE,
+            &blend, (const SceGxmProgram *)code[v], &p->fp));
+        p->key = key;
+        ++g.count;
+    }
+    sceGxmSetVertexProgram(g.ctx, g.vp[v]);
+    sceGxmSetFragmentProgram(g.ctx, p->fp);
+    return 0;
+}
+
+int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba) {
+    VALID(id < AG_TEXTURES && w && h && w <= 4096 && h <= 4096 && rgba);
+    Texture *t = &g.textures[id];
+    unsigned pitch = (w + 7) & ~7u;
+    unsigned bytes = (pitch * h * 4 + 63) & ~63u;
+    // Never overwrite a texture still referenced by a queued draw.
+    if (t->capacity < bytes || t->last_use == g.serial) {
+        VALID(bytes <= TEX_BYTES - g.allocated);
+        t->offset = g.allocated;
+        t->capacity = bytes;
+        g.allocated += bytes;
+    }
+    uint8_t *dst = g.pixels + t->offset;
+    if (pitch == w) memcpy(dst, rgba, w*h*4);
+    else for (unsigned y = 0; y < h; ++y)
+        memcpy(dst + y*pitch*4, (const uint8_t *)rgba + y*w*4, w*4);
+    TRY(sceGxmTextureInitLinear(&t->descriptor, dst, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, w, h, 1));
+    TRY(sceGxmTextureSetMinFilter(&t->descriptor, SCE_GXM_TEXTURE_FILTER_LINEAR));
+    TRY(sceGxmTextureSetMagFilter(&t->descriptor, SCE_GXM_TEXTURE_FILTER_LINEAR));
+    return 0;
+}
+
+void gxm_delete(unsigned id) {
+    if (id && id < AG_TEXTURES) memset(&g.textures[id], 0, sizeof(Texture));
+    // Renderer restarts discard the entire image set.
+    for (unsigned i = 1; i < AG_TEXTURES; ++i)
+        if (g.textures[i].capacity) return;
+    if (!g.in_scene) g.allocated = g.textures[0].capacity;
+}
+
+int gxm_open(void) {
+    atomic_store(&display_error, 0);
+    TRY(init_context());
+    TRY(init_frames());
+    TRY(init_programs());
+    const uint32_t white = 0xffffffff;
+    return gxm_upload(0, 1, 1, &white);
+}
+
+int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices) {
+    VALID(nv && nv <= 65535 && ni && ni <= 1048576);
+    unsigned bytes = (sizeof(Vertex)*nv + sizeof(uint16_t)*ni + 15) & ~15u;
+    VALID(bytes <= STREAM_BYTES - g.used);
+    *vertices = g.vertices = (Vertex *)(g.stream + g.used);
+    *indices = g.indices = (uint16_t *)(g.vertices + nv);
+    g.index_count = ni;
+    g.used += bytes;
+    return 0;
+}
+
+static int begin_scene(void) {
+    if (g.in_scene) return 0;
+    TRY(atomic_load(&display_error));
+    Frame *f = &g.frames[g.back];
+    TRY(sceGxmBeginScene(g.ctx, 0, g.target, NULL, NULL, f->sync, &f->color, &g.depth));
+    g.in_scene = 1;
+    return 0;
+}
+
+int gxm_draw(const Draw *d) {
+    static const float white[] = {1, 1, 1, 1};
+    static const SceGxmDepthFunc depths[] = {
+        SCE_GXM_DEPTH_FUNC_ALWAYS, SCE_GXM_DEPTH_FUNC_LESS_EQUAL, SCE_GXM_DEPTH_FUNC_EQUAL
+    };
+    static const SceGxmCullMode cull[] = {SCE_GXM_CULL_NONE, SCE_GXM_CULL_CCW, SCE_GXM_CULL_CW};
+    unsigned v = d->texture[1] ? WORLD : PAINT;
+    unsigned f = (v == WORLD ? LIGHT : FLAT) + (d->compare[0] != 0);
+    TRY(begin_scene());
+    TRY(bind_pipeline(d, v, f));
+    const float *a = d->viewport;
+    sceGxmSetViewport(g.ctx, a[0], a[1], a[2], a[3], a[4], a[5]);
+    sceGxmSetCullMode(g.ctx, cull[d->cull]);
+    sceGxmSetFrontDepthFunc(g.ctx, depths[d->depth]);
+    sceGxmSetFrontDepthWriteEnable(g.ctx, d->write ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
+    sceGxmSetFrontDepthBias(g.ctx, d->bias, d->units);
+    void *buf;
+    TRY(sceGxmReserveVertexDefaultUniformBuffer(g.ctx, &buf));
+    TRY(sceGxmSetUniformDataF(buf, g.matrix[v], 0, 16, d->matrix));
+    if (v == PAINT) TRY(sceGxmSetUniformDataF(buf, g.gain, 0, 4, white));
+    if (f == CLIP) {
+        TRY(sceGxmReserveFragmentDefaultUniformBuffer(g.ctx, &buf));
+        TRY(sceGxmSetUniformDataF(buf, g.compare, 0, 2, d->compare));
+    }
+    for (unsigned i = 0; i <= v; ++i) {
+        Texture *t = &g.textures[d->texture[i]];
+        VALID(t->capacity);
+        t->last_use = g.serial;
+        SceGxmTexture texture = t->descriptor;
+        TRY(sceGxmTextureSetUAddrMode(&texture, d->clamp[i] & 1 ? SCE_GXM_TEXTURE_ADDR_CLAMP : SCE_GXM_TEXTURE_ADDR_REPEAT));
+        TRY(sceGxmTextureSetVAddrMode(&texture, d->clamp[i] & 2 ? SCE_GXM_TEXTURE_ADDR_CLAMP : SCE_GXM_TEXTURE_ADDR_REPEAT));
+        TRY(sceGxmSetFragmentTexture(g.ctx, i, &texture));
+    }
+    TRY(sceGxmSetVertexStream(g.ctx, 0, g.vertices));
+    TRY(sceGxmDraw(g.ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, g.indices, g.index_count));
+    return 0;
+}
+
+int gxm_present(void) {
+    TRY(begin_scene());
+    Frame *f = &g.frames[g.back];
+    Flip flip = { .base=f->pixels };
+    TRY(sceGxmEndScene(g.ctx, NULL, NULL));
+    g.in_scene = 0;
+    // Fence before reusing the mapped stream and mutable images.
+    sceGxmFinish(g.ctx);
+    g.used = 0;
+    ++g.serial;
+    TRY(sceGxmPadHeartbeat(&f->color, f->sync));
+    TRY(sceGxmDisplayQueueAddEntry(g.frames[g.front].sync, f->sync, &flip));
+    g.front = g.back;
+    g.back = (g.back + 1) % SWAP_COUNT;
+    return 0;
+}
+
+void gxm_close(void) {
+    if (!g.initialized) return;
+    if (g.in_scene) sceGxmEndScene(g.ctx, NULL, NULL);
+    if (g.ctx) sceGxmFinish(g.ctx);
+    sceGxmDisplayQueueFinish();
+    for (unsigned i = 0; i < g.count; ++i)
+        sceGxmShaderPatcherReleaseFragmentProgram(g.patcher, g.pipelines[i].fp);
+    for (unsigned i = 0; i < 2; ++i)
+        if (g.vp[i]) sceGxmShaderPatcherReleaseVertexProgram(g.patcher, g.vp[i]);
+    for (unsigned i = 0; i < g.registered; ++i)
+        sceGxmShaderPatcherUnregisterProgram(g.patcher, g.id[i]);
+    if (g.patcher) sceGxmShaderPatcherDestroy(g.patcher);
+    for (unsigned i = 0; i < SWAP_COUNT; ++i)
+        if (g.frames[i].sync) sceGxmSyncObjectDestroy(g.frames[i].sync);
+    if (g.target) sceGxmDestroyRenderTarget(g.target);
+    if (g.ctx) sceGxmDestroyContext(g.ctx);
+    free(g.host);
+    while (g.nblocks) {
+        Block *b = &g.blocks[--g.nblocks];
+        if (b->kind == VERT_USSE) sceGxmUnmapVertexUsseMemory(b->base);
+        else if (b->kind == FRAG_USSE) sceGxmUnmapFragmentUsseMemory(b->base);
+        else sceGxmUnmapMemory(b->base);
+        sceKernelFreeMemBlock(b->id);
+    }
+    sceGxmTerminate();
+    memset(&g, 0, sizeof(g));
+}

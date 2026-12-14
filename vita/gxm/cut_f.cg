@@ -1,0 +1,6 @@
+float4 main(float2 st:TEXCOORD0, float2 lmt:TEXCOORD1, float4 c:COLOR0,
+            uniform sampler2D diffuse : TEXUNIT0, uniform sampler2D light : TEXUNIT1) {
+    float4 base = tex2D(diffuse,st);
+    if(base.w<0.5) discard;
+    return base * tex2D(light,lmt) * c;
+}

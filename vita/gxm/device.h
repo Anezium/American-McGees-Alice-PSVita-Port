@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#pragma once
+#include <stdint.h>
+
+// The SDK uses short enums. Only pass fixed-layout data across this boundary.
+enum { AG_WIDTH = 960, AG_HEIGHT = 544, AG_TEXTURES = 2560 };
+enum { BF_ZERO, BF_ONE, BF_SRC, BF_INV_SRC, BF_DST, BF_INV_DST,
+       BF_ALPHA, BF_INV_ALPHA, BF_DST_ALPHA, BF_INV_DST_ALPHA, BF_SATURATE };
+enum { DEPTH_ALWAYS, DEPTH_LEQUAL, DEPTH_EQUAL };
+enum { CULL_OFF, CULL_FRONT, CULL_BACK };
+typedef struct {
+    float xyz[3], uv[2][2];
+    uint8_t rgba[4];
+} Vertex;
+typedef struct {
+    float matrix[16], viewport[6], compare[2];
+    unsigned texture[2], clamp[2], src, dst;
+    int depth, write, cull, mask, bias, units;
+} Draw;
+
+int gxm_open(void);
+void gxm_close(void);
+int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba);
+void gxm_delete(unsigned id);
+int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices);
+int gxm_draw(const Draw *draw);
+int gxm_present(void);

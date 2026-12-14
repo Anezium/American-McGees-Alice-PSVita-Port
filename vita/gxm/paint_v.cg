@@ -1,0 +1,7 @@
+void main(float3 position : POSITION, float2 uv : TEXCOORD0, float4 color : COLOR0,
+          uniform float4x4 wvp, uniform float4 gain, float4 out p:POSITION,
+          float2 out st:TEXCOORD0, float4 out c:COLOR0) {
+    p=mul(float4(position,1.0),wvp);
+    st=uv;
+    c=color*gain;
+}

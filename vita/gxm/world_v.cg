@@ -1,0 +1,11 @@
+void main(float3 position : POSITION, float2 uv : TEXCOORD0,
+          float2 lm : TEXCOORD1, float2 uv2 : TEXCOORD2, float4 color : COLOR0,
+          uniform float4x4 wvp, float4 out p : POSITION,
+          float2 out st : TEXCOORD0, float2 out lmt : TEXCOORD1,
+          float2 out dt : TEXCOORD2, float4 out c : COLOR0) {
+    p = mul(float4(position,1.0), wvp);
+    st = uv;
+    lmt = lm;
+    dt = uv2;
+    c = color;
+}

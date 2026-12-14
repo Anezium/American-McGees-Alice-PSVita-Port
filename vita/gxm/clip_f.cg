@@ -1,0 +1,6 @@
+float4 main(float2 st:TEXCOORD0,float4 c:COLOR0,uniform sampler2D diffuse:TEXUNIT0,
+            uniform float2 compare) {
+    float4 rgba=tex2D(diffuse,st)*c;
+    if(rgba.a*compare.x<compare.y) discard;
+    return rgba;
+}

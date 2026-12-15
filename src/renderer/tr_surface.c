@@ -811,6 +811,34 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 
 
 #ifdef ALICE_VITA
+// The common brush quad still uses the six original indices. In
+// particular, the diagonal and winding need not follow one template.
+static inline void R_VitaFaceQuad( const srfSurfaceFace_t *surf, const unsigned *idx,
+                                   unsigned nv, unsigned ni, int needsNormal ) {
+	uint32x4_t base = vdupq_n_u32( nv );
+	uint32x4_t a = vld1q_u32( idx );
+	uint32x2_t b = vld1_u32( idx + 4 );
+	vst1q_u32( tess.indexes + ni, vaddq_u32( a, base ) );
+	vst1_u32( tess.indexes + ni + 4, vadd_u32( b, vget_low_u32(base) ) );
+
+	const uint32x4_t keep = { ~0u, ~0u, ~0u, 0 };
+	const uint32_t *src = (const uint32_t *)surf->points;
+	for ( int i = 0; i < 4; i += 2 ) {
+		uint32x4x4_t p = vld1q_u32_x4( src + i*8 );
+		uint32x4x2_t xyz = {{ vandq_u32(p.val[0], keep), vandq_u32(p.val[2], keep) }};
+		uint32x4x2_t uv = {{ vextq_u32(p.val[0],p.val[1],3), vextq_u32(p.val[2],p.val[3],3) }};
+		vst1q_u32_x2( (uint32_t *)tess.xyz[nv+i], xyz );
+		vst1q_u32_x2( (uint32_t *)tess.texCoords[nv+i], uv );
+		vst1q_lane_u32( (uint32_t *)tess.vertexColors[nv+i], p.val[1], 3 );
+		vst1q_lane_u32( (uint32_t *)tess.vertexColors[nv+i+1], p.val[3], 3 );
+	}
+	if ( needsNormal ) {
+		// The first four words of cplane_t are normal[3] and dist.
+		uint32x4_t n = vandq_u32( vreinterpretq_u32_u8(vld1q_u8((const byte *)&surf->plane)), keep );
+		for ( int i = 0; i < 4; ++i ) vst1q_u8( (byte *)tess.normal[nv+i], vreinterpretq_u8_u32(n) );
+	}
+}
+
 // Extend the already selected face batch across identical sort keys.
 // Stop before any overflow so RB_SurfaceFace performs the normal flush
 // at the same boundary. Per-vertex light IDs are never read by this
@@ -822,6 +850,10 @@ int RB_VitaFaceRun( const drawSurf_t *draw, int count ) {
 	int lit = tess.dlightBits;
 	const int needsNormal = tess.shader->needsNormal || tess.shader->needsLighting ||
 	                        tr.refdef.num_dlights;
+	// Only the first face can disagree with the previous batch's
+	// endpoint. Until we break, this loop appends nothing but SF_FACE.
+	int faces = rbVitaFaces.count;
+	if ( rbVitaFaces.vertices != nv || rbVitaFaces.indices != ni ) faces = -1;
 	int n = 0;
 	for ( ; n < count && draw[n].sort == sort; ++n ) {
 		if ( *(const surfaceType_t *)draw[n].surface != SF_FACE ) break;
@@ -836,16 +868,31 @@ int RB_VitaFaceRun( const drawSurf_t *draw, int count ) {
 			__builtin_prefetch( (const byte *)next + next->ofsIndices, 0, 1 );
 		}
 		const unsigned *idx = (const unsigned *)((const byte *)surf + surf->ofsIndices);
-		R_VitaFaceRecord( surf, nv, ni );
-		R_VitaFaceIndices( tess.indexes + ni, idx, surf->numIndices, nv );
-		R_VitaFaceVertices( surf->numPoints, surf->points[0], needsNormal ? surf->plane.normal : NULL,
-		                    tess.xyz + nv, tess.normal + nv, tess.texCoords + nv,
-		                    tess.vertexColors + nv, NULL, 0 );
+		if ( (unsigned)faces < VITA_FACE_LIMIT && surf->vitaProjection ) {
+			rbVitaFaces.faces[faces++] = (uintptr_t)surf;
+		} else if ( faces >= 0 ) {
+			rbVitaFaces.vertices = nv;
+			rbVitaFaces.indices = ni;
+			faces = -1;
+		}
+		if ( surf->numPoints == 4 && surf->numIndices == 6 ) {
+			R_VitaFaceQuad( surf, idx, nv, ni, needsNormal );
+		} else {
+			R_VitaFaceIndices( tess.indexes + ni, idx, surf->numIndices, nv );
+			R_VitaFaceVertices( surf->numPoints, surf->points[0], needsNormal ? surf->plane.normal : NULL,
+			                    tess.xyz + nv, tess.normal + nv, tess.texCoords + nv,
+			                    tess.vertexColors + nv, NULL, 0 );
+		}
 		ni += surf->numIndices;
 		nv += surf->numPoints;
 		lit |= surf->dlightBits[backEnd.smpFrame];
 	}
 	if ( n ) {
+		rbVitaFaces.count = faces;
+		if ( faces >= 0 ) {
+			rbVitaFaces.vertices = nv;
+			rbVitaFaces.indices = ni;
+		}
 		tess.numVertexes = nv;
 		tess.numIndexes = ni;
 		tess.dlightBits = ( tess.shader->surfaceFlags & ( SURF_NODLIGHT | SURF_SKY ) ) ? 0 : lit;

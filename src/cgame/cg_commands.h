@@ -193,6 +193,23 @@ inline cg_common_data::cg_common_data() {
 	}
 }
 
+#ifdef ALICE_VITA
+// Only the transform of the previous sample is read. Keep the current
+// entity intact, as animation commands receive it by reference.
+struct TempModelPose {
+	vec3_t axis[3];
+	vec3_t origin;
+
+	TempModelPose &operator=( const refEntity_t &source ) {
+		memcpy( axis, source.axis, sizeof( axis ) );
+		memcpy( origin, source.origin, sizeof( origin ) );
+		return *this;
+	}
+};
+#else
+typedef refEntity_t TempModelPose;
+#endif
+
 class ctempmodel_t : public Class {
 public:
 	ctempmodel_t();
@@ -203,8 +220,8 @@ public:
 	cg_common_data cgd;
 	str            modelname;
 
-	refEntity_t lastEnt;
-	refEntity_t ent;
+	TempModelPose lastEnt;
+	refEntity_t   ent;
 
 	int      number;
 	int      lastAnimTime;

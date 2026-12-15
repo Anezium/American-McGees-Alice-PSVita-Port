@@ -3908,7 +3908,7 @@ void ClientGameCommandManager::SpawnTempModel( int mcount, int timeAlive ) {
 		}
 
 		memset( &ent, 0, sizeof( refEntity_t ) );
-		memset( &p->lastEnt, 0, sizeof( refEntity_t ) );
+		memset( &p->lastEnt, 0, sizeof( p->lastEnt ) );
 
 		// Copy over the common data block
 		p->cgd = m_spawnthing->cgd;

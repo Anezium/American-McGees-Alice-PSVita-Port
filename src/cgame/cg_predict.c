@@ -178,6 +178,50 @@ static inline int CG_OutsidePatchAxis( float a, float b, float extent, float lo,
 	       ( a > hi + extent + 1 && a > hi + (extent + 1) && a - extent > hi );
 }
 
+// Project the entire translated sweep into model space. On each row
+// choose the lower and upper corners by coefficient sign, then retain
+// CM_TransformedBoxTrace's DotProduct order. This also covers the Pmove
+// window, which can span many shorter sweeps with different end points.
+// Only the pure AngleVectors result is reused, keyed on all input bits.
+static int CG_OutsideRotated( int model, const bodySweep_t *s, const vec3_t origin,
+                              const vec3_t angles, int tested ) {
+	typedef struct { int valid; vec3_t angles, rows[3]; } clipBasis_t;
+	static clipBasis_t cache[32];
+	clipBasis_t *basis = cache + ( model & 31 );
+	vec3_t low, high;
+	VectorSubtract( s->low, origin, low );
+	VectorSubtract( s->high, origin, high );
+	if ( !basis->valid || memcmp( basis->angles, angles, sizeof(vec3_t) ) ) {
+		AngleVectors( angles, basis->rows[0], basis->rows[1], basis->rows[2] );
+		VectorCopy( angles, basis->angles );
+		basis->valid = 1;
+	}
+	for ( int i = 0; i < 3; ++i ) {
+		if ( i == tested ) continue;
+		const float *row = basis->rows[i];
+		vec3_t a, b;
+		for ( int k = 0; k < 3; ++k ) {
+			a[k] = row[k] < 0 ? high[k] : low[k];
+			b[k] = row[k] < 0 ? low[k] : high[k];
+		}
+		float lo = DotProduct( a, row );
+		float hi = DotProduct( b, row );
+		float extent = s->half[i];
+		// CM keeps the unrotated box. Its optional capsule instead has
+		// reach r + abs((halfZ-r)*row.z), r <= halfZ and r <= half[i].
+		// Cover both, without assuming the row rounded to unit length.
+		if ( row[2] != 0 ) {
+			if ( !( fabsf( row[2] ) <= 1.5f ) ) continue;
+			float cap = 2 * s->half[2];
+			if ( cap > extent ) extent = cap;
+			if ( extent > 65536.f ) continue;
+		}
+		if ( CG_OutsidePatchAxis( lo, hi, extent, cgs.inlineClips[model].mins[i],
+		                          cgs.inlineClips[model].maxs[i] ) ) return 1;
+	}
+	return 0;
+}
+
 // Clip handles for inline BSP models are their model indices. Never use
 // a cached pose. Queries run both before and after entity interpolation.
 static int CG_InlineMiss( int model, int mask, const bodySweep_t *s,
@@ -189,13 +233,15 @@ static int CG_InlineMiss( int model, int mask, const bodySweep_t *s,
 
 	// AngleVectors leaves exactly one coordinate unchanged on a single-axis
 	// rotation. This is also true of the capsule offset on that coordinate.
-	// Use only the unchanged row. General rotations need the normal trace.
+	// Test that row first. On combined rotations project all rows.
 	int axis;
 	if ( angles[PITCH] ) {
-		if ( angles[YAW] || angles[ROLL] || !isfinite( angles[PITCH] ) ) return 0;
+		if ( !isfinite( angles[PITCH] ) || !isfinite( angles[YAW] ) || !isfinite( angles[ROLL] ) ) return 0;
+		if ( angles[YAW] || angles[ROLL] ) return CG_OutsideRotated( model, s, origin, angles, -1 );
 		axis = 1;
 	} else if ( angles[YAW] ) {
-		if ( angles[ROLL] || !isfinite( angles[YAW] ) ) return 0;
+		if ( !isfinite( angles[YAW] ) || !isfinite( angles[ROLL] ) ) return 0;
+		if ( angles[ROLL] ) return CG_OutsideRotated( model, s, origin, angles, -1 );
 		axis = 2;
 	} else if ( angles[ROLL] ) {
 		if ( !isfinite( angles[ROLL] ) ) return 0;
@@ -213,6 +259,7 @@ static int CG_InlineMiss( int model, int mask, const bodySweep_t *s,
 		CG_OutsidePatchAxis( s->low[axis] - origin[axis], s->high[axis] - origin[axis], s->half[axis],
 				cgs.inlineClips[model].mins[axis], cgs.inlineClips[model].maxs[axis] ) :
 		CG_MissesAxis( s, origin, cgs.inlineClips[model].mins, cgs.inlineClips[model].maxs, axis );
+	if ( !miss ) miss = CG_OutsideRotated( model, s, origin, angles, axis );
 #ifdef ALICE_VITA_VERIFY_TRACES
 	static unsigned probes, removed;
 	removed += miss;

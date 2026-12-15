@@ -30,6 +30,36 @@ static float coordinate(float lo, float hi) {
     }
 }
 
+static void check_local_key(void) {
+    inlineSweep_t saved = {0};
+    trace_t hit = { .fraction = 0.25f, .plane = { .normal = {1,0,0} } };
+    vec3_t start = { 0,0,0 }, end = { 0,1,0 }, size[2] = { {-8,-8,-16}, {8,8,16} };
+    sphere_t cap = { .use = qtrue, .radius = 8, .offset = {0,0,8} };
+#define MATCH(m,b,n,c) CM_VitaInlineMatch(&saved, m, b, n, c, start, end, size, &cap)
+    assert(!MATCH(1,2,0,1));
+    CM_VitaInlineStore(&saved,1,2,0,1,start,end,size,&cap,&hit);
+    hit.fraction = 1;
+    assert(MATCH(1,2,0,1) && saved.hit.fraction == 0.25f);
+    assert(!MATCH(2,2,0,1) && !MATCH(1,1,0,1) && !MATCH(1,2,1,1) && !MATCH(1,2,0,0));
+    float *inputs[] = { start, end, size[0], size[1], cap.offset };
+    for (unsigned j = 0; j < sizeof(inputs)/sizeof(*inputs); ++j) {
+        for (int i = 0; i < 3; ++i) {
+            float v = inputs[j][i];
+            inputs[j][i] = v ? nextafterf(v, INFINITY) : -0.f;
+            assert(!MATCH(1,2,0,1));
+            inputs[j][i] = v;
+        }
+    }
+    cap.radius += 1;
+    assert(!MATCH(1,2,0,1));
+    cap.radius -= 1;
+    cap.use = qfalse;
+    assert(!MATCH(1,2,0,1));
+    cap.use = qtrue;
+    assert(MATCH(1,2,0,1));
+#undef MATCH
+}
+
 static void check_clip_tree(void) {
     // Both children overlap a brush list. Only the second child sees
     // the patch. A missing plane, odd ordering or an out-of-range value
@@ -76,6 +106,7 @@ static void check_clip_tree(void) {
 }
 
 int main(void) {
+    check_local_key();
     check_clip_tree();
     cplane_t planes[9] = {0};
     cbrushside_t sides[9] = {0};

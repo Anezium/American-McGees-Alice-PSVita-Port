@@ -6,7 +6,8 @@ sphere_t	sphere;		// sphere for oriendted capsule collision
 #include "cm_vita_tree.h"
 // A world query only sees the immutable BSP. Client and server entity
 // tests still run afterwards with their current poses. Never reuse an
-// externally oriented cylinder, transformed model or temporary hull.
+// externally oriented cylinder, transformed model or temporary hull
+// in this table.
 typedef struct {
 	vec3_t a, b;
 	int valid, mask, noCurves;
@@ -21,6 +22,41 @@ typedef struct {
 	int cylinder, playerClip;
 } worldSweep_t;
 static worldSweep_t worldSweeps[512];
+// Inline models have immutable geometry, even when their pose changes.
+// Reuse a clip in model space only. The caller still transforms the
+// hit normal and interpolates the end position for the CURRENT pose.
+typedef struct {
+	int model, mask, noCurves, playerClip;
+	vec3_t a, b, size[2];
+	sphere_t capsule;
+	trace_t hit;
+} inlineSweep_t;
+static inlineSweep_t inlineSweeps[512];
+
+static inline int CM_VitaInlineMatch( const inlineSweep_t *p, int model, int mask,
+		int noCurves, int playerClip, const vec3_t a, const vec3_t b,
+		const vec3_t *size, const sphere_t *cap ) {
+	return p->model == model && p->mask == mask && p->noCurves == noCurves &&
+	       p->playerClip == playerClip && p->capsule.use == cap->use &&
+	       !memcmp( p->a, a, sizeof(p->a) ) && !memcmp( p->b, b, sizeof(p->b) ) &&
+	       !memcmp( p->size, size, sizeof(p->size) ) &&
+	       !memcmp( &p->capsule.radius, &cap->radius, sizeof(cap->radius) ) &&
+	       !memcmp( p->capsule.offset, cap->offset, sizeof(cap->offset) );
+}
+
+static inline void CM_VitaInlineStore( inlineSweep_t *p, int model, int mask,
+		int noCurves, int playerClip, const vec3_t a, const vec3_t b,
+		const vec3_t *size, const sphere_t *cap, const trace_t *trace ) {
+	p->model = model;
+	p->mask = mask;
+	p->noCurves = noCurves;
+	p->playerClip = playerClip;
+	VectorCopy( a, p->a );
+	VectorCopy( b, p->b );
+	memcpy( p->size, size, sizeof(p->size) );
+	p->capsule = *cap;
+	p->hit = *trace;
+}
 // A light query cannot supply an impact plane or the closest fraction.
 // Keep its cache separate from gameplay, including verification builds.
 typedef struct {
@@ -32,6 +68,7 @@ static lightRay_t lightRays[1024];
 static unsigned verifiedRays, verifiedBounds, verifiedBrushMisses, verifiedLights;
 static unsigned checkedSweeps, verifiedSweeps;
 static unsigned verifiedTrees, skippedNodes, fullSplits;
+static unsigned checkedInline, verifiedInline;
 #endif
 
 void CM_ClearWorldRays( void ) {
@@ -48,9 +85,13 @@ void CM_ClearWorldRays( void ) {
 	if ( verifiedTrees )
 		Com_Printf( "TREE PROOF: checked=%u pruned=%u full=%u\n", verifiedTrees, skippedNodes, fullSplits );
 	verifiedTrees = skippedNodes = fullSplits = 0;
+	if ( checkedInline )
+		Com_Printf( "INLINE PROOF: checked=%u reused=%u\n", checkedInline, verifiedInline );
+	verifiedInline = checkedInline = 0;
 #endif
 	memset( worldRays, 0, sizeof(worldRays) );
 	memset( worldSweeps, 0, sizeof(worldSweeps) );
+	memset( inlineSweeps, 0, sizeof(inlineSweeps) );
 	memset( lightRays, 0, sizeof(lightRays) );
 }
 
@@ -1157,6 +1198,38 @@ void CM_TransformedBoxTrace( trace_t *results, const vec3_t start, const vec3_t 
 				goto finishTrace;
 			}
 		}
+	}
+	// Temporary entity hulls are mutable. A single cheap brush also
+	// rarely amortises looking up and storing a full local trace.
+	if ( model > 0 && model < BOX_MODEL_HANDLE && model < cm.numSubModels &&
+	     local->leaf.numLeafBrushes + local->leaf.numLeafSurfaces >= 4 ) {
+		unsigned slot = CM_WorldRaySlot( start_l, end_l, brushmask ) ^
+		                ((unsigned)model * 97u) ^ ((unsigned)cylinder * 11u);
+		inlineSweep_t *p = &inlineSweeps[slot & 511u];
+		int curves = cm_noCurves->integer, clip = cm_playerCurveClip->integer;
+		int match = CM_VitaInlineMatch( p, model, brushmask, curves, clip, start_l, end_l,
+		                                symetricSize, &sphere );
+#ifdef ALICE_VITA_VERIFY_TRACES
+		++checkedInline;
+#else
+		if ( match ) {
+			trace = p->hit;
+			goto finishTrace;
+		}
+#endif
+		// CM_BoxTrace clears the global sphere.use upon returning.
+		sphere_t cap = sphere;
+		CM_BoxTrace( &trace, start_l, end_l, symetricSize[0], symetricSize[1], model, brushmask, cylinder );
+#ifdef ALICE_VITA_VERIFY_TRACES
+		if ( match ) {
+			++verifiedInline;
+			if ( memcmp( &p->hit, &trace, sizeof(trace) ) )
+				Com_Error( ERR_FATAL, "Vita local trace diverged for model %d", model );
+		}
+#endif
+		CM_VitaInlineStore( p, model, brushmask, curves, clip, start_l, end_l,
+		                    symetricSize, &cap, &trace );
+		goto finishTrace;
 	}
 #endif
 	CM_BoxTrace( &trace, start_l, end_l, symetricSize[0], symetricSize[1], model, brushmask, cylinder );

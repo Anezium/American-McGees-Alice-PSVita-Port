@@ -1445,6 +1445,10 @@ void R_SortDrawSurfs( drawSurf_t *drawSurfs, int numDrawSurfs, drawSurf_t *sprit
 		qsortFast (drawSurfs, numDrawSurfs, sizeof(drawSurf_t) );
 	qsortFast (spriteSurfs, numSpriteSurfs, sizeof(drawSurf_t) );
 
+#ifdef ALICE_VITA
+	// A sky room or mirror can enter a second view recursively.
+	RB_VitaFinishActor();
+#endif
 	R_Sky_Render();
 
 	// check for any pass through drawing, which

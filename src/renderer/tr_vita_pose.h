@@ -40,6 +40,10 @@ static int R_VitaPrepThread( SceSize size, void *unused ) {
 		if ( sceKernelWaitSema( prep.gate, 1, NULL ) < 0 ) return -1;
 		int n = atomic_exchange_explicit( &prep.published, 0, memory_order_acquire );
 		if ( n == -1 ) return 0;
+		if ( n == -3 ) {
+			R_VitaComputeActor();
+			atomic_store_explicit( &prep.available, -3, memory_order_release );
+		}
 		if ( n == -2 ) {
 			R_VitaWalkWorld();
 			atomic_store_explicit( &prep.available, -2, memory_order_release );
@@ -95,11 +99,35 @@ void RB_VitaJoinSkin( void ) {
 	prep.pending = 0;
 	if ( wait < 0 || atomic_load_explicit( &prep.available, memory_order_acquire ) != prep.count )
 		ri.Error( ERR_FATAL, "Geometry worker failed to drain" );
+	if ( prep.count == -3 ) R_VitaPublishActor();
 #ifdef ALICE_VITA_VERIFY_SKIN
 	if ( prep.count >= 0 && ++prep.runs % 180 == 1 )
 		ri.Printf( PRINT_ALL, "SKIN: batches=%u total=%u hits=%u misses=%u served=%u offered=%u\n", prep.runs,
 			prep.total, prep.hits, prep.misses, prep.recovered, prep.covering );
 #endif
+}
+
+// Front-end pose generation uses the same worker only while idle.
+// Never wait for a visibility walk, mesh or another pose to make room.
+int RB_VitaActorIdle( void ) {
+	return prep.initialized && prep.worker >= 0 && !prep.pending;
+}
+
+int RB_VitaQueueActor( void ) {
+	if ( !RB_VitaActorIdle() ) return 0;
+	prep.count = -3;
+	atomic_store_explicit( &prep.available, 0, memory_order_relaxed );
+	atomic_store_explicit( &prep.published, -3, memory_order_release );
+	if ( sceKernelSignalSema( prep.gate, 1 ) < 0 ) {
+		atomic_store_explicit( &prep.published, 0, memory_order_relaxed );
+		return 0;
+	}
+	prep.pending = 3;
+	return 1;
+}
+
+void RB_VitaFinishActor( void ) {
+	if ( prep.pending == 3 ) RB_VitaJoinSkin();
 }
 
 // World visibility and skeletal setup cannot overlap each other.

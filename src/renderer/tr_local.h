@@ -1409,6 +1409,12 @@ void RB_VitaQueueWorld( void );
 int RB_VitaFinishWorld( void );
 void R_ViewSidePlanes( viewParms_t *view );
 void R_ViewFarPlane( viewParms_t *view );
+int RB_VitaActorIdle( void );
+int RB_VitaQueueActor( void );
+void RB_VitaFinishActor( void );
+void R_VitaComputeActor( void );
+void R_VitaPublishActor( void );
+void R_VitaActorSlerp( float from[4], float to[4], float t, float res[4] );
 void RB_VitaStopSkin( void );
 #endif
 

@@ -2035,19 +2035,21 @@ void QuatToMat
 // Keep no model pointers or final poses. The two double coefficients
 // depend only on the absolute cosine and blend, compared bit for bit.
 // Different blends can still share acos and the common denominator.
-static void VitaSlerpScales( double cosine, float blend, double *a, double *b )
+// The front-end geometry worker and the game can interpolate at once.
+// Keep a private table per caller, with no locks or shared cache lines.
+static void VitaSlerpScales( double cosine, float blend, double *a, double *b, int worker )
 	{
 	typedef struct {
 		double cosine, omega, denominator, a, b;
 		float blend;
 		int valid;
 	} entry_t;
-	static entry_t table[256];
+	static entry_t table[2][256] __attribute__((aligned(64)));
 
 	float key = (float)cosine;
 	unsigned bits;
 	memcpy( &bits, &key, sizeof(bits) );
-	entry_t *entry = &table[(bits * 2654435761u) >> 24];
+	entry_t *entry = &table[worker][(bits * 2654435761u) >> 24];
 
 	if ( !entry->valid || memcmp( &entry->cosine, &cosine, sizeof(cosine) ) )
 		{
@@ -2067,8 +2069,9 @@ static void VitaSlerpScales( double cosine, float blend, double *a, double *b )
 	*a = entry->a = sin( ( 1.0 - blend ) * entry->omega ) / entry->denominator;
 	*b = entry->b = sin( blend * entry->omega ) / entry->denominator;
 	}
-#endif
 
+static void VitaSlerp( float from[4], float to[4], float t, float res[4], int worker )
+#else
 void SlerpQuaternion
 	(
 	float from[ 4 ],
@@ -2076,6 +2079,7 @@ void SlerpQuaternion
 	float t,
 	float res[ 4 ]
 	)
+#endif
 
 	{
 	float		to1[ 4 ];
@@ -2116,7 +2120,7 @@ void SlerpQuaternion
 	if ( ( 1.0 - cosom ) > DELTA )
 		{
 #if defined(ALICE_VITA) && !defined(GAME_DLL) && !defined(CGAME_DLL)
-		VitaSlerpScales( cosom, t, &scale0, &scale1 );
+		VitaSlerpScales( cosom, t, &scale0, &scale1, worker );
 #else
 		double omega, sinom;
 		omega = acos( cosom );
@@ -2136,6 +2140,18 @@ void SlerpQuaternion
 	res[ Z ] = scale0 * from[ Z ] + scale1 * to1[ Z ];
 	res[ W ] = scale0 * from[ W ] + scale1 * to1[ W ];
 	}
+
+#if defined(ALICE_VITA) && !defined(GAME_DLL) && !defined(CGAME_DLL)
+void SlerpQuaternion( float from[4], float to[4], float t, float res[4] )
+	{
+	VitaSlerp( from, to, t, res, 0 );
+	}
+
+void R_VitaActorSlerp( float from[4], float to[4], float t, float res[4] )
+	{
+	VitaSlerp( from, to, t, res, 1 );
+	}
+#endif
 
 void EulerToQuat
 	(

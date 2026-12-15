@@ -1338,6 +1338,10 @@ void R_AddSkelSurfaces_V2( trRefEntity_t *ent, model_t *model, dtiki_t *tiki, qb
 	}
 }
 
+#ifdef ALICE_VITA
+#include "tr_vita_actor.h"
+#endif
+
 void R_AddSkelSurfaces( trRefEntity_t *ent, model_t *model, dtiki_t *tiki, qboolean personalModel ) {
 	static int       modifier[TIKI_SKEL_MAXBONES];
 	skelHeader_t    *skelmodel;
@@ -1480,6 +1484,12 @@ void R_AddSkelSurfaces( trRefEntity_t *ent, model_t *model, dtiki_t *tiki, qbool
 				numblends = 1;
 			}
 		}
+
+#ifdef ALICE_VITA
+		if ( R_VitaTryActor( ent, skelmodel, bp, modifier, numblends, newFrame, oldFrame,
+		                     crossblend_frame, backlerp, frontlerp, flerp, blerp ) )
+			goto submitSurfaces;
+#endif
 
 		if ( ent->e.usetorso ) {
 			if ( numblends == 3 ) {
@@ -1674,6 +1684,9 @@ void R_AddSkelSurfaces( trRefEntity_t *ent, model_t *model, dtiki_t *tiki, qbool
 		}
 	}
 
+#ifdef ALICE_VITA
+submitSurfaces:
+#endif
 	surface = (skelSurface_t *)( (byte *)skelmodel + skelmodel->ofsSurfaces );
 	dsurf = (dtikisurface_t *)( (byte *)tiki + tiki->ofs_surfaces );
 	for ( j = 0; j < tiki->num_surfaces; j++ ) {

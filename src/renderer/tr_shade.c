@@ -1431,6 +1431,21 @@ void RB_StageIteratorVertexLitTextureUnfogged( void ) {
 	//
 	GL_Cull( input->shader->cullType );
 
+#ifdef ALICE_VITA
+	// The lit iterator has already populated svars.colors. Its three
+	// client arrays have exactly the vertex iterator's layout, including
+	// the padded stride on texture coordinates. Keep the actual index
+	// maximum and the adapter's portal, replacement and format checks.
+	if ( !input->dlightBits && !qglLockArraysEXT && !qglUnlockArraysEXT &&
+	     !r_logFile->integer && rbVitaDrawVertexStage ) {
+		shaderStage_t *pass = input->xstages[0];
+		R_BindAnimatedImage( &pass->bundle[0] );
+		GL_State( pass->stateBits );
+		rbVitaDrawVertexStage();
+		return;
+	}
+#endif
+
 	//
 	// set arrays and lock
 	//

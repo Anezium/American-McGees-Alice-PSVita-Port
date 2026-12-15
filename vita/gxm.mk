@@ -55,7 +55,8 @@ $(BUILD)/hardware/runtime.o: runtime.c gxm.mk
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DALICE_DEVICE_TEST -c $< -o $@
 
 timed := Com_Frame SV_Frame CL_Frame SCR_UpdateScreen RB_ExecuteRenderCommands S_Update Sys_Print FS_ReadFile \
-  R_RenderView R_AddWorldSurfaces
+  R_RenderView R_AddWorldSurfaces RE_RenderScene R_AddBrushModelSurfaces R_AddTikiSurfaces \
+  RB_SkelMesh RB_TikiMesh RB_EndSurface RB_StageIteratorSky gxm_draw
 # Keep the engine translation units separate until the final link so ld can
 # intercept calls across units. The public VPK never links timing.o.
 $(BUILD)/hardware/game.elf: $(BUILD)/hardware/main.o $(BUILD)/hardware/device.o $(BUILD)/hardware/runtime.o \

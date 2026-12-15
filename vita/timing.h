@@ -6,7 +6,10 @@
 typedef struct {
     unsigned server, client, screen, backend, audio, log, reads, longest;
     unsigned view, world;
+    unsigned scene, brush, tiki, skel, mesh, batch, sky, draw, count;
     char file[96];
 } VitaFrameCost;
 
 extern VitaFrameCost vita_cost;
+void Vita_TraceDetails(int enable);
+void Vita_TimeScene(int active);

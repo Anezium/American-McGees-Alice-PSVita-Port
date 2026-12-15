@@ -4,6 +4,7 @@
 #include "q_shared.h"
 #include "qcommon.h"
 #include "timing.h"
+#include "gxm/device.h"
 
 VitaFrameCost vita_cost;
 
@@ -22,6 +23,37 @@ TRACE(RB_ExecuteRenderCommands, (const void *cmd), (cmd), backend)
 TRACE(S_Update, (void), (), audio)
 TRACE(R_RenderView, (void *parms), (parms), view)
 TRACE(R_AddWorldSurfaces, (void), (), world)
+TRACE(RE_RenderScene, (const void *refdef), (refdef), scene)
+
+// Expensive per-draw clocks are opt-in. Sample at a prime interval so
+// periodic updates do not always coincide with the instrumented frame.
+static int details, sample;
+static unsigned frame;
+void Vita_TraceDetails(int enable) { details = enable; }
+#define SAMPLE(name, args, call, field) \
+    extern void __real_##name args; \
+    void __wrap_##name args { \
+        if (!sample) { __real_##name call; return; } \
+        unsigned start = sceKernelGetProcessTimeLow(); \
+        __real_##name call; \
+        vita_cost.field += sceKernelGetProcessTimeLow() - start; \
+    }
+
+SAMPLE(R_AddBrushModelSurfaces, (void *ent), (ent), brush)
+SAMPLE(R_AddTikiSurfaces, (void *ent), (ent), tiki)
+SAMPLE(RB_SkelMesh, (void *surface), (surface), skel)
+SAMPLE(RB_TikiMesh, (void *surface), (surface), mesh)
+SAMPLE(RB_EndSurface, (void), (), batch)
+SAMPLE(RB_StageIteratorSky, (void), (), sky)
+extern int __real_gxm_draw(const Draw *draw);
+int __wrap_gxm_draw(const Draw *draw) {
+    if (!sample) return __real_gxm_draw(draw);
+    unsigned start = sceKernelGetProcessTimeLow();
+    int result = __real_gxm_draw(draw);
+    vita_cost.draw += sceKernelGetProcessTimeLow() - start;
+    vita_cost.count++;
+    return result;
+}
 
 // Sys_Print can also be called from a worker. Charge only the engine thread.
 static SceUID engine = -1;
@@ -29,15 +61,37 @@ extern void __real_Com_Frame(void);
 void __wrap_Com_Frame(void) {
     __atomic_store_n(&engine, sceKernelGetThreadId(), __ATOMIC_RELAXED);
     memset(&vita_cost, 0, sizeof(vita_cost));
+    sample = details && ++frame % 23 == 0;
     __real_Com_Frame();
+    sample = 0;
     __atomic_store_n(&engine, -1, __ATOMIC_RELAXED);
 }
 
 extern void __real_Sys_Print(const char *msg);
+// The progress heartbeat is useful for the bench, but writing it to the
+// card during a timed frame alone took up to 6 ms. Keep errors synchronous.
+static char heartbeats[16384];
+static unsigned used;
+static int buffering;
+void Vita_TimeScene(int active) {
+    buffering = active;
+    if (!active && used) {
+        __real_Sys_Print(heartbeats);
+        used = 0;
+    }
+}
 void __wrap_Sys_Print(const char *msg) {
     unsigned start = sceKernelGetProcessTimeLow();
-    __real_Sys_Print(msg);
-    if (__atomic_load_n(&engine, __ATOMIC_RELAXED) == sceKernelGetThreadId())
+    int main_thread = __atomic_load_n(&engine, __ATOMIC_RELAXED) == sceKernelGetThreadId();
+    if (main_thread && buffering && !strncmp(msg, "GXM: present=", 13) &&
+        strlen(msg) < sizeof(heartbeats) - used) {
+        size_t len = strlen(msg);
+        memcpy(heartbeats + used, msg, len + 1);
+        used += len;
+    } else {
+        __real_Sys_Print(msg);
+    }
+    if (main_thread)
         vita_cost.log += sceKernelGetProcessTimeLow() - start;
 }
 

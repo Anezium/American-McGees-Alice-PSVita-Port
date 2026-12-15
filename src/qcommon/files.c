@@ -2018,13 +2018,20 @@ static void FS_AddGameDirectory( const char *path, const char *dir ) {
 	//
 	// add the directory to the search path
 	//
-	search = Z_Malloc (sizeof(searchpath_t));
-	search->dir = Z_Malloc( sizeof( *search->dir ) );
+#ifdef ALICE_VITA
+	// Mount only archives from the other title. Its loose files, options
+	// and save directory must never enter the native search path.
+	if ( !Q_stricmp( path, fs_basepath->string ) )
+#endif
+	{
+		search = Z_Malloc (sizeof(searchpath_t));
+		search->dir = Z_Malloc( sizeof( *search->dir ) );
 
-	Q_strncpyz( search->dir->path, path, sizeof( search->dir->path ) );
-	Q_strncpyz( search->dir->gamedir, dir, sizeof( search->dir->gamedir ) );
-	search->next = fs_searchpaths;
-	fs_searchpaths = search;
+		Q_strncpyz( search->dir->path, path, sizeof( search->dir->path ) );
+		Q_strncpyz( search->dir->gamedir, dir, sizeof( search->dir->gamedir ) );
+		search->next = fs_searchpaths;
+		fs_searchpaths = search;
+	}
 
 	// find all pak files in this directory
 	pakfile = FS_BuildOSPath( path, dir, "" );

@@ -25,6 +25,13 @@ char *Sys_DefaultBasePath( void ) {
 
 char *Sys_DefaultCDPath( void ) {
 	static char none[] = "";
+	static char shared[] = "ux0:data/alice";
+	SceIoStat status;
+	// Prefer a standalone installation. The existing port's base archives
+	// may be reused without duplicating them, copying files or opening saves.
+	if ( sceIoGetstat( VITA_DATA_DIR "/base/pak0.pk3", &status ) < 0 &&
+	     sceIoGetstat( "ux0:data/alice/base/pak0.pk3", &status ) >= 0 )
+		return shared;
 	return none;
 }
 

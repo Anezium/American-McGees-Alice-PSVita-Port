@@ -68,8 +68,10 @@ static void read_scenario( char map[MAX_QPATH] ) {
 	sceIoClose( fd );
 	if ( bytes <= 0 || bytes >= (int)sizeof( request ) )
 		Sys_Error( "Invalid benchmark request size" );
-	exercise = !strncmp( request, "walk-", 5 );
-	int offset = exercise ? 5 : 0;
+	int offset = !strncmp( request, "trace-", 6 ) ? 6 : 0;
+	Vita_TraceDetails( offset != 0 );
+	exercise = !strncmp( request + offset, "walk-", 5 );
+	if ( exercise ) offset += 5;
 	if ( bytes <= offset || strspn( request + offset, "abcdefghijklmnopqrstuvwxyz0123456789_" ) != bytes - offset )
 		Sys_Error( "Invalid benchmark level name" );
 	Q_strncpyz( map, request + offset, MAX_QPATH );
@@ -106,6 +108,7 @@ static int measure_frame( void ) {
 	if ( !activeStart ) {
 		activeStart = now;
 		log_clocks( "active" );
+		Vita_TimeScene( 1 );
 	}
 	if ( exercise && motionCount < sizeof( motion ) / sizeof( motion[0] ) &&
 	     now - activeStart >= motionCount * 1000000u ) {
@@ -130,6 +133,7 @@ static int measure_frame( void ) {
 	if ( gxm_drain_display() < 0 )
 		Sys_Error( "Display queue failed" );
 	log_clocks( "end" );
+	Vita_TimeScene( 0 );
 	for ( unsigned i = 0; i < motionCount; ++i )
 		Com_Printf( "MOTION: ms=%u pos=%.2f,%.2f,%.2f view=%.2f,%.2f\n", motion[i].msec,
 		            motion[i].pos[0], motion[i].pos[1], motion[i].pos[2],
@@ -137,12 +141,16 @@ static int measure_frame( void ) {
 	for ( unsigned i = 0; i < sampleCount; ++i ) {
 		VitaFrameCost *cost = &costs[i];
 		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u vb=%u idle_us=%u scan_us=%u "
-		            "sv=%u cl=%u scr=%u bk=%u snd=%u log=%u view=%u world=%u read=%u slow=%u file=%s\n",
+		            "sv=%u cl=%u scr=%u bk=%u snd=%u log=%u view=%u world=%u ref=%u read=%u slow=%u file=%s\n",
 		            intervals[i], timing[i].scene_us, timing[i].finish_us, timing[i].queue_us,
 		            gxm_display_interval( timing[i].submission ), timing[i].idle_us,
 		            gxm_display_time( timing[i].submission ), cost->server, cost->client, cost->screen,
-		            cost->backend, cost->audio, cost->log, cost->view, cost->world,
+		            cost->backend, cost->audio, cost->log, cost->view, cost->world, cost->scene,
 		            cost->reads, cost->longest, cost->file );
+		if ( cost->count )
+			Com_Printf( "DETAIL: i=%u brush=%u tiki=%u skel=%u mesh=%u batch=%u sky=%u draw=%u n=%u\n",
+			            i, cost->brush, cost->tiki, cost->skel, cost->mesh, cost->batch,
+			            cost->sky, cost->draw, cost->count );
 	}
 	return 1;
 }
@@ -156,8 +164,7 @@ static int run_engine( SceSize length, void *arg ) {
 	char map[MAX_QPATH] = "hatter1";
 	const int test = 0;
 	read_scenario( map );
-	// Read the installed PK3s as a secondary search root, never a write root.
-	strcat( startup, " +set developer 1 +set fs_cdpath ux0:data/alice +set fs_copyfiles 0" );
+	strcat( startup, " +set developer 1" );
 #else
 	// Only the isolated runner adds this marker after unpacking the VPK.
 	char map[MAX_QPATH] = { 0 };
@@ -208,7 +215,7 @@ static int run_engine( SceSize length, void *arg ) {
 				}
 				++snapshots;
 #ifdef ALICE_DEVICE_TEST
-				if ( snapshots % 20 == 1 )
+				if ( snapshots == 1 )
 #endif
 					Com_Printf( "VITA: active snapshot %d time=%d entities=%d\n",
 					            cl.snap.messageNum, lastTime, cl.snap.numEntities );

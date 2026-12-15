@@ -29,6 +29,11 @@ if [[ $package != probe ]]; then
         cp "$SHACCCG" "$run/fs/ur0/data/external/libshacccg.suprx"
     fi
     # Only link to private copies, never to the original installation.
+    archive_path="$data/base"
+    if [[ ${ALICE_REUSE_PK3:-0} == 1 ]]; then
+        archive_path="$run/fs/ux0/data/alice/base"
+        mkdir -p "$archive_path"
+    fi
     cache="$out/archives-$(printf %s "$ALICE_BASE" | sha256sum | cut -c1-16)"
     mkdir -p "$cache"
     for archive in "$ALICE_BASE"/pak[0-5]*.pk3; do
@@ -38,7 +43,7 @@ if [[ $package != probe ]]; then
             cp -p "$archive" "$cached.tmp"
             mv "$cached.tmp" "$cached"
         fi
-        ln "$cached" "$data/base/" || cp "$cached" "$data/base/"
+        ln "$cached" "$archive_path/" || cp "$cached" "$archive_path/"
     done
     cp "$ALICE_BASE"/{default_pc.cfg,bind_pc.scr,controls_pc_int.urc,*.tga} "$data/base/"
     cp -r "$ALICE_BASE/INT/." "$data/base/INT/"

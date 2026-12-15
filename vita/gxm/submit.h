@@ -5,7 +5,10 @@
 // in that exact order. It never consults the mutable texture table or
 // engine globals. Both parties meet before EndScene, even on draw error.
 // The display queue and the number of frames in flight are unchanged.
-enum { DRAW_CHUNK = 16, DRAW_CHUNKS = 48, DRAW_END = 256, DRAW_STOP = 512 };
+// Amortize the semaphore hand-off without adding frames in flight.
+// The consumer still drains at 768 packets or the end of the scene.
+enum { DRAW_CHUNK = 48, DRAW_CHUNKS = 16, DRAW_END = 256, DRAW_STOP = 512 };
+_Static_assert(DRAW_CHUNK < DRAW_END, "Chunk count must fit below the fence bit");
 typedef struct {
     atomic_uint flags;
     Packet packets[DRAW_CHUNK];

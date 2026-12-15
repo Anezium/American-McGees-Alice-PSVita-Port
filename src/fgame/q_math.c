@@ -929,6 +929,11 @@ void AnglesSubtract( vec3_t v1, vec3_t v2, vec3_t v3 ) {
 
 float	AngleMod(float a)
 {
+#ifdef ALICE_VITA
+	// Most billboard pitch/yaw updates are zero. The integer conversion
+	// below also canonicalizes negative zero to positive zero.
+	if ( a == 0.0f ) return 0.0f;
+#endif
 #if 0
 	if (a >= 0)
 		a -= 360*(int)(a/360);

@@ -9,6 +9,9 @@
 
 #include "cg_commands.h"
 #include "qfiles.h"
+#ifdef ALICE_VITA
+#include "vita_sprite_scale.h"
+#endif
 
 Container<int> cachedModelList;
 Container<int> initTikiList;
@@ -1685,10 +1688,18 @@ qboolean ClientGameCommandManager::TempModelRealtimeEffects( ctempmodel_t *p, fl
 
 	// Do the scale animation
 	if ( ftime && p->cgd.scaleRate && p->addedOnce )
+#ifdef ALICE_VITA
+		p->ent.scale *= VitaScaleRate( p->cgd.scaleRate * ftime );
+#else
 		p->ent.scale *= exp( p->cgd.scaleRate * ftime );
+#endif
 
 	if ( p->cgd.flags & T_SCALEUPDOWN ) {
+#ifdef ALICE_VITA
+		p->ent.scale = p->cgd.scale * VitaScaleWave( fade );
+#else
 		p->ent.scale = p->cgd.scale * sin( ( fade ) * M_PI );
+#endif
 
 		if ( p->ent.scale < p->cgd.scalemin )
 			p->ent.scale = p->cgd.scalemin;

@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdatomic.h>
+#include <arm_neon.h>
 
 enum { SWAP_COUNT = 3, PATCH_BYTES = 64 * 1024, MAX_BLOCKS = 24 };
 enum Usage { GPU, VRAM, VERT_USSE, FRAG_USSE };
@@ -695,6 +696,22 @@ static int begin_scene(void) {
     return 0;
 }
 
+// Source and destination need only their ordinary Draw alignment.
+// Transfer fixed-size groups without a libc call or any out-of-bounds
+// reads. Texture descriptors are still loaded individually below.
+static inline void snapshot_draw(Draw *out, const Draw *in) {
+    _Static_assert(sizeof(Draw) == 168, "GXM draw snapshot layout");
+    uint8_t *dst = (uint8_t *)out;
+    const uint8_t *src = (const uint8_t *)in;
+    for (unsigned i = 0; i < 160; i += 32) {
+        uint8x16_t a = vld1q_u8(src + i);
+        uint8x16_t b = vld1q_u8(src + i + 16);
+        vst1q_u8(dst + i, a);
+        vst1q_u8(dst + i + 16, b);
+    }
+    vst1_u8(dst + 160, vld1_u8(src + 160));
+}
+
 int gxm_draw(const Draw *d) {
     VALID(g.stride == vertex_stride(d->texture[1]) || g.stride == sizeof(PortalVertex));
     TRY(begin_scene());
@@ -709,7 +726,7 @@ int gxm_draw(const Draw *d) {
     packet->indices = g.indices;
     packet->count = g.index_count;
     packet->portal = g.stride == sizeof(PortalVertex);
-    packet->state = *d;
+    snapshot_draw(&packet->state, d);
     for (unsigned i = 0; i <= !!d->texture[1]; ++i) {
         Texture *t = &g.textures[d->texture[i]];
         VALID(t->capacity);

@@ -26,8 +26,10 @@ typedef struct {
 static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
 static struct {
     Matrix model, projection, *current;
-    float clip[16];
-    int clipValid;
+    // Owned by the producer. gxm_draw snapshots this complete value
+    // before returning, even when the draw thread is active.
+    Draw draw;
+    int clipValid, perspective, stateDirty;
     Array xyz, uv[2], rgba;
     Vertex vertex;
     unsigned unit, client, bound[2], clamp[AG_TEXTURES];
@@ -38,7 +40,7 @@ static struct {
     int write, mask, bias, units;
     unsigned src, dst;
     GLenum face, func, env[2], primitive;
-    float compare[4], viewport[6], clearDepth;
+    float compare[4], clearDepth;
     byte clearColor[4];
     unsigned count, draws, textured, dual, triangles, samples, start;
     Vertex immediate[SHADER_MAX_VERTEXES];
@@ -97,14 +99,14 @@ COMMAND(Ortho, GLdouble l, GLdouble r, GLdouble b, GLdouble t, GLdouble n, GLdou
     s.clipValid = 0;
 }
 COMMAND(Viewport, GLint x, GLint y, GLsizei w, GLsizei h) {
-    s.viewport[0] = x + w*.5f;
-    s.viewport[1] = w*.5f;
-    s.viewport[2] = AG_HEIGHT - y - h*.5f;
-    s.viewport[3] = -h*.5f;
+    s.draw.viewport[0] = x + w*.5f;
+    s.draw.viewport[1] = w*.5f;
+    s.draw.viewport[2] = AG_HEIGHT - y - h*.5f;
+    s.draw.viewport[3] = -h*.5f;
 }
 COMMAND(DepthRange, GLclampd n, GLclampd f) {
-    s.viewport[4] = n;
-    s.viewport[5] = f-n;
+    s.draw.viewport[4] = n;
+    s.draw.viewport[5] = f-n;
 }
 
 static unsigned unit(GLenum token) {
@@ -172,7 +174,7 @@ COMMAND(TexEnvf, GLenum target, GLenum name, GLfloat value) {
 
 static void enable(GLenum cap, int on) {
     switch (cap) {
-    case GL_TEXTURE_2D: s.texture[s.unit] = on; break;
+    case GL_TEXTURE_2D: s.texture[s.unit] = on; return;
     case GL_BLEND: s.blend = on; break;
     case GL_CLIP_PLANE0: s.portalEnabled = on; break;
     case GL_DEPTH_TEST: s.depth = on; break;
@@ -181,20 +183,23 @@ static void enable(GLenum cap, int on) {
     case GL_CULL_FACE: s.cull = on; break;
     case GL_POLYGON_OFFSET_FILL: s.offset = on; break;
     }
+    s.stateDirty = 1;
 }
 COMMAND(Enable, GLenum cap) { enable(cap, 1); }
 COMMAND(Disable, GLenum cap) { enable(cap, 0); }
-COMMAND(CullFace, GLenum face) { s.face = face; }
-COMMAND(DepthFunc, GLenum func) { s.func = func; }
-COMMAND(DepthMask, GLboolean write) { s.write = write; }
-COMMAND(PolygonOffset, GLfloat factor, GLfloat units) { s.bias = factor; s.units = units; }
+COMMAND(CullFace, GLenum face) { s.face = face; s.stateDirty = 1; }
+COMMAND(DepthFunc, GLenum func) { s.func = func; s.stateDirty = 1; }
+COMMAND(DepthMask, GLboolean write) { s.write = write; s.stateDirty = 1; }
+COMMAND(PolygonOffset, GLfloat factor, GLfloat units) { s.bias = factor; s.units = units; s.stateDirty = 1; }
 COMMAND(ColorMask, GLboolean r, GLboolean g, GLboolean b, GLboolean a) {
+    s.stateDirty = 1;
     s.mask = (r ? 2 : 0) | (g ? 4 : 0) | (b ? 8 : 0) | (a ? 1 : 0);
 }
 COMMAND(AlphaFunc, GLenum func, GLclampf ref) {
     // Test the final alpha, after both texture units and vertex modulation.
     // Keep strict comparisons separate from the threshold. In particular
     // GL_GREATER,0 must retain arbitrarily faint, nonzero bilinear samples.
+    s.stateDirty = 1;
     s.compare[0] = func == GL_ALWAYS ? 0 :
                    (func == GL_LESS || func == GL_LEQUAL || func == GL_EQUAL ? -1 : 1);
     s.compare[1] = func == GL_NEVER ? 2 : (ref < 0 ? 0 : ref > 1 ? 1 : ref);
@@ -217,7 +222,7 @@ static unsigned factor(GLenum token) {
     default: Sys_Error("Invalid GXM blend factor %x", token); return BF_ZERO;
     }
 }
-COMMAND(BlendFunc, GLenum src, GLenum dst) { s.src = factor(src); s.dst = factor(dst); }
+COMMAND(BlendFunc, GLenum src, GLenum dst) { s.src = factor(src); s.dst = factor(dst); s.stateDirty = 1; }
 
 static byte channel(float f) { return f <= 0 ? 0 : f >= 1 ? 255 : (byte)(f*255+.5f); }
 COMMAND(Color4f, GLfloat r, GLfloat g, GLfloat b, GLfloat a) {
@@ -240,38 +245,50 @@ static void stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **v, uint1
     if (gxm_stream(nv, ni, stride, v, idx, repeat))
         Sys_Error("GXM stream exhausted: draws=%u vertices=%u indices=%u", s.draws, nv, ni);
 }
+// The enable bits and the values behind them are independent. Refresh
+// on either kind of change and restore exact zeroes for disabled fields.
+// A fog value also depends on the type of the current projection.
+static void refresh_draw_state(Draw *d) {
+    if (s.alpha) memcpy(d->compare, s.compare, sizeof(d->compare));
+    else memset(d->compare, 0, sizeof(d->compare));
+    if (s.fog && s.perspective) memcpy(d->fog, s.linearFog, sizeof(d->fog));
+    else memset(d->fog, 0, sizeof(d->fog));
+    d->src = s.blend ? s.src : BF_ONE;
+    d->dst = s.blend ? s.dst : BF_ZERO;
+    d->depth = !s.depth ? DEPTH_ALWAYS : s.func == GL_EQUAL ? DEPTH_EQUAL : DEPTH_LEQUAL;
+    d->write = s.write && s.depth;
+    d->mask = s.mask;
+    d->cull = !s.cull ? CULL_OFF : s.face == GL_FRONT ? CULL_FRONT : CULL_BACK;
+    d->bias = s.offset ? s.bias : 0;
+    d->units = s.offset ? s.units : 0;
+    s.stateDirty = 0;
+}
+
 static void submit(unsigned count, int indexed) {
-    Draw d = {0};
-    float *projection = top(&s.projection);
-    // Matrix stacks stay identical across consecutive BSP and billboard draws.
+    Draw *d = &s.draw;
     if (!s.clipValid) {
-        multiply(top(&s.model), projection, s.clip);
+        float *projection = top(&s.projection);
+        multiply(top(&s.model), projection, d->matrix);
         // The engine projects to [-w,w]; GXM clips Z against [0,w].
         for (int i = 2; i < 16; i += 4)
-            s.clip[i] = (s.clip[i] + s.clip[i+1]) * .5f;
+            d->matrix[i] = (d->matrix[i] + d->matrix[i+1]) * .5f;
+        s.perspective = projection[11] != 0;
+        if (s.fog) s.stateDirty = 1;
         s.clipValid = 1;
     }
-    memcpy(d.matrix, s.clip, sizeof(s.clip));
-    memcpy(d.viewport, s.viewport, sizeof(d.viewport));
-    if (s.alpha) memcpy(d.compare, s.compare, sizeof(d.compare));
-    if (s.fog && projection[11] != 0) memcpy(d.fog, s.linearFog, sizeof(d.fog));
+    if (s.stateDirty) refresh_draw_state(d);
+    // Always resolve both units, including a disabled unit's texture 0.
+    // Sampler changes and deletes need not pass through BindTexture.
     for (int i = 0; i < 2; ++i) {
-        d.texture[i] = s.texture[i] ? s.bound[i] : 0;
-        d.clamp[i] = s.clamp[d.texture[i]];
+        d->texture[i] = s.texture[i] ? s.bound[i] : 0;
+        d->clamp[i] = s.clamp[d->texture[i]];
     }
-    d.src = s.blend ? s.src : BF_ONE;
-    d.dst = s.blend ? s.dst : BF_ZERO;
-    d.depth = !s.depth ? DEPTH_ALWAYS : s.func == GL_EQUAL ? DEPTH_EQUAL : DEPTH_LEQUAL;
-    d.write = s.write && s.depth;
-    d.mask = s.mask;
-    d.cull = !s.cull ? CULL_OFF : s.face == GL_FRONT ? CULL_FRONT : CULL_BACK;
-    if (s.offset) { d.bias = s.bias; d.units = s.units; }
-    if (gxm_draw(&d)) Sys_Error("GXM draw failed: %u/%u", d.texture[0], d.texture[1]);
+    if (gxm_draw(d)) Sys_Error("GXM draw failed: %u/%u", d->texture[0], d->texture[1]);
     ++s.draws;
-    if (indexed && projection[11] != 0 && d.texture[0] && d.mask) {
+    if (indexed && s.perspective && d->texture[0] && d->mask) {
         ++s.textured;
         s.triangles += count / 3;
-        if (d.texture[1]) ++s.dual;
+        if (d->texture[1]) ++s.dual;
     }
 }
 
@@ -556,7 +573,7 @@ COMMAND(Clear, GLbitfield flags) {
     Draw d = {.src = BF_ONE, .write = !!(flags & GL_DEPTH_BUFFER_BIT),
               .mask = flags & GL_COLOR_BUFFER_BIT ? s.mask : 0};
     memcpy(d.matrix, identity, sizeof(identity));
-    memcpy(d.viewport, s.viewport, sizeof(d.viewport));
+    memcpy(d.viewport, s.draw.viewport, sizeof(d.viewport));
     d.viewport[4] = 0;
     d.viewport[5] = 1;
     uint8_t *v;
@@ -597,9 +614,11 @@ COMMAND(LineWidth, GLfloat width) {}
 // The engine uses GL_LINEAR with a zero start. Perspective W is positive
 // eye depth, so the linked fragment shader gets the same linear factor.
 COMMAND(Fogf, GLenum name, GLfloat value) {
+    s.stateDirty = 1;
     if (name == GL_FOG_END) s.linearFog[3] = value > 0 ? 1.0f / value : 0;
 }
 COMMAND(Fogfv, GLenum name, const GLfloat *values) {
+    s.stateDirty = 1;
     if (name == GL_FOG_COLOR) memcpy(s.linearFog, values, 3 * sizeof(float));
 }
 COMMAND(ClearStencil, GLint value) {}
@@ -620,6 +639,7 @@ void GLimp_Init(void) {
         cmdViewport(0, 0, AG_WIDTH, AG_HEIGHT);
         cmdDepthRange(0, 1);
         s.clearDepth = 1;
+        s.stateDirty = 1;
         s.mask = 15;
         s.src = BF_ONE;
         Sys_Print("VITA: native GXM ready 960x544\n");

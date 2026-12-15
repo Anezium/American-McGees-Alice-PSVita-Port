@@ -840,6 +840,10 @@ float q_fabs( float f ) {
 	return outs.f;
 }
 
+#ifdef ALICE_VITA
+#include "tr_vita_sphere.h"
+#endif
+
 void RB_Light_Sphere_ExactDLights( unsigned char *colors ) {
 	int            r;
 	int            g;
@@ -852,23 +856,38 @@ void RB_Light_Sphere_ExactDLights( unsigned char *colors ) {
 
 	out = colors;
 
-	for ( i = 0; i < tess.numVertexes; i++ ) {
+	int first = 0;
+#ifdef ALICE_VITA
+	int prefix = R_VitaSphereAmbient( out, tess.normal, backEnd.sphereAmbient, tess.numVertexes );
+	if ( !backEnd.numSphereDlights ) first = prefix;
+#endif
+	for ( i = first; i < tess.numVertexes; i++ ) {
 		int    j;
 		vec3_t colorout;
 
-		out[i * 4 + 3] = 255;
+#ifdef ALICE_VITA
+		if ( i < prefix ) {
+			// Consume the exact rounded integers before adding live lights.
+			r = out[i * 4 + 0];
+			g = out[i * 4 + 1];
+			b = out[i * 4 + 2];
+		} else
+#endif
+		{
+			out[i * 4 + 3] = 255;
 
-		VectorScale( backEnd.sphereAmbient[IsNegative( tess.normal[i][0] )], q_fabs( tess.normal[i][0] ), colorout );
-		VectorMA( colorout, q_fabs( tess.normal[i][1] ), backEnd.sphereAmbient[2 + IsNegative( tess.normal[i][1] )], colorout );
-		VectorMA( colorout, q_fabs( tess.normal[i][2] ), backEnd.sphereAmbient[4 + IsNegative( tess.normal[i][2] )], colorout );
+			VectorScale( backEnd.sphereAmbient[IsNegative( tess.normal[i][0] )], q_fabs( tess.normal[i][0] ), colorout );
+			VectorMA( colorout, q_fabs( tess.normal[i][1] ), backEnd.sphereAmbient[2 + IsNegative( tess.normal[i][1] )], colorout );
+			VectorMA( colorout, q_fabs( tess.normal[i][2] ), backEnd.sphereAmbient[4 + IsNegative( tess.normal[i][2] )], colorout );
 
-		SetHighestFloat( colorout[0], 255.0 );
-		SetHighestFloat( colorout[1], 255.0 );
-		SetHighestFloat( colorout[2], 255.0 );
+			SetHighestFloat( colorout[0], 255.0 );
+			SetHighestFloat( colorout[1], 255.0 );
+			SetHighestFloat( colorout[2], 255.0 );
 
-		r = myftol( colorout[0] );
-		g = myftol( colorout[1] );
-		b = myftol( colorout[2] );
+			r = myftol( colorout[0] );
+			g = myftol( colorout[1] );
+			b = myftol( colorout[2] );
+		}
 
 		for ( j = 0; j < backEnd.numSphereDlights; j++ ) {
 			vec3_t diff;
@@ -929,7 +948,11 @@ void RB_Light_Sphere( unsigned char *colors ) {
 	USES_CLAMP_ZERO;
 
 	out = colors;
-	for ( i = 0; i < tess.numVertexes; i++ ) {
+	int first = 0;
+#ifdef ALICE_VITA
+	first = R_VitaSphereAmbient( out, tess.normal, backEnd.sphereAmbient, tess.numVertexes );
+#endif
+	for ( i = first; i < tess.numVertexes; i++ ) {
 		float  anormal0;
 		float  anormal1;
 		float  anormal2;

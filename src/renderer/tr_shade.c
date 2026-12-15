@@ -584,9 +584,11 @@ static void ProjectDlightTexture( qboolean farplaneReady ) {
 		static float testUV[SHADER_MAX_VERTEXES][2];
 		static byte testRGBA[SHADER_MAX_VERTEXES][4], testBits[SHADER_MAX_VERTEXES];
 		static unsigned tested;
-		int check = R_VitaProject( origin, floatColor, radius, scale, testUV, testRGBA, testBits );
+		int check = R_VitaProjectUV( origin, floatColor, radius, scale, testUV, testBits );
+		R_VitaProjectColors( origin, floatColor, radius, scale, testRGBA, check );
 #else
-		i = R_VitaProject( origin, floatColor, radius, scale, texCoordsArray, colorArray, clipBits );
+		int projected = R_VitaProjectUV( origin, floatColor, radius, scale, texCoordsArray, clipBits );
+		i = projected;
 		backEnd.pc.c_dlightVertexes += i;
 		texCoords += i * 2;
 		colors += i * 4;
@@ -696,6 +698,10 @@ static void ProjectDlightTexture( qboolean farplaneReady ) {
 		if ( !numIndexes ) {
 			continue;
 		}
+#if defined(ALICE_VITA) && !defined(ALICE_VITA_VERIFY_COLORS)
+		if ( projected )
+			R_VitaProjectColors( origin, floatColor, radius, scale, colorArray, projected );
+#endif
 
 		qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
 		qglTexCoordPointer( 2, GL_FLOAT, 0, texCoordsArray[0] );

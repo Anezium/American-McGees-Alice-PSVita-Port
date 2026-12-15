@@ -7,6 +7,10 @@
 // wall marks
 
 #include "cg_local.h"
+#ifdef ALICE_VITA
+#include <float.h>
+#include "vita_angle_pair.h"
+#endif
 
 /*
 ===================================================================
@@ -114,6 +118,25 @@ passed to the renderer.
 #define	MAX_MARK_FRAGMENTS	128
 #define	MAX_MARK_POINTS		1024
 
+#ifdef ALICE_VITA
+// For the exact up normal PerpendicularVector picks +X. The two
+// changes of basis in RotatePointAroundVector then use diag(1,-1,1),
+// up to signs of zero. With nonzero normal sine and cosine the rotated
+// X axis is (c,s,+0): its final z addend is 1 * (+0). Preserve the
+// input's signed zeros for CrossProduct; leave the zero-angle branch,
+// tiny results, sloping floors and invalid inputs to the full routine.
+static int CG_FloorMarkAxes( const vec3_t dir, float angle, vec3_t axis[3] ) {
+	if ( dir[0] != 0 || dir[1] != 0 || dir[2] != 1 || !isfinite( angle ) ) return 0;
+	float s, c;
+	VitaAnglePair( DEG2RAD( angle ), &s, &c );
+	if ( !( fabsf( s ) >= FLT_MIN && fabsf( c ) >= FLT_MIN ) ) return 0;
+	VectorCopy( dir, axis[0] );
+	VectorSet( axis[2], c, s, 0.f );
+	CrossProduct( axis[0], axis[2], axis[1] );
+	return 1;
+}
+#endif
+
 void CG_ImpactMark( qhandle_t markShader, const vec3_t origin, const vec3_t dir, float orientation, float red, float green, float blue, float alpha, qboolean alphaFade, float radius, qboolean temporary, int lightstyle, qboolean fadein, int permanent ) {
 	vec3_t         axis[3];
 	float          texCoordScale;
@@ -146,10 +169,26 @@ void CG_ImpactMark( qhandle_t markShader, const vec3_t origin, const vec3_t dir,
 	// create the texture axis
 
 	if ( orientation ) {
-		VectorNormalize2( dir, axis[0] );
-		PerpendicularVector( axis[1], axis[0] );
-		RotatePointAroundVector( axis[2], axis[0], axis[1], orientation );
-		CrossProduct( axis[0], axis[2], axis[1] );
+#ifdef ALICE_VITA
+		if ( CG_FloorMarkAxes( dir, orientation, axis ) ) {
+#ifdef ALICE_VITA_VERIFY_FLOOR_AXES
+			vec3_t ref[3];
+			static unsigned checked;
+			VectorNormalize2( dir, ref[0] );
+			PerpendicularVector( ref[1], ref[0] );
+			RotatePointAroundVector( ref[2], ref[0], ref[1], orientation );
+			CrossProduct( ref[0], ref[2], ref[1] );
+			if ( memcmp( axis, ref, sizeof(ref) ) ) cgi.Error( ERR_DROP, "Floor axes mismatch" );
+			if ( !( ++checked & 1023u ) ) cgi.Printf( "FLOOR PROOF: count=%u\n", checked );
+#endif
+		} else
+#endif
+		{
+			VectorNormalize2( dir, axis[0] );
+			PerpendicularVector( axis[1], axis[0] );
+			RotatePointAroundVector( axis[2], axis[0], axis[1], orientation );
+			CrossProduct( axis[0], axis[2], axis[1] );
+		}
 	} else {
 		vec3_t angles;
 		vec3_t tmp;

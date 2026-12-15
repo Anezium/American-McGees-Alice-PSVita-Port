@@ -1187,6 +1187,10 @@ void RB_CalcFogTexCoords( float *st ) {
 	}
 }
 
+#ifdef ALICE_VITA
+#include "tr_vita_env.h"
+#endif
+
 /*
 ** RB_CalcEnvironmentTexCoords
 */
@@ -1197,10 +1201,16 @@ void RB_CalcEnvironmentTexCoords( float *st )
 	vec3_t		viewer, reflected;
 	float		d;
 
-	v = tess.xyz[0];
-	normal = tess.normal[0];
+	i = 0;
+#ifdef ALICE_VITA
+	if ( st == tess.svars.texcoords[0][0] || st == tess.svars.texcoords[1][0] )
+		i = R_VitaEnvCoords( tess.numVertexes, backEnd.or.viewOrigin, tess.xyz, tess.normal, st );
+#endif
+	v = (float *)( tess.xyz + i );
+	normal = (float *)( tess.normal + i );
+	if ( i ) st += 2 * i;
 
-	for (i = 0 ; i < tess.numVertexes ; i++, v += 4, normal += 4, st += 2 )
+	for ( ; i < tess.numVertexes ; i++, v += 4, normal += 4, st += 2 )
 	{
 		VectorSubtract (backEnd.or.viewOrigin, v, viewer);
 		VectorNormalizeFast (viewer);

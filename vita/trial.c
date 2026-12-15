@@ -58,6 +58,9 @@ static int save_trial(int t) {
     VectorSubtract(origin, cl.snap.ps.origin, delta);
     float moved = DotProduct(delta, delta);
     if (!phase && t - first >= 6000) {
+        int kb = FS_FreeDiskSpaceKB();
+        Com_Printf("TRIAL: free space = %d KB\n", kb);
+        if (kb < 4096) Sys_Error("Trial needs space for a save");
         VectorCopy(cl.snap.ps.origin, origin);
         origin_time = phase_time = t;
         phase = 1;

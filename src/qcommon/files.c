@@ -8,6 +8,7 @@
  *****************************************************************************/
 
 #ifdef ALICE_VITA
+#include <psp2/appmgr.h>
 #include <psp2/io/devctl.h>
 #include <limits.h>
 #include <time.h>
@@ -2335,10 +2336,21 @@ void FS_DeleteFile( const char *filename ) {
 
 int FS_FreeDiskSpaceKB( void ) {
 #ifdef ALICE_VITA
-	SceIoDevInfo info;
-	if ( sceIoDevctl( "ux0:", 0x3001, NULL, 0, &info, sizeof( info ) ) < 0 )
-		return 0;
-	return ( info.free_size >> 10 ) > INT_MAX ? INT_MAX : (int)( info.free_size >> 10 );
+	// Safe apps can query the mounted volume through AppMgr even when
+	// the device control command isn't permitted. A full volume (zero
+	// available with a valid capacity) must still fail the save check.
+	uint64_t capacity = 0, available = 0;
+	int status = sceAppMgrGetDevInfo( "ux0:", &capacity, &available );
+	if ( status < 0 || !capacity || available > capacity ) {
+		SceIoDevInfo info = { 0 };
+		int rc = sceIoDevctl( "ux0:", 0x3001, NULL, 0, &info, sizeof( info ) );
+		if ( rc < 0 || info.max_size <= 0 || info.free_size < 0 || info.free_size > info.max_size ) {
+			Com_Printf( "VITA: ux0 space query failed (AppMgr=%x, devctl=%x)\n", status, rc );
+			return 0;
+		}
+		available = info.free_size;
+	}
+	return ( available >> 10 ) > INT_MAX ? INT_MAX : (int)( available >> 10 );
 #else
 	const char		*path;
 	char			drive[4];

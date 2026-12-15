@@ -34,6 +34,33 @@ static inline void stream_vertices(Vertex *out, unsigned n, const uint8_t *pos,
                                    unsigned pitch, int padded, const uint8_t *color,
                                    unsigned cs, const uint8_t *uv, unsigned us,
                                    const uint8_t *light, unsigned ls) {
+    // Keep the entire transfer on the vector unit for the engine's common
+    // tessellation arrays. The unused second UV is still reproduced: the
+    // adapter supplies a single current coordinate for disabled units.
+    if (padded && cs == 4 && !((uintptr_t)color & 3) && us == 8 && (ls == 8 || !ls)) {
+        for (unsigned i = 0; i < n; ++i) {
+            uint32x4_t h = vreinterpretq_u32_u8(vld1q_u8(pos + i * 16));
+            uint8x8_t st = vld1_u8(uv + i * 8);
+            uint8x8_t lm = vld1_u8(light + i * ls);
+            h = vld1q_lane_u32((const uint32_t *)color + i, h, 3);
+            vst1q_u8((uint8_t *)&out[i], vreinterpretq_u8_u32(h));
+            vst1q_u8((uint8_t *)&out[i] + 16, vcombine_u8(st, lm));
+        }
+        return;
+    }
+    if (padded && !cs && us == 16 && ls == 16 && light == uv + 8) {
+        uint32_t constant;
+        memcpy(&constant, color, 4);
+        const uint32x4_t mask = {~0u, ~0u, ~0u, 0};
+        const uint32x4_t fill = vdupq_n_u32(constant);
+        for (unsigned i = 0; i < n; ++i) {
+            uint32x4_t h = vreinterpretq_u32_u8(vld1q_u8(pos + i * 16));
+            uint8x16_t st = vld1q_u8(uv + i * 16);
+            vst1q_u8((uint8_t *)&out[i], vreinterpretq_u8_u32(vbslq_u32(mask, h, fill)));
+            vst1q_u8((uint8_t *)&out[i] + 16, st);
+        }
+        return;
+    }
     for (unsigned i = 0; i < n; ++i) {
         uint8x16_t xyz;
         if (padded) {

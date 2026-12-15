@@ -272,7 +272,9 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
     stream_indices(idx, src, count);
     static const byte white[] = {255,255,255,255};
     Array color = s.rgba, uv[2] = {s.uv[0], s.uv[1]};
-    if (s.texture[0] && s.env[0] == GL_REPLACE) color = (Array){white, 0, 1};
+    if ((s.texture[0] && s.env[0] == GL_REPLACE) ||
+        (color.enabled && color.data == (const byte *)tess.constantColor255))
+        color = (Array){white, 0, 1};
     else if (!color.enabled || !color.data) color = (Array){s.vertex.rgba, 0, 1};
     for (int j = 0; j < 2; ++j)
         if (!s.texture[j] || !uv[j].enabled || !uv[j].data)
@@ -281,6 +283,22 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
                  sizeof(tess.xyz[0]) == 16 && s.xyz.data == (byte *)tess.xyz;
     stream_vertices(v, nv, s.xyz.data, s.xyz.stride, padded, color.data, color.stride,
                     uv[0].data, uv[0].stride, uv[1].data, uv[1].stride);
+#ifdef ALICE_VITA_VERIFY_STREAM
+    for (unsigned i = 0; i < nv; ++i) {
+        if (memcmp(v[i].xyz, s.xyz.data + i*s.xyz.stride, 12) ||
+            memcmp(v[i].rgba, color.data + i*color.stride, 4) ||
+            memcmp(v[i].uv[0], uv[0].data + i*uv[0].stride, 8) ||
+            memcmp(v[i].uv[1], uv[1].data + i*uv[1].stride, 8))
+            Sys_Error("GXM stream differs from client array at %u", i);
+    }
+    static unsigned checked;
+    if ((checked >> 20) != ((checked + nv) >> 20)) {
+        char line[64];
+        snprintf(line, sizeof(line), "GXM STREAM VERIFY %u equal\n", checked + nv);
+        Sys_Print(line);
+    }
+    checked += nv;
+#endif
     submit(count, 1);
 }
 

@@ -14,13 +14,13 @@ static inline void R_VitaFaceVertices( unsigned n, const float *src, const float
 		float32x4_t v = vcombine_f32( vld1_f32( normal ), vdup_n_f32( 0 ) );
 		axis = vreinterpretq_u32_f32( vsetq_lane_f32( normal[2], v, 2 ) );
 	}
+	const uint32x4_t xyzMask = { ~0u, ~0u, ~0u, 0 };
 	for ( unsigned i = 0; i < n; ++i, src += 8 ) {
 		uint32x4_t p = vreinterpretq_u32_u8( vld1q_u8( (const uint8_t *)src ) );
 		uint32x4_t t = vreinterpretq_u32_u8( vld1q_u8( (const uint8_t *)(src + 4) ) );
-		vst1q_f32( xyz[i], vreinterpretq_f32_u32( vsetq_lane_u32( 0, p, 3 ) ) );
+		vst1q_f32( xyz[i], vreinterpretq_f32_u32( vandq_u32( p, xyzMask ) ) );
 		vst1q_u8( (uint8_t *)uv[i], vreinterpretq_u8_u32( vextq_u32( p, t, 3 ) ) );
-		uint32_t rgba = vgetq_lane_u32( t, 3 );
-		__builtin_memcpy( color[i], &rgba, sizeof( rgba ) );
+		vst1q_lane_u32( (uint32_t *)color[i], t, 3 );
 		lights[i] = mask;
 		if ( normal ) vst1q_f32( normals[i], vreinterpretq_f32_u32( axis ) );
 	}

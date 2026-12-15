@@ -521,6 +521,23 @@ void R_Sphere_AddSpotLight( spherel_t *thislight, float visible ) {
 	R_Sphere_DrawDebugLine( thislight, falloff, lightline );
 }
 
+#ifdef ALICE_VITA
+// Each sphere direction is an axis with sign. Only that component
+// changes when offsetting the sample, and only its normalized value
+// contributes. Preserve the x + y + z order of the original dot product.
+static inline float R_Sphere_Axis( const vec3_t v, const vec3_t squares, float radius, int side ) {
+	const int axis = side >> 1;
+	const float offset = (side & 1) ? v[axis] - radius : v[axis] + radius;
+	const float component = (side & 1) ? -offset : offset;
+	if ( component < 0.f ) return -1.f;
+	const float changed = offset * offset;
+	const float distance = (axis == 0 ? changed : squares[0])
+	                     + (axis == 1 ? changed : squares[1])
+	                     + (axis == 2 ? changed : squares[2]);
+	return component * Q_rsqrt( distance );
+}
+#endif
+
 void R_Sphere_AddLight( spherel_t *thislight, bool lit ) {
 	float  oosqLightDist;
 	vec3_t lightorigin;
@@ -594,12 +611,30 @@ void R_Sphere_AddLight( spherel_t *thislight, bool lit ) {
 
 	R_Sphere_DrawDebugLine( thislight, falloff, lightline );
 
+#ifdef ALICE_VITA
+	const vec3_t squares = { newlight[0] * newlight[0], newlight[1] * newlight[1], newlight[2] * newlight[2] };
+#endif
 	for ( i = 0; i < 6; i++ ) {
+#ifdef ALICE_VITA
+		f = R_Sphere_Axis( newlight, squares, backEnd.sphereRadius, i );
+#endif
+#if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_TRACES)
 		vec3_t fakelight;
 
 		VectorMA( newlight, backEnd.sphereRadius, spheredef[i], fakelight );
 		VectorNormalizeFast( fakelight );
+#ifdef ALICE_VITA
+		const float expected = DotProduct( fakelight, spheredef[i] );
+		if ( !(f < 0 && expected < 0) && f != expected )
+			ri.Error( ERR_FATAL, "Light projection %d: %.9g != %.9g", i, f, expected );
+		static unsigned count;
+		++count;
+		if ( count >= 65536 && !(count & (count - 1)) )
+			ri.Printf( PRINT_ALL, "AXIS PROOF: count=%u\n", count );
+#else
 		f = DotProduct( fakelight, spheredef[i] );
+#endif
+#endif
 		if ( f < 0 ) {
 			continue;
 		}

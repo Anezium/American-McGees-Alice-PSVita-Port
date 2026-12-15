@@ -10,6 +10,7 @@
 #include "entity.h"
 #include "g_utils.h"
 #include <ctype.h>
+#include <stddef.h>
 #include "level.h"
 #include "bg_public.h"
 #include "game.h"
@@ -1040,12 +1041,64 @@ CThread *ExecuteThread( str thread_name, qboolean start ) {
 	return NULL;
 }
 
+#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+// The v1 writer visits these runs in declaration order. Copy their object
+// representations directly on the little-endian Vita. No pointers, padding
+// or unsaved fields (number, loopSound, areanum, entity, radius2) may enter
+// the stream. The reader still uses the individual fields and validators.
+static void G_WriteEdict( Archiver &arc, gentity_t *edict ) {
+	static_assert( sizeof( int ) == 4 &&
+	               sizeof( solid_t ) == 4 && sizeof( qboolean ) == 4 &&
+	               sizeof( bonemod_t ) == 9 * 4, "archive v1 field sizes" );
+	constexpr size_t beforeSound = offsetof( entityState_t, loopSound ) - offsetof( entityState_t, eType );
+	constexpr size_t afterSound = sizeof( entityState_t ) - offsetof( entityState_t, loopSoundVolume );
+	constexpr size_t bounds = offsetof( gentity_t, areanum ) - offsetof( gentity_t, mins );
+	constexpr size_t pose = offsetof( gentity_t, solid ) + sizeof( solid_t ) - offsetof( gentity_t, currentOrigin );
+	static_assert( beforeSound == 18 * 4 + 2 * sizeof( trajectory_t ) &&
+	               afterSound == (37 + 9 * NUM_BONE_CONTROLLERS) * 4 + MAX_MODEL_SURFACES &&
+	               bounds == 17 * 4 && pose == 8 * 4 &&
+	               offsetof( gentity_t, radius2 ) - offsetof( gentity_t, freetime ) == 8,
+	               "archive v1 requires contiguous edict runs" );
+
+	if ( edict->client ) arc.ArchiveRaw( edict->client, sizeof( *edict->client ) );
+
+	byte *state = reinterpret_cast<byte *>( &edict->s );
+	arc.ArchiveRaw( state + offsetof( entityState_t, eType ), beforeSound );
+	char *sound = edict->s.loopSound ? gi.getConfigstring( CS_SOUNDS + edict->s.loopSound ) : NULL;
+	uint32_t soundLength = sound ? strlen( sound ) : 0;
+	arc.ArchiveRaw( &soundLength, sizeof( soundLength ) );
+	if ( soundLength ) arc.ArchiveRaw( sound, soundLength );
+	arc.ArchiveRaw( state + offsetof( entityState_t, loopSoundVolume ), afterSound );
+	arc.ArchiveInteger( &edict->svflags );
+
+	byte *data = reinterpret_cast<byte *>( edict );
+	arc.ArchiveRaw( data + offsetof( gentity_t, mins ), bounds );
+	arc.ArchiveRaw( data + offsetof( gentity_t, currentOrigin ), pose );
+	arc.ArchiveRaw( data + offsetof( gentity_t, freetime ), 8 );
+
+	uint32_t nameLength = strlen( edict->entname );
+	arc.ArchiveRaw( &nameLength, sizeof( nameLength ) );
+	if ( nameLength ) arc.ArchiveRaw( edict->entname, nameLength );
+	// Preserve the original strncpy's zero padding, including the untouched
+	// final byte. The prefix is already present in the destination.
+	if ( nameLength < sizeof( edict->entname ) - 1 )
+		memset( edict->entname + nameLength, 0, sizeof( edict->entname ) - 1 - nameLength );
+	arc.ArchiveInteger( &edict->clipmask );
+}
+#endif
+
 /*
 ==============
 G_ArchiveEdict
 ==============
 */
 void G_ArchiveEdict( Archiver &arc, gentity_t *edict ) {
+#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+	if ( arc.Saving() ) {
+		G_WriteEdict( arc, edict );
+		return;
+	}
+#endif
 	int i;
 	str tempStr;
 

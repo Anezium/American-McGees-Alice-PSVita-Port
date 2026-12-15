@@ -3105,6 +3105,48 @@ spawnthing_t *ClientGameCommandManager::InitializeSpawnthing( spawnthing_t *sp )
 	return sp;
 }
 
+#ifdef ALICE_VITA
+// Each model visits only its bucket, in declaration order. The caller
+// still checks the full handle. Always include the last row, since a
+// mismatch publishes m_spawnthing, and the newest emitter may still be
+// receiving its initial handle. Never retain a pointer into level data.
+static struct {
+	const void *owner;
+	int count;
+	unsigned short head[128], next[256];
+
+	int Candidate( Container<spawnthing_t *> &list, int start, int tiki ) {
+		const int size = list.NumObjects();
+		const int tail = size < 256 ? size : 256;
+		if ( start >= tail )
+			return start;
+
+		const unsigned bucket = (unsigned)tiki & 127u;
+		if ( owner != &list || count != size ) {
+			owner = &list;
+			count = size;
+			memset( head, 0, sizeof( head ) );
+			for ( int i = tail - 1; i > 0; --i ) {
+				unsigned key = (unsigned)list.ObjectAt( i )->cgd.tikihandle & 127u;
+				next[i] = head[key];
+				head[key] = i;
+			}
+		}
+		int row = head[bucket];
+		if ( start > 1 ) {
+			// A callback may replace and immediately revisit the list.
+			if ( ( (unsigned)list.ObjectAt( start - 1 )->cgd.tikihandle & 127u ) == bucket )
+				row = next[start - 1];
+			else
+				while ( row && row < start )
+					row = next[row];
+		}
+		// If there are more than 256 entries the suffix remains linear.
+		return row ? row : tail;
+	}
+} vitaEmitters;
+#endif
+
 //==================
 //GetEmitterByName
 //==================
@@ -3134,6 +3176,9 @@ spawnthing_t *ClientGameCommandManager::CreateNewEmitter( str name ) {
 	st->emittername = name;
 
 	// Store it in the container
+#ifdef ALICE_VITA
+	vitaEmitters.owner = NULL;
+#endif
 	m_emitters.AddObject( st );
 
 	return st;
@@ -3199,6 +3244,9 @@ void ClientGameCommandManager::BeginTagEmitter( Event *ev ) {
 		warning( "CCM::BeginTagEmitter", "Emittername not specified for tagemitter in model: '%s'\n", cgi.TIKI_NameForNum( current_tiki ) );
 
 	m_spawnthing->cgd.tikihandle = current_tiki;
+#ifdef ALICE_VITA
+	vitaEmitters.owner = NULL;
+#endif
 }
 
 //===============
@@ -3233,6 +3281,9 @@ void ClientGameCommandManager::BeginTagBeamEmitter( Event *ev ) {
 	}
 
 	m_spawnthing->cgd.tikihandle = current_tiki;
+#ifdef ALICE_VITA
+	vitaEmitters.owner = NULL;
+#endif
 }
 
 //===============
@@ -3255,6 +3306,9 @@ void ClientGameCommandManager::BeginOriginEmitter( Event *ev ) {
 		warning( "CCM::BeginOriginEmitter", "Emittername not specified for originemitter in model: '%s'\n", cgi.TIKI_NameForNum( current_tiki ) );
 
 	m_spawnthing->cgd.tikihandle = current_tiki;
+#ifdef ALICE_VITA
+	vitaEmitters.owner = NULL;
+#endif
 }
 
 //===============
@@ -3277,6 +3331,9 @@ void ClientGameCommandManager::BeginOriginBeamEmitter( Event *ev ) {
 		warning( "CCM::BeginOriginEmitter", "Emittername not specified for originemitter in model: '%s'\n", cgi.TIKI_NameForNum( current_tiki ) );
 
 	m_spawnthing->cgd.tikihandle = current_tiki;
+#ifdef ALICE_VITA
+	vitaEmitters.owner = NULL;
+#endif
 	m_spawnthing->cgd.flags |= T_BEAMTHING;
 }
 
@@ -5009,6 +5066,9 @@ void ClientGameCommandManager::UpdateEmitter( int tikihandle, vec3_t axis[3], in
 
 	// Find the emitter associated with this model
 	for ( i = 1; i <= m_emitters.NumObjects(); i++ ) {
+#ifdef ALICE_VITA
+		i = vitaEmitters.Candidate( m_emitters, i, tikihandle );
+#endif
 		m_spawnthing = m_emitters.ObjectAt( i );
 
 		if ( m_spawnthing->cgd.tikihandle != tikihandle ) {
@@ -5235,6 +5295,9 @@ void ClientGameCommandManager::RestartAllEmitters( int timedelta ) {
 // FreeAllEmitters
 //===============
 void ClientGameCommandManager::FreeAllEmitters( void ) {
+#ifdef ALICE_VITA
+	vitaEmitters.owner = NULL;
+#endif
 	m_emitters.ClearObjectList();
 }
 

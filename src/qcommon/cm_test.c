@@ -141,6 +141,46 @@ void CM_BoxLeafnums_r( leafList_t *ll, int nodenum ) {
 	}
 }
 
+#ifdef ALICE_VITA
+// SV_LinkEntity only requests leaf numbers. Avoid the indirect store and
+// the general six-product test on exact positive axis planes. The plane
+// type alone is insufficient if either off-axis component is nonzero.
+static void CM_VitaLinkLeafs( leafList_t *ll, int num ) {
+	while ( num >= 0 ) {
+		const cNode_t *node = &cm.nodes[num];
+		cplane_t *plane = node->plane;
+		unsigned axis = plane->type;
+		int side;
+		if ( axis < 3 && plane->normal[axis == 0] == 0.0f &&
+		     plane->normal[axis == 2 ? 1 : 2] == 0.0f ) {
+			// PlaneTypeForNormal requires normal[axis] == 1.
+			side = ( ll->bounds[1][axis] >= plane->dist ) |
+			       ( ( ll->bounds[0][axis] < plane->dist ) << 1 );
+		} else {
+			// CMod_LoadPlanes records exactly (normal[i] < 0).
+			// Preserve BoxOnPlaneSide's float reduction order.
+			unsigned bits = plane->signbits;
+			float high = 0, low = 0;
+			for ( int i = 0; i < 3; ++i ) {
+				unsigned neg = (bits >> i) & 1;
+				high += plane->normal[i] * ll->bounds[neg ^ 1][i];
+				low += plane->normal[i] * ll->bounds[neg][i];
+			}
+			side = ( high >= plane->dist ) | ( ( low < plane->dist ) << 1 );
+		}
+
+		// Preserve front-to-back order, including lastLeaf after overflow.
+		if ( side == 1 ) {
+			num = node->children[0];
+		} else {
+			if ( side != 2 ) CM_VitaLinkLeafs( ll, node->children[0] );
+			num = node->children[1];
+		}
+	}
+	CM_StoreLeafs( ll, num );
+}
+#endif
+
 /*
 ==================
 CM_BoxLeafnums
@@ -160,7 +200,32 @@ int	CM_BoxLeafnums( const vec3_t mins, const vec3_t maxs, int *list, int listsiz
 	ll.lastLeaf = 0;
 	ll.overflowed = qfalse;
 
-	CM_BoxLeafnums_r( &ll, 0 );
+#ifdef ALICE_VITA
+	if ( isfinite( mins[0] ) && isfinite( mins[1] ) && isfinite( mins[2] ) &&
+	     isfinite( maxs[0] ) && isfinite( maxs[1] ) && isfinite( maxs[2] ) ) {
+#ifdef ALICE_VITA_VERIFY_LINK_LEAFS
+		leafList_t ref = ll;
+#endif
+		CM_VitaLinkLeafs( &ll, 0 );
+#ifdef ALICE_VITA_VERIFY_LINK_LEAFS
+		if ( listsize >= 0 && listsize <= 128 ) {
+			int expected[128];
+			static unsigned checked;
+			ref.list = expected;
+			CM_BoxLeafnums_r( &ref, 0 );
+			if ( ref.count != ll.count || ref.lastLeaf != ll.lastLeaf ||
+			     ref.overflowed != ll.overflowed ||
+			     ( ll.count && memcmp( list, expected, ll.count * sizeof(int) ) ) )
+				Com_Error( ERR_FATAL, "Entity leaf list mismatch" );
+			if ( !(++checked & 8191u) )
+				Com_Printf( "LINK PROOF: checked=%u\n", checked );
+		}
+#endif
+	} else
+#endif
+	{
+		CM_BoxLeafnums_r( &ll, 0 );
+	}
 
 	*lastLeaf = ll.lastLeaf;
 	return ll.count;

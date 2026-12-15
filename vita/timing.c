@@ -6,23 +6,55 @@
 #include "gxm/device.h"
 
 VitaFrameCost vita_cost;
+static VitaFrameCost vita_cur, vita_pending;
+static unsigned smp_backend_us;
+static int smp_in_flight, smp_woke_frame;
 
 #define TRACE(name, args, call, field) \
     extern void __real_##name args; \
     void __wrap_##name args { \
         unsigned start = sceKernelGetProcessTimeLow(); \
         __real_##name call; \
-        vita_cost.field += sceKernelGetProcessTimeLow() - start; \
+        vita_cur.field += sceKernelGetProcessTimeLow() - start; \
     }
 
 TRACE(SV_Frame, (int ms), (ms), server)
 TRACE(CL_Frame, (int ms), (ms), client)
 TRACE(SCR_UpdateScreen, (void), (), screen)
-TRACE(RB_ExecuteRenderCommands, (const void *cmd), (cmd), backend)
 TRACE(S_Update, (void), (), audio)
 TRACE(R_RenderView, (void *parms), (parms), view)
 TRACE(R_AddWorldSurfaces, (void), (), world)
 TRACE(RE_RenderScene, (const void *refdef), (refdef), scene)
+
+extern void __real_RB_ExecuteRenderCommands(const void *cmd);
+void __wrap_RB_ExecuteRenderCommands(const void *cmd) {
+    unsigned start = sceKernelGetProcessTimeLow();
+    __real_RB_ExecuteRenderCommands(cmd);
+    unsigned elapsed = sceKernelGetProcessTimeLow() - start;
+    if (glConfig.smpActive) smp_backend_us += elapsed;
+    else vita_cur.backend += elapsed;
+}
+
+extern void __real_GLimp_FrontEndSleep(void);
+void __wrap_GLimp_FrontEndSleep(void) {
+    __real_GLimp_FrontEndSleep();
+    if (smp_in_flight) {
+        vita_cost = vita_pending;
+        vita_cost.backend = smp_backend_us;
+        smp_backend_us = 0;
+        smp_in_flight = 0;
+    }
+}
+
+extern void __real_GLimp_WakeRenderer(void *data);
+void __wrap_GLimp_WakeRenderer(void *data) {
+    if (data) {
+        vita_pending = vita_cur;
+        smp_woke_frame = 1;
+        smp_in_flight = 1;
+    }
+    __real_GLimp_WakeRenderer(data);
+}
 
 // Expensive per-draw clocks are opt-in. Sample at a prime interval so
 // periodic updates do not always coincide with the instrumented frame.
@@ -35,7 +67,7 @@ void Vita_TraceDetails(int enable) { details = enable; }
         if (!sample) { __real_##name call; return; } \
         unsigned start = sceKernelGetProcessTimeLow(); \
         __real_##name call; \
-        vita_cost.field += sceKernelGetProcessTimeLow() - start; \
+        vita_cur.field += sceKernelGetProcessTimeLow() - start; \
     }
 
 SAMPLE(R_AddBrushModelSurfaces, (void *ent), (ent), brush)
@@ -74,8 +106,8 @@ int __wrap_R_MarkFragments MARK_ARGS {
     unsigned t = sample ? sceKernelGetProcessTimeLow() : 0;
     int n = __real_R_MarkFragments(count, p, projection, cap, out, max, fragments);
     if (sample) {
-        ++vita_cost.mark_calls;
-        vita_cost.fragments += sceKernelGetProcessTimeLow() - t;
+        ++vita_cur.mark_calls;
+        vita_cur.fragments += sceKernelGetProcessTimeLow() - t;
     }
     return n;
 }
@@ -91,8 +123,8 @@ void __wrap_CG_Trace TRACE_ARGS {
     unsigned t = sample ? sceKernelGetProcessTimeLow() : 0;
     __real_CG_Trace(result, start, mins, maxs, end, skip, mask, cylinder, entities, description);
     if (sample) {
-        ++vita_cost.cg_traces;
-        vita_cost.cg_trace += sceKernelGetProcessTimeLow() - t;
+        ++vita_cur.cg_traces;
+        vita_cur.cg_trace += sceKernelGetProcessTimeLow() - t;
     }
 }
 #undef TRACE_ARGS
@@ -102,8 +134,8 @@ int __wrap_CG_PointContents(const vec3_t point, int skip) {
     unsigned t = sample ? sceKernelGetProcessTimeLow() : 0;
     int contents = __real_CG_PointContents(point, skip);
     if (sample) {
-        ++vita_cost.cg_points;
-        vita_cost.cg_contents += sceKernelGetProcessTimeLow() - t;
+        ++vita_cur.cg_points;
+        vita_cur.cg_contents += sceKernelGetProcessTimeLow() - t;
     }
     return contents;
 }
@@ -117,10 +149,10 @@ static SurfaceFn surface[SF_NUM_SURFACE_TYPES];
     static void trace_##name(void *p) { \
         unsigned start = sceKernelGetProcessTimeLow(); \
         surface[name](p); \
-        vita_cost.field += sceKernelGetProcessTimeLow() - start; \
-        if (name == SF_SPRITE) ++vita_cost.count_sprite; \
-        if (name == SF_FACE) ++vita_cost.count_face; \
-        if (name == SF_GRID) ++vita_cost.count_grid; \
+        vita_cur.field += sceKernelGetProcessTimeLow() - start; \
+        if (name == SF_SPRITE) ++vita_cur.count_sprite; \
+        if (name == SF_FACE) ++vita_cur.count_face; \
+        if (name == SF_GRID) ++vita_cur.count_grid; \
     }
 TRACE_SURFACE(SF_FACE, face)
 TRACE_SURFACE(SF_GRID, grid)
@@ -140,11 +172,11 @@ extern int __real_gxm_draw(const Draw *draw);
 int __wrap_gxm_draw(const Draw *draw) {
     if (!sample) return __real_gxm_draw(draw);
     unsigned start = sceKernelGetProcessTimeLow();
-    if (stream_start) vita_cost.pack += start - stream_start;
+    if (stream_start) vita_cur.pack += start - stream_start;
     stream_start = 0;
     int result = __real_gxm_draw(draw);
-    vita_cost.draw += sceKernelGetProcessTimeLow() - start;
-    vita_cost.count++;
+    vita_cur.draw += sceKernelGetProcessTimeLow() - start;
+    vita_cur.count++;
     return result;
 }
 
@@ -154,9 +186,10 @@ static int in_read;
 extern void __real_Com_Frame(void);
 void __wrap_Com_Frame(void) {
     __atomic_store_n(&engine, sceKernelGetThreadId(), __ATOMIC_RELAXED);
-    memset(&vita_cost, 0, sizeof(vita_cost));
+    memset(&vita_cur, 0, sizeof(vita_cur));
+    smp_woke_frame = 0;
     in_read = 0;
-    sample = details && ++frame % 23 == 0;
+    sample = !glConfig.smpActive && details && ++frame % 23 == 0;
     if (sample) {
         stream_start = 0;
         memcpy(surface, rb_surfaceTable, sizeof(surface));
@@ -169,6 +202,12 @@ void __wrap_Com_Frame(void) {
     __real_Com_Frame();
     if (sample) memcpy(rb_surfaceTable, surface, sizeof(surface));
     sample = 0;
+    if (glConfig.smpActive) {
+        if (smp_woke_frame && smp_in_flight)
+            vita_pending = vita_cur;
+    } else {
+        vita_cost = vita_cur;
+    }
     __atomic_store_n(&engine, -1, __ATOMIC_RELAXED);
 }
 
@@ -298,7 +337,7 @@ void __wrap_Sys_Print(const char *msg) {
         __real_Sys_Print(msg);
     }
     if (main_thread)
-        vita_cost.log += sceKernelGetProcessTimeLow() - start;
+        vita_cur.log += sceKernelGetProcessTimeLow() - start;
 }
 
 // The game module imports ReadFileEx directly. Measure both entry points
@@ -312,10 +351,10 @@ static int measure_read(void) {
 static void record_read(const char *path, unsigned start) {
     unsigned cost = sceKernelGetProcessTimeLow() - start;
     in_read = 0;
-    vita_cost.reads += cost;
-    if (cost > vita_cost.longest) {
-        vita_cost.longest = cost;
-        Q_strncpyz(vita_cost.file, path, sizeof(vita_cost.file));
+    vita_cur.reads += cost;
+    if (cost > vita_cur.longest) {
+        vita_cur.longest = cost;
+        Q_strncpyz(vita_cur.file, path, sizeof(vita_cur.file));
     }
 }
 

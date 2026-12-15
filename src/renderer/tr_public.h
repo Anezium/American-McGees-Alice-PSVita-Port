@@ -104,6 +104,9 @@ typedef struct {
 	int		(*GetShaderWidth)( qhandle_t hShader );
 	int		(*GetShaderHeight)( qhandle_t hShader );
 	char	*(*GetGraphicsInfo)( void );
+#ifdef ALICE_VITA
+	void	(*SyncRenderThread)( void );
+#endif
 } refexport_t;
 
 //

@@ -2,10 +2,125 @@
 
 float	r_colorWhite[4] = { 1, 1, 1, 1 };
 
+#ifdef ALICE_VITA
+void RB_ExecuteSetColor( const byte color[4] ) {
+	backEnd.color2D[0] = color[0];
+	backEnd.color2D[1] = color[1];
+	backEnd.color2D[2] = color[2];
+	backEnd.color2D[3] = color[3];
+	qglColor4ubv( backEnd.color2D );
+}
+
+void RB_ExecuteStretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, shader_t *shader ) {
+	if ( w <= 0 ) {
+		w = shader->stages[ 0 ]->bundle[ 0 ].image[ 0 ]->width;
+		h = shader->stages[ 0 ]->bundle[ 0 ].image[ 0 ]->height;
+	}
+	RB_Color4f( backEnd.color2D[ 0 ], backEnd.color2D[ 1 ], backEnd.color2D[ 2 ], backEnd.color2D[ 3 ] );
+	RB_BeginSurface( shader, 0 );
+	RB_Texcoord2f( s1, t1 );
+	RB_Vertex3f( x, y, 0 );
+	RB_Texcoord2f( s2, t1 );
+	RB_Vertex3f( x + w, y, 0 );
+	RB_Texcoord2f( s1, t2 );
+	RB_Vertex3f( x, y + h, 0 );
+	RB_Texcoord2f( s2, t2 );
+	RB_Vertex3f( x + w, y + h, 0 );
+	RB_StreamEnd();
+}
+
+void RB_ExecuteTilePic( float x, float y, float w, float h, int offsetX, int offsetY, shader_t *shader ) {
+	float picw, pich;
+	if ( w <= 0 ) {
+		w = shader->stages[ 0 ]->bundle[ 0 ].image[ 0 ]->width;
+		h = shader->stages[ 0 ]->bundle[ 0 ].image[ 0 ]->height;
+	}
+	picw = shader->stages[ 0 ]->bundle[ 0 ].image[ 0 ]->uploadWidth;
+	pich = shader->stages[ 0 ]->bundle[ 0 ].image[ 0 ]->uploadHeight;
+
+	RB_Color4f( backEnd.color2D[ 0 ], backEnd.color2D[ 1 ], backEnd.color2D[ 2 ], backEnd.color2D[ 3 ] );
+	RB_StreamBegin( shader, 0 );
+	RB_Texcoord2f( x / picw, y / pich );
+	RB_Vertex2f( x + offsetX, y + offsetY );
+	RB_Texcoord2f( ( x + w ) / picw, y / pich );
+	RB_Vertex2f( x + offsetX + w, y + offsetY );
+	RB_Texcoord2f( x / picw, ( y + h ) / pich );
+	RB_Vertex2f( x + offsetX, y + offsetY + h );
+	RB_Texcoord2f( ( x + w ) / picw, ( y + h ) / pich );
+	RB_Vertex2f( x + offsetX + w, y + offsetY + h );
+	RB_StreamEnd();
+}
+
+void RB_ExecuteAddBox( float x, float y, float w, float h ) {
+	qglColor4ubv( backEnd.color2D );
+	qglDisable( GL_TEXTURE_2D );
+	GL_State( GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE );
+	qglBegin( GL_QUADS );
+	qglVertex2f( x, y );
+	qglVertex2f( x + w, y );
+	qglVertex2f( x + w, y + h );
+	qglVertex2f( x, y + h );
+	qglEnd();
+	qglEnable( GL_TEXTURE_2D );
+}
+
+void RB_ExecuteDrawBox( float x, float y, float w, float h ) {
+	qglColor4ubv( backEnd.color2D );
+	qglDisable( GL_TEXTURE_2D );
+	GL_State( GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA );
+	qglBegin( GL_QUADS );
+	qglVertex2f( x, y );
+	qglVertex2f( x + w, y );
+	qglVertex2f( x + w, y + h );
+	qglVertex2f( x, y + h );
+	qglEnd();
+	qglEnable( GL_TEXTURE_2D );
+}
+
+void RB_ExecuteSet2DWindow( int x, int y, int w, int h, float left, float right, float bottom, float top, float n, float f ) {
+	qglViewport( x * glState.supersample, y * glState.supersample, w * glState.supersample, h * glState.supersample );
+	qglScissor( x * glState.supersample, y * glState.supersample, w * glState.supersample, h * glState.supersample );
+	qglMatrixMode( GL_PROJECTION );
+	qglLoadIdentity();
+	qglOrtho( left, right, bottom, top, n, f );
+	qglMatrixMode( GL_MODELVIEW );
+	qglLoadIdentity();
+
+	GL_State( GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA );
+	qglEnable( GL_BLEND );
+	qglDisable( GL_CULL_FACE );
+	qglDisable( GL_CLIP_PLANE0 );
+
+	if ( !backEnd.projection2D ) {
+		backEnd.projection2D = qtrue;
+	}
+}
+
+void RB_ExecuteScissor( int x, int y, int width, int height ) {
+	qglEnable( GL_SCISSOR_TEST );
+	qglScissor( x * glState.supersample, y * glState.supersample, width * glState.supersample, height * glState.supersample );
+}
+#endif
+
 void Draw_SetColor( const float *rgba ) {
 	if ( !rgba ) {
 		rgba = r_colorWhite;
 	}
+
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive ) {
+		setColorCommand_t *cmd = R_GetCommandBuffer( sizeof( *cmd ) );
+		if ( cmd ) {
+			cmd->commandId = RC_SET_COLOR;
+			cmd->color[0] = tr.identityLightByte * rgba[0];
+			cmd->color[1] = tr.identityLightByte * rgba[1];
+			cmd->color[2] = tr.identityLightByte * rgba[2];
+			cmd->color[3] = 255.0 * rgba[3];
+			return;
+		}
+		R_SyncRenderThread();
+	}
+#endif
 
 	backEnd.color2D[0] = tr.identityLightByte * rgba[0];
 	backEnd.color2D[1] = tr.identityLightByte * rgba[1];
@@ -18,13 +133,26 @@ void Draw_SetColor( const float *rgba ) {
 void Draw_StretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, qhandle_t hShader ) {
 	shader_t	*shader;
 
-	R_SyncRenderThread();
-
 	if ( !hShader ) {
 		shader = tr.defaultShader;
 	} else {
 		shader = R_GetShaderByHandle( hShader );
 	}
+
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive ) {
+		stretchPicCommand_t *cmd = R_GetCommandBuffer( sizeof( *cmd ) );
+		if ( cmd ) {
+			cmd->commandId = RC_STRETCH_PIC;
+			cmd->x = x; cmd->y = y; cmd->w = w; cmd->h = h;
+			cmd->s1 = s1; cmd->t1 = t1; cmd->s2 = s2; cmd->t2 = t2;
+			cmd->shader = shader;
+			return;
+		}
+	}
+#endif
+
+	R_SyncRenderThread();
 
 	if ( w <= 0 ) {
 		w = shader->stages[ 0 ]->bundle[ 0 ].image[ 0 ]->width;
@@ -49,13 +177,26 @@ void Draw_TilePic( float x, float y, float w, float h, qhandle_t hShader ) {
 	shader_t	*shader;
 	float		picw, pich;
 
-	R_SyncRenderThread();
-
 	if ( !hShader ) {
 		shader = tr.defaultShader;
 	} else {
 		shader = R_GetShaderByHandle( hShader );
 	}
+
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive ) {
+		tilePicCommand_t *cmd = R_GetCommandBuffer( sizeof( *cmd ) );
+		if ( cmd ) {
+			cmd->commandId = RC_TILE_PIC;
+			cmd->x = x; cmd->y = y; cmd->w = w; cmd->h = h;
+			cmd->offsetX = 0; cmd->offsetY = 0;
+			cmd->shader = shader;
+			return;
+		}
+	}
+#endif
+
+	R_SyncRenderThread();
 
 	if ( w <= 0 ) {
 		w = shader->stages[ 0 ]->bundle[ 0 ].image[ 0 ]->width;
@@ -83,13 +224,26 @@ void Draw_TilePicOffset( float x, float y, float w, float h, qhandle_t hShader, 
 	shader_t	*shader;
 	float		picw, pich;
 
-	R_SyncRenderThread();
-
 	if ( !hShader ) {
 		shader = tr.defaultShader;
 	} else {
 		shader = R_GetShaderByHandle( hShader );
 	}
+
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive ) {
+		tilePicCommand_t *cmd = R_GetCommandBuffer( sizeof( *cmd ) );
+		if ( cmd ) {
+			cmd->commandId = RC_TILE_PIC;
+			cmd->x = x; cmd->y = y; cmd->w = w; cmd->h = h;
+			cmd->offsetX = offsetX; cmd->offsetY = offsetY;
+			cmd->shader = shader;
+			return;
+		}
+	}
+#endif
+
+	R_SyncRenderThread();
 
 	if ( w <= 0 ) {
 		w = shader->stages[ 0 ]->bundle[ 0 ].image[ 0 ]->width;
@@ -184,6 +338,16 @@ void RE_StretchRawBlend (int x, int y, int w, int h, int cols, int rows, int fad
 }
 
 void AddBox( float x, float y, float w, float h ) {
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive ) {
+		boxCommand_t *cmd = R_GetCommandBuffer( sizeof( *cmd ) );
+		if ( cmd ) {
+			cmd->commandId = RC_ADD_BOX;
+			cmd->x = x; cmd->y = y; cmd->w = w; cmd->h = h;
+			return;
+		}
+	}
+#endif
 	R_SyncRenderThread();
 	qglColor4ubv( backEnd.color2D );
 	qglDisable( GL_TEXTURE_2D );
@@ -199,6 +363,16 @@ void AddBox( float x, float y, float w, float h ) {
 }
 
 void DrawBox( float x, float y, float w, float h ) {
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive ) {
+		boxCommand_t *cmd = R_GetCommandBuffer( sizeof( *cmd ) );
+		if ( cmd ) {
+			cmd->commandId = RC_DRAW_BOX;
+			cmd->x = x; cmd->y = y; cmd->w = w; cmd->h = h;
+			return;
+		}
+	}
+#endif
 	R_SyncRenderThread();
 	qglColor4ubv( backEnd.color2D );
 	qglDisable( GL_TEXTURE_2D );
@@ -242,6 +416,18 @@ void DrawLineLoop( const vec2_t *points, int count, int stipple_factor, int stip
 }
 
 void Set2DWindow( int x, int y, int w, int h, float left, float right, float bottom, float top, float n, float f ) {
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive ) {
+		set2DWindowCommand_t *cmd = R_GetCommandBuffer( sizeof( *cmd ) );
+		if ( cmd ) {
+			cmd->commandId = RC_SET_2D_WINDOW;
+			cmd->x = x; cmd->y = y; cmd->w = w; cmd->h = h;
+			cmd->left = left; cmd->right = right; cmd->bottom = bottom; cmd->top = top;
+			cmd->n = n; cmd->f = f;
+			return;
+		}
+	}
+#endif
 	R_SyncRenderThread();
 	qglViewport( x * glState.supersample, y * glState.supersample, w * glState.supersample, h * glState.supersample );
 	qglScissor( x * glState.supersample, y * glState.supersample, w * glState.supersample, h * glState.supersample );
@@ -264,6 +450,16 @@ void Set2DWindow( int x, int y, int w, int h, float left, float right, float bot
 }
 
 void RE_Scissor( int x, int y, int width, int height ) {
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive ) {
+		scissorCommand_t *cmd = R_GetCommandBuffer( sizeof( *cmd ) );
+		if ( cmd ) {
+			cmd->commandId = RC_SCISSOR;
+			cmd->x = x; cmd->y = y; cmd->w = width; cmd->h = height;
+			return;
+		}
+	}
+#endif
 	R_SyncRenderThread();
 	qglEnable( GL_SCISSOR_TEST );
 	qglScissor( x * glState.supersample, y * glState.supersample, width * glState.supersample, height * glState.supersample );

@@ -105,6 +105,9 @@ R_IssueRenderCommands
 */
 int	c_blockedOnRender;
 int	c_blockedOnMain;
+#ifdef ALICE_VITA
+static int	s_lastBackEndMsec;
+#endif
 
 void R_IssueRenderCommands( qboolean runPerformanceCounters ) {
 	renderCommandList_t	*cmdList;
@@ -137,6 +140,10 @@ void R_IssueRenderCommands( qboolean runPerformanceCounters ) {
 	// at this point, the back end thread is idle, so it is ok
 	// to look at it's performance counters
 	if ( runPerformanceCounters ) {
+#ifdef ALICE_VITA
+		s_lastBackEndMsec = backEnd.backEndMsec;
+		backEnd.backEndMsec = 0;
+#endif
 		R_PerformanceCounters();
 	}
 
@@ -147,6 +154,11 @@ void R_IssueRenderCommands( qboolean runPerformanceCounters ) {
 			RB_ExecuteRenderCommands( cmdList->cmds );
 		} else {
 			GLimp_WakeRenderer( cmdList );
+#ifdef ALICE_VITA
+			if ( r_shadows && r_shadows->integer > 1 ) {
+				GLimp_FrontEndSleep();
+			}
+#endif
 		}
 	}
 }
@@ -168,6 +180,12 @@ void R_SyncRenderThread( void ) {
 	if ( !tr.registered ) {
 		return;
 	}
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive && backEndData[tr.smpFrame]->commands.used == 0 ) {
+		GLimp_FrontEndSleep();
+		return;
+	}
+#endif
 	R_IssueRenderCommands( qfalse );
 
 	if ( !glConfig.smpActive ) {
@@ -187,6 +205,9 @@ render thread if needed.
 void *R_GetCommandBuffer( int bytes ) {
 	renderCommandList_t	*cmdList;
 
+#ifdef ALICE_VITA
+	bytes = ( bytes + 7 ) & ~7;
+#endif
 	cmdList = &backEndData[tr.smpFrame]->commands;
 
 	// always leave room for the end of list command
@@ -224,6 +245,14 @@ void	R_AddDrawSurfCmd( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 
 	cmd->refdef = tr.refdef;
 	cmd->viewParms = tr.viewParms;
+#ifdef ALICE_VITA
+	cmd->skyPortalRendered = tr.skyPortalRendered;
+	cmd->portalRendered = tr.portalRendered;
+	cmd->skyRendering = tr.skyRendering != 0;
+	cmd->frameCount = tr.frameCount;
+	cmd->cmNoCurves = CM_VitaReadLightMode();
+	R_PrepareLensFlares( &cmd->lensFirst, &cmd->lensCount );
+#endif
 }
 
 void	R_AddSpriteSurfCmd( drawSurf_t *drawSurfs, int numDrawSurfs ) {
@@ -240,6 +269,15 @@ void	R_AddSpriteSurfCmd( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 
 	cmd->refdef = tr.refdef;
 	cmd->viewParms = tr.viewParms;
+#ifdef ALICE_VITA
+	cmd->skyPortalRendered = tr.skyPortalRendered;
+	cmd->portalRendered = tr.portalRendered;
+	cmd->skyRendering = tr.skyRendering != 0;
+	cmd->frameCount = tr.frameCount;
+	cmd->cmNoCurves = CM_VitaReadLightMode();
+	cmd->lensFirst = 0;
+	cmd->lensCount = 0;
+#endif
 }
 
 /*
@@ -256,7 +294,9 @@ void RE_BeginFrame( stereoFrame_t stereoFrame ) {
 	if ( !tr.registered ) {
 		return;
 	}
+#ifndef ALICE_VITA
 	glState.finishCalled = qfalse;
+#endif
 
 	tr.frameCount++;
 	tr.frameSceneNum = 0;
@@ -342,6 +382,9 @@ void RE_BeginFrame( stereoFrame_t stereoFrame ) {
 		return;
 	}
 	cmd->commandId = RC_DRAW_BUFFER;
+#ifdef ALICE_VITA
+	GLimp_TakeFramePace( &cmd->paced, &cmd->start_us, &cmd->idle_us, &cmd->frame_start );
+#endif
 
 	if ( glConfig.stereoEnabled ) {
 		if ( stereoFrame == STEREO_LEFT ) {
@@ -382,6 +425,9 @@ void RE_EndFrame( int *frontEndMsec, int *backEndMsec ) {
 		return;
 	}
 	cmd->commandId = RC_SWAP_BUFFERS;
+#ifdef ALICE_VITA
+	GLimp_TakeFramePace( &cmd->paced, &cmd->start_us, &cmd->idle_us, &cmd->frame_start );
+#endif
 
 	R_IssueRenderCommands( qtrue );
 
@@ -393,8 +439,22 @@ void RE_EndFrame( int *frontEndMsec, int *backEndMsec ) {
 		*frontEndMsec = tr.frontEndMsec;
 	}
 	tr.frontEndMsec = 0;
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive ) {
+		if ( backEndMsec ) {
+			*backEndMsec = s_lastBackEndMsec;
+		}
+		s_lastBackEndMsec = 0;
+	} else {
+		if ( backEndMsec ) {
+			*backEndMsec = backEnd.backEndMsec;
+		}
+		backEnd.backEndMsec = 0;
+	}
+#else
 	if ( backEndMsec ) {
 		*backEndMsec = backEnd.backEndMsec;
 	}
 	backEnd.backEndMsec = 0;
+#endif
 }

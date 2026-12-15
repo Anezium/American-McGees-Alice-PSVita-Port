@@ -641,5 +641,10 @@ void RB_ProjectionShadowDeform( void ) {
 	}
 }
 
+#ifdef ALICE_VITA
+int TIKI_Skel_boneindex[SMP_FRAMES];
+skelBoneCache_t TIKI_Skel_Bones[SMP_FRAMES][TIKI_BONE_CACHE];
+#else
 int TIKI_Skel_boneindex;
 skelBoneCache_t TIKI_Skel_Bones[ TIKI_BONE_CACHE ];
+#endif

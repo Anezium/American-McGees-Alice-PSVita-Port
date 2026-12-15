@@ -604,7 +604,7 @@ static int measure_frame( void ) {
 
 static int run_engine( SceSize length, void *arg ) {
 	static char startup[1024] =
-		"+set r_mode -1 +set r_primitives 2 +set r_smp 0 +set r_supersample 1 "
+		"+set r_mode -1 +set r_primitives 2 +set r_smp 1 +set r_supersample 1 "
 		"+set r_ignoreGLErrors 1 +set com_maxfps 30 +set com_introplayed 1";
 #ifdef ALICE_DEVICE_TEST
 	char map[MAX_QPATH] = "hatter1";
@@ -725,7 +725,7 @@ int main( void ) {
 	Sys_Print( "VITA: entered main\n" );
 	// Map loading nests large stack frames (patch subdivision alone uses 187 KB).
 	SceUID engine = sceKernelCreateThread( "AliceEngine", run_engine, 0x10000100,
-	                                       2 * 1024 * 1024, 0, 0, NULL );
+	                                       2 * 1024 * 1024, 0, SCE_KERNEL_CPU_MASK_USER_0, NULL );
 	if ( engine < 0 )
 		Sys_Error( "Could not create engine thread: %x", engine );
 	int result = sceKernelStartThread( engine, 0, NULL );

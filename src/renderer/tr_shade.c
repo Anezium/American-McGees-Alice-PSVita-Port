@@ -991,10 +991,10 @@ static void ComputeColors( shaderStage_t *pStage ) {
 	}
 		break;
 	case AGEN_SKYALPHA:
-		RB_CalcAlphaFromConstant( (unsigned char *)tess.svars.colors, (byte)( tr.refdef.sky_alpha * 0xff ) );
+		RB_CalcAlphaFromConstant( (unsigned char *)tess.svars.colors, (byte)( backEnd.refdef.sky_alpha * 0xff ) );
 		break;
 	case AGEN_ONE_MINUS_SKYALPHA:
-		RB_CalcAlphaFromConstant( (unsigned char *)tess.svars.colors, (byte)( ( 1.0 - tr.refdef.sky_alpha ) * 0xff ) );
+		RB_CalcAlphaFromConstant( (unsigned char *)tess.svars.colors, (byte)( ( 1.0 - backEnd.refdef.sky_alpha ) * 0xff ) );
 		break;
 	}
 
@@ -1228,11 +1228,11 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 			continue;
 		}
 
-		if ( pStage->alphaGen == AGEN_SKYALPHA && tr.refdef.sky_alpha < 0.01f ) {
+		if ( pStage->alphaGen == AGEN_SKYALPHA && backEnd.refdef.sky_alpha < 0.01f ) {
 			continue;
 		}
 
-		if ( pStage->alphaGen == AGEN_ONE_MINUS_SKYALPHA && tr.refdef.sky_alpha > 0.99f ) {
+		if ( pStage->alphaGen == AGEN_ONE_MINUS_SKYALPHA && backEnd.refdef.sky_alpha > 0.99f ) {
 			continue;
 		}
 
@@ -1661,7 +1661,7 @@ void RB_EndSurface( void ) {
 	//
 	// draw debugging stuff
 	//
-	if ( !( tr.refdef.rdflags & RDF_NOWORLDMODEL ) && !backEnd.projection2D ) {
+	if ( !( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) && !backEnd.projection2D ) {
 		if ( r_showtris->integer ) {
 			DrawTris( input, r_showtris->integer );
 		}

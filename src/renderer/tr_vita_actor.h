@@ -57,8 +57,8 @@ static int R_VitaTryActor( const trRefEntity_t *ent, const skelHeader_t *model,
 		float back, float front, float cross, float inverse,
 		const skelFrame_t *torsoNow, const skelFrame_t *torsoOld, const skelFrame_t *torsoThird ) {
 	int n = model->numbones;
-	if ( n < 32 || n > TIKI_SKEL_MAXBONES || model->version != 3 ||
-	     TIKI_Skel_boneindex < 0 || TIKI_Skel_boneindex > TIKI_BONE_CACHE - n ||
+	if ( glConfig.smpActive || n < 32 || n > TIKI_SKEL_MAXBONES || model->version != 3 ||
+	     TIKI_Skel_boneindex[tr.smpFrame] < 0 || TIKI_Skel_boneindex[tr.smpFrame] > TIKI_BONE_CACHE - n ||
 	     tr.skyRendering || tr.viewParms.isPortal || (tr.refdef.rdflags & RDF_NOWORLDMODEL) ||
 	     (!ent->e.uselegs && !ent->e.usetorso) || !now || blends < 1 || blends > 3 ||
 	     (blends >= 2 && !old) || (blends == 3 && !third) )
@@ -72,12 +72,12 @@ static int R_VitaTryActor( const trRefEntity_t *ent, const skelHeader_t *model,
 		if ( slot <= 0 || slot >= VITA_ACTOR_SLOTS ) return 0;
 		const vitaActorTask_t *last = &actorPose.task[slot - 1];
 		base = last->base + last->count;
-		if ( base > VITA_ACTOR_BONES - n || TIKI_Skel_boneindex < last->start + last->count )
+		if ( base > VITA_ACTOR_BONES - n || TIKI_Skel_boneindex[tr.smpFrame] < last->start + last->count )
 			return 0;
 	}
 
 	vitaActorTask_t *task = &actorPose.task[slot];
-	task->start = TIKI_Skel_boneindex;
+	task->start = TIKI_Skel_boneindex[tr.smpFrame];
 	task->count = n;
 	task->base = base;
 	task->mix[0] = (vitaActorMix_t){ blends, back, front, cross, inverse };
@@ -202,7 +202,7 @@ void R_VitaComputeActor( void ) {
 void R_VitaPublishActor( void ) {
 	for ( int i = 0; i < actorPose.completed; ++i ) {
 		const vitaActorTask_t *task = &actorPose.task[i];
-		memcpy( TIKI_Skel_Bones + task->start, actorPose.result + task->base,
+		memcpy( TIKI_Skel_Bones[tr.smpFrame] + task->start, actorPose.result + task->base,
 		        task->count * sizeof(skelBoneCache_t) );
 	}
 }

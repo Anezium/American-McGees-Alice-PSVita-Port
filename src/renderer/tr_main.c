@@ -742,7 +742,7 @@ void R_SetupFrustum (void) {
 	} else if ( r_farplane->integer ) {
 		tr.viewParms.farplane_distance = r_farplane->value;
 		if ( r_farplane_pulse->value ) {
-			i = myftol( 1.0 / r_farplane_pulseFrequency->value * backEnd.refdef.floatTime * FUNCTABLE_SIZE );
+			i = myftol( 1.0 / r_farplane_pulseFrequency->value * tr.refdef.floatTime * FUNCTABLE_SIZE );
 			tr.viewParms.farplane_distance -= r_farplane_pulse->value * ( tr.sinTable[ i & FUNCTABLE_MASK ] * 0.5 + 0.5 );
 		}
 		sscanf( r_farplane_color->string, "%f %f %f", &tr.viewParms.farplane_color[ 0 ], &tr.viewParms.farplane_color[ 1 ], &tr.viewParms.farplane_color[ 2 ] );
@@ -760,7 +760,11 @@ void R_SetupFrustum (void) {
 
 		tr.viewParms.farplane_glFog = !r_farplane_nofog->integer;
 		tr.viewParms.extraFrustumPlanes = tr.viewParms.farplane_cull;
+#ifdef ALICE_VITA
+		if ( !r_farplane_nofog->integer && !glConfig.smpActive ) {
+#else
 		if ( !r_farplane_nofog->integer ) {
+#endif
 			qglFogf( GL_FOG_END, tr.viewParms.farplane_distance );
 			VectorCopy( tr.viewParms.farplane_color, fogColor );
 			VectorScale( fogColor, tr.identityLight, fogColor );
@@ -1804,5 +1808,11 @@ void R_RenderView (viewParms_t *parms) {
 	// draw main system development information (surface outlines, etc)
 	R_DebugGraphics();
 
+#ifdef ALICE_VITA
+	if ( !glConfig.smpActive ) {
+		qglDisable( GL_SCISSOR_TEST );
+	}
+#else
 	qglDisable( GL_SCISSOR_TEST );
+#endif
 }

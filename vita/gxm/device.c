@@ -113,6 +113,14 @@ static struct {
 static atomic_int display_error;
 static atomic_uint display_anchor;
 static atomic_uint completed_turn;
+static atomic_uint submitted_turn;
+static struct {
+    int pacing;
+    unsigned frame_vcount, start_us, idle_us;
+    uint64_t frame_start;
+} pace;
+static int smp_active;
+static void (*smp_drain)(void);
 #ifdef ALICE_DEVICE_TEST
 // Keep the full two-minute opening and the 20 s walk at 60 Hz. The
 // benchmark reads these only after the last callback in each segment.
@@ -120,9 +128,11 @@ enum { DISPLAY_HISTORY = 9216 };
 static struct { unsigned submission, vcount, elapsed, ready; } displayed[DISPLAY_HISTORY];
 static uint64_t scene_start, frame_start;
 static unsigned wait_us, idle_us;
+static GxmTiming gxm_render_timing;
 GxmTiming gxm_last_timing;
 
 int gxm_drain_display(void) {
+    if (smp_drain) smp_drain();
     sceGxmDisplayQueueFinish();
     return atomic_load(&display_error);
 }
@@ -149,38 +159,84 @@ unsigned gxm_display_ready(unsigned submission) {
 }
 #endif
 
+void gxm_set_smp(int active, void (*drain)(void)) {
+    smp_active = active;
+    smp_drain = active ? drain : NULL;
+}
+
+void gxm_take_pace(int *paced, unsigned *start_us_out, unsigned *idle_us_out, uint64_t *frame_start_out) {
+    *paced = pace.pacing;
+    *start_us_out = pace.start_us;
+    *idle_us_out = pace.idle_us;
+    *frame_start_out = pace.frame_start;
+}
+
+void gxm_apply_pace(int paced, unsigned start_us_in, unsigned idle_us_in, uint64_t frame_start_in) {
+    g.pacing = paced;
+    g.start_us = start_us_in;
+#ifdef ALICE_DEVICE_TEST
+    idle_us = idle_us_in;
+    frame_start = frame_start_in;
+#else
+    (void)idle_us_in;
+    (void)frame_start_in;
+#endif
+}
+
+void gxm_publish_timing(void) {
+#ifdef ALICE_DEVICE_TEST
+    gxm_last_timing = gxm_render_timing;
+#endif
+}
+
 // Start the simulation on the display clock. Sample controls *after* waiting.
 // If the last frame already consumed two refreshes, carry on immediately.
 // Loading screens, timedemos and the GL reference keep the engine limiter.
 int gxm_pace(unsigned refreshes) {
     if (!refreshes || !g.initialized) {
-        g.pacing = 0;
+        pace.pacing = 0;
+        if (!smp_active) g.pacing = 0;
         return 0;
     }
 #ifdef ALICE_DEVICE_TEST
     uint64_t before = sceKernelGetProcessTimeWide();
 #endif
     unsigned now = sceDisplayGetVcount();
-    unsigned elapsed = g.pacing ? now - g.frame_vcount : refreshes - 1;
-    unsigned anchor = refreshes == 2 && g.pacing == 2 ? atomic_load(&display_anchor) : 0;
+    unsigned elapsed = pace.pacing ? now - pace.frame_vcount : refreshes - 1;
+    unsigned anchor = refreshes == 2 && pace.pacing == 2 && !smp_active ? atomic_load(&display_anchor) : 0;
     if (anchor) {
-        unsigned delay = pace_delay(anchor, g.turn, sceKernelGetProcessTimeLow());
+        unsigned delay = pace_delay(anchor, atomic_load_explicit(&submitted_turn, memory_order_acquire),
+                                    sceKernelGetProcessTimeLow());
         if (delay && sceKernelDelayThread(delay) < 0) {
-            g.pacing = 0;
+            pace.pacing = 0;
+            if (!smp_active) g.pacing = 0;
             return 0;
         }
     } else if (elapsed < refreshes && sceDisplayWaitVblankStartMulti(refreshes - elapsed) < 0) {
-        g.pacing = 0;
+        pace.pacing = 0;
+        if (!smp_active) g.pacing = 0;
         return 0;
     }
-    g.frame_vcount = sceDisplayGetVcount();
-    g.pacing = refreshes;
+    pace.frame_vcount = sceDisplayGetVcount();
+    pace.pacing = refreshes;
 #ifdef ALICE_DEVICE_TEST
-    frame_start = sceKernelGetProcessTimeWide();
-    g.start_us = (unsigned)frame_start;
-    idle_us = frame_start - before;
+    pace.frame_start = sceKernelGetProcessTimeWide();
+    pace.start_us = (unsigned)pace.frame_start;
+    pace.idle_us = (unsigned)(pace.frame_start - before);
+    if (!smp_active) {
+        g.pacing = pace.pacing;
+        g.start_us = pace.start_us;
+        frame_start = pace.frame_start;
+        idle_us = pace.idle_us;
+    }
 #else
-    g.start_us = sceKernelGetProcessTimeLow();
+    pace.frame_start = 0;
+    pace.start_us = sceKernelGetProcessTimeLow();
+    pace.idle_us = 0;
+    if (!smp_active) {
+        g.pacing = pace.pacing;
+        g.start_us = pace.start_us;
+    }
 #endif
     return 1;
 }
@@ -610,6 +666,8 @@ int gxm_open(void) {
     atomic_store(&display_error, 0);
     atomic_store(&display_anchor, 0);
     atomic_store(&completed_turn, 0);
+    atomic_store(&submitted_turn, 0);
+    memset(&pace, 0, sizeof(pace));
     TRY(init_context());
     TRY(init_frames());
     TRY(init_programs());
@@ -795,7 +853,9 @@ int gxm_present(void) {
     TRY(begin_scene());
     TRY(draw_flush(1));
     Frame *f = &g.frames[g.back];
-    Flip flip = { .base=f->pixels, .paced=g.pacing, .start_us=g.start_us, .turn=++g.turn };
+    unsigned turn = ++g.turn;
+    atomic_store_explicit(&submitted_turn, turn, memory_order_release);
+    Flip flip = { .base=f->pixels, .paced=g.pacing, .start_us=g.start_us, .turn=turn };
 #ifdef ALICE_DEVICE_TEST
     flip.submission = g.serial;
     flip.frame_start = frame_start;
@@ -809,14 +869,15 @@ int gxm_present(void) {
     TRY(sceGxmPadHeartbeat(&f->color, f->sync));
     TRY(sceGxmDisplayQueueAddEntry(g.frames[g.front].sync, f->sync, &flip));
 #ifdef ALICE_DEVICE_TEST
-    gxm_last_timing.scene_us = submitted - scene_start;
-    gxm_last_timing.submit_us = flip.paced ? submitted - flip.frame_start : 0;
-    gxm_last_timing.finish_us = wait_us;
-    gxm_last_timing.queue_us = sceKernelGetProcessTimeWide() - submitted;
-    gxm_last_timing.submission = g.serial;
-    gxm_last_timing.idle_us = idle_us;
-    gxm_last_timing.join_us = queue.join_us;
-    gxm_last_timing.issued = queue.submitted;
+    gxm_render_timing.scene_us = submitted - scene_start;
+    gxm_render_timing.submit_us = flip.paced ? submitted - flip.frame_start : 0;
+    gxm_render_timing.finish_us = wait_us;
+    gxm_render_timing.queue_us = sceKernelGetProcessTimeWide() - submitted;
+    gxm_render_timing.submission = g.serial;
+    gxm_render_timing.idle_us = idle_us;
+    gxm_render_timing.join_us = queue.join_us;
+    gxm_render_timing.issued = queue.submitted;
+    if (!smp_active) gxm_last_timing = gxm_render_timing;
     queue.join_us = queue.submitted = 0;
     wait_us = 0;
 #endif

@@ -802,7 +802,7 @@ void RB_CalcAlphaFogBlend( unsigned char *colors ) {
 	int			i;
 
 	if ( tess.fogNum == GLFOG_FOGNUM ) {
-		fog = &tr.viewParms.farplane_fog;
+		fog = &backEnd.viewParms.farplane_fog;
 	} else {
 		fog = tr.world->fogs + tess.fogNum;
 	}
@@ -834,7 +834,7 @@ void RB_CalcAlphaFogFarPlaneDensities( void )
 	float	a;
 	USES_CLAMP_ZERO;
 
-	ooend = tr.viewParms.farplane_invDistance;
+	ooend = backEnd.viewParms.farplane_invDistance;
 	tess.numFarplaneFoggedVertexes = 0;
 
 	i = 0;
@@ -862,7 +862,7 @@ void RB_CalcFarplaneFogTexCoords( float *st, int bundle )
 	float	scale;
 	float	*xyz;
 
-	scale = tr.viewParms.farplane_invDistance * 0.25f;
+	scale = backEnd.viewParms.farplane_invDistance * 0.25f;
 
 	xyz = tess.xyz[0];
 	for ( i = 0; i < tess.numVertexes; i++, xyz += 4, st += 2 ) {
@@ -1289,8 +1289,8 @@ void RB_CalcParallaxTexCoords( const float *rate, float *st )
 	int i;
 	float offsetS, offsetT;
 
-	offsetS = rate[0] * tr.refdef.vieworg[0];
-	offsetT = rate[1] * tr.refdef.vieworg[1];
+	offsetS = rate[0] * backEnd.refdef.vieworg[0];
+	offsetT = rate[1] * backEnd.refdef.vieworg[1];
 
 	for ( i = 0; i < tess.numVertexes; i++, st += 2 )
 	{
@@ -2050,7 +2050,11 @@ void RB_SkelMesh( skelSurface_t *surf ) {
 
 	tiki = backEnd.currentEntity->e.tiki;
 	skelmodel = TIKI_GetSkel( tiki->skelIndex );
+#ifdef ALICE_VITA
+	bones = &TIKI_Skel_Bones[backEnd.smpFrame][ backEnd.currentEntity->e.bonestart ];
+#else
 	bones = &TIKI_Skel_Bones[ backEnd.currentEntity->e.bonestart ];
+#endif
 
 	if ( backEnd.viewParms.isPortal ) {
 		render_count = backEnd.currentEntity->portal_lodpercentage * surf->numVerts;
@@ -2253,7 +2257,7 @@ void RB_CalcSpecularAlpha( unsigned char *alphas, float alphaMax, vec3_t lightOr
 		reflected[1] = normal[1]*2*d - lightDir[1];
 		reflected[2] = normal[2]*2*d - lightDir[2];
 
-		VectorSubtract (tr.or.viewOrigin, v, viewer);
+		VectorSubtract (backEnd.or.viewOrigin, v, viewer);
 		ilength = Q_rsqrt( DotProduct( viewer, viewer ) );
 		l = DotProduct (reflected, viewer);
 		l *= ilength;

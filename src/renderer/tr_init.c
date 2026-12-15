@@ -326,6 +326,9 @@ R_ReadPixels
 ==================
 */
 static void R_ReadPixels( int x, int y, int width, int height, byte *buffer ) {
+#ifdef ALICE_VITA
+	R_SyncRenderThread();
+#endif
 	if ( glState.supersampleFramebuffer ) {
 		RB_ResolveSupersample();
 	}
@@ -419,8 +422,11 @@ void R_SepiaScreenShot( char *filename, int destwidth, int destheight ) {
 	}
 
 #ifdef ALICE_VITA
-	if ( !glState.supersampleFramebuffer && Vita_SaveThumbnail( filename, width, destwidth, destheight ) )
-		return;
+	if ( !glState.supersampleFramebuffer ) {
+		R_SyncRenderThread();
+		if ( Vita_SaveThumbnail( filename, width, destwidth, destheight ) )
+			return;
+	}
 #endif
 	source = ri.Hunk_AllocateTempMemory( width * glConfig.vidHeight * 3 );
 
@@ -1072,12 +1078,31 @@ void RE_Shutdown( qboolean destroyWindow ) {
 }
 
 void RE_SetRenderTime( int t ) {
+#ifdef ALICE_VITA
+	tr.renderTime = t;
+	if ( glConfig.smpActive ) {
+		setRenderTimeCommand_t *cmd = (setRenderTimeCommand_t *)R_GetCommandBuffer( sizeof( *cmd ) );
+		if ( cmd ) {
+			cmd->commandId = RC_SET_RENDER_TIME;
+			cmd->time = t;
+			return;
+		}
+		R_SyncRenderThread();
+	}
+#endif
 	backEnd.refdef.time = t;
 	backEnd.refdef.floatTime = t / 1000.0;
 	R_UpdateGhostTextures();
 }
 
 void RE_GetRenderTime( int *time, int *floatTime ) {
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive ) {
+		*time = tr.renderTime;
+		*floatTime = tr.renderTime / 1000.0;
+		return;
+	}
+#endif
 	*time = backEnd.refdef.time;
 	*floatTime = backEnd.refdef.floatTime;
 }
@@ -1397,6 +1422,9 @@ refexport_t *GetRefAPI ( int apiVersion, refimport_t *rimp ) {
 	re.GetShaderHeight = RE_GetShaderHeight;
 	re.GetShaderWidth = RE_GetShaderWidth;
 	re.GetGraphicsInfo = RE_GetGraphicsInfo;
+#ifdef ALICE_VITA
+	re.SyncRenderThread = R_SyncRenderThread;
+#endif
 
 	return &re;
 }

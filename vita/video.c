@@ -166,6 +166,12 @@ void GLimp_LogComment( char *comment ) {
 		Sys_Print( comment );
 }
 void GLimp_SetGamma( unsigned char r[256], unsigned char g[256], unsigned char b[256] ) {}
+void GLimp_TakeFramePace( int *paced, unsigned *start_us, unsigned *idle_us, uint64_t *frame_start ) {
+	*paced = 0; *start_us = 0; *idle_us = 0; *frame_start = 0;
+}
+void GLimp_ApplyFramePace( int paced, unsigned start_us, unsigned idle_us, uint64_t frame_start ) {
+	(void)paced; (void)start_us; (void)idle_us; (void)frame_start;
+}
 
 // The engine's synchronous renderer is selected by returning false here.
 qboolean GLimp_SpawnRenderThread( void (*function)( void ) ) { return qfalse; }

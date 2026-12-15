@@ -2,6 +2,8 @@
 
 #ifdef ALICE_VITA
 extern "C" int CM_VitaLightBlocked( const vec3_t start, const vec3_t end );
+extern "C" int CM_VitaReadLightSafe( const vec3_t a, const vec3_t b, int noCurves );
+extern "C" int CM_VitaReadSunSky( const vec3_t a, const vec3_t b, int noCurves );
 #endif
 
 void RB_Light_Sphere( unsigned char *colors );
@@ -90,6 +92,11 @@ void R_Sphere_Light_Sun( void ) {
 	}
 
 	VectorMA( backEnd.sphereOrigin, 16384.0, s_sun.direction, end );
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive && !r_light_sun_line->integer ) {
+		hitsky = backEnd.cmNoCurves >= 0 ? CM_VitaReadSunSky( backEnd.sphereOrigin, end, backEnd.cmNoCurves ) : 0;
+	} else {
+#endif
 	ri.CM_BoxTrace( &trace, backEnd.sphereOrigin, end, NULL, NULL, 0, CONTENTS_SOLID, qfalse );
 	hitsky = ( trace.surfaceFlags & SURF_SKY ) != 0;
 
@@ -122,6 +129,9 @@ void R_Sphere_Light_Sun( void ) {
 		qglDepthRange( 0, 1 );
 		qglPopMatrix();
 	}
+#ifdef ALICE_VITA
+	}
+#endif
 
 	visible = R_Sphere_FadeLight( &s_cache->sun, hitsky );
 	if ( visible ) {
@@ -573,7 +583,13 @@ void R_Sphere_AddLight( spherel_t *thislight, bool lit ) {
 	// zero from the same cached byte. The light's color still contributes.
 #ifdef ALICE_VITA
 	if ( lit && thislight->needs_trace && s_cachefade != 0 ) {
-		lit = !CM_VitaLightBlocked( backEnd.sphereOrigin, thislight->origin );
+		if ( glConfig.smpActive ) {
+			lit = backEnd.cmNoCurves >= 0
+			      ? !CM_VitaReadLightSafe( backEnd.sphereOrigin, thislight->origin, backEnd.cmNoCurves )
+			      : true;
+		} else {
+			lit = !CM_VitaLightBlocked( backEnd.sphereOrigin, thislight->origin );
+		}
 	}
 #else
 	if ( lit && thislight->needs_trace ) {
@@ -767,7 +783,7 @@ void R_Sphere_SetupEntity( void ) {
 	if ( !( backEnd.currentEntity->e.renderfx & ( RF_INVISIBLE | RF_EXTRALIGHT ) ) ) {
 		backEnd.sphereLightFunc = RB_CalcDiffuseColor;
 		R_Sphere_CalculateSphereOrigin();
-		R_SetupEntityLighting( &tr.refdef, backEnd.currentEntity, backEnd.sphereOrigin );
+		R_SetupEntityLighting( &backEnd.refdef, backEnd.currentEntity, backEnd.sphereOrigin );
 		return;
 	}
 

@@ -1794,6 +1794,14 @@ void CL_UpdateLoadingScreen( void ) {
 	}
 }
 
+#ifdef ALICE_VITA
+void CL_SyncRenderer( void ) {
+	if ( cls.rendererStarted && re.SyncRenderThread ) {
+		re.SyncRenderThread();
+	}
+}
+#endif
+
 /*
 =======================================================================
 

@@ -5,6 +5,7 @@
 
 extern "C" int CM_VitaLightMode(void);
 extern "C" int CM_VitaReadLight(const vec3_t a, const vec3_t b, int noCurves);
+extern "C" int CM_VitaReadLightSafe(const vec3_t a, const vec3_t b, int noCurves);
 static inline float R_Sphere_Axis(const vec3_t v, const vec3_t squares, float radius, int side);
 
 enum { VITA_PROBE_LIMIT = 96, VITA_PROBE_JOBS = 12 };
@@ -48,7 +49,7 @@ int RB_VitaBeginLightPrep(void) {
     if (backEnd.refdef.rdflags & RDF_NOWORLDMODEL) return 0;
     ++probes.frame;
     if (!tr.world || !tr.world->vis || tr.numSLights < 4 || r_light_lines->integer) return 0;
-    probes.mode = CM_VitaLightMode();
+    probes.mode = glConfig.smpActive ? backEnd.cmNoCurves : CM_VitaLightMode();
     if (probes.mode < 0) return 0;
     probes.world = tr.world;
     memcpy(probes.areas, backEnd.refdef.areamask, sizeof(probes.areas));
@@ -117,7 +118,10 @@ int RB_VitaTraceLights(unsigned index) {
             vitaProjection_t &out = job.lights[job.count++];
             out.source = light;
             if (light->spot_light) continue;
-            out.clear = light->needs_trace ? CM_VitaReadLight(job.origin, light->origin, probes.mode) : 0;
+            out.clear = light->needs_trace
+                            ? (glConfig.smpActive ? CM_VitaReadLightSafe(job.origin, light->origin, probes.mode)
+                                                  : CM_VitaReadLight(job.origin, light->origin, probes.mode))
+                            : 0;
             if (out.clear < 0) return 1;
             out.clear = !out.clear;
             RB_VitaProjectSource(job, out);
@@ -141,7 +145,7 @@ static const vitaProbe_t *RB_VitaProbe(void) {
         memcmp(job->position, e.origin, sizeof(vec3_t)) ||
         memcmp(job->axis, e.axis, sizeof(job->axis)) ||
         memcmp(probes.areas, backEnd.refdef.areamask, sizeof(probes.areas)) ||
-        probes.mode != CM_VitaLightMode()) return NULL;
+        (glConfig.smpActive ? probes.mode != backEnd.cmNoCurves : probes.mode != CM_VitaLightMode())) return NULL;
     return job;
 }
 

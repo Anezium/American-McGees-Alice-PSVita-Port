@@ -292,7 +292,7 @@ void RB_SurfaceTriangles( srfTriangles_t *srf ) {
 	normal = tess.normal[ tess.numVertexes ];
 	texCoords = tess.texCoords[ tess.numVertexes ][0];
 	color = tess.vertexColors[ tess.numVertexes ];
-	needsNormal = tess.shader->needsNormal || tess.shader->needsLighting || tr.refdef.num_dlights;
+	needsNormal = tess.shader->needsNormal || tess.shader->needsLighting || backEnd.refdef.num_dlights;
 	tess.vertexColorValid = 1;
 
 	for ( i = 0 ; i < render_count ; i++, dv++, xyz += 4, normal += 4, texCoords += 4, color += 4 ) {
@@ -770,7 +770,7 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 	tessIndexes = tess.indexes + tess.numIndexes;
 #ifdef ALICE_VITA
 	const float *faceNormal = ( tess.shader->needsNormal || tess.shader->needsLighting ||
-	                            tr.refdef.num_dlights ) ? surf->plane.normal : NULL;
+	                            backEnd.refdef.num_dlights ) ? surf->plane.normal : NULL;
 	R_VitaFaceRecord( surf, Bob, tess.numIndexes );
 	R_VitaFaceIndices( tessIndexes, indices, surf->numIndices, Bob );
 	R_VitaFaceVertices( surf->numPoints, surf->points[0], faceNormal, tess.xyz + Bob,
@@ -790,7 +790,7 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 
 	numPoints = surf->numPoints;
 
-	if ( tess.shader->needsNormal || tess.shader->needsLighting || tr.refdef.num_dlights ) {
+	if ( tess.shader->needsNormal || tess.shader->needsLighting || backEnd.refdef.num_dlights ) {
 		normal = surf->plane.normal;
 		for ( i = 0, ndx = tess.numVertexes; i < numPoints; i++, ndx++ ) {
 			VectorCopy( normal, tess.normal[ndx] );
@@ -858,7 +858,7 @@ static inline void R_VitaCopyFace( const srfSurfaceFace_t *surf, int nv, int ni,
 void RB_VitaCopyPending( void ) {
 	int nv = rbVitaSuffix.initialV, ni = rbVitaSuffix.initialI;
 	const int needsNormal = tess.shader->needsNormal || tess.shader->needsLighting ||
-	                        tr.refdef.num_dlights;
+	                        backEnd.refdef.num_dlights;
 	for ( int i = rbVitaSuffix.pending; i < rbVitaFaces.count; ++i ) {
 		const srfSurfaceFace_t *surf = (const srfSurfaceFace_t *)rbVitaFaces.faces[i];
 		R_VitaCopyFace( surf, nv, ni, needsNormal );
@@ -917,7 +917,7 @@ int RB_VitaFaceRun( const drawSurf_t *draw, int count ) {
 	int nv = tess.numVertexes, ni = tess.numIndexes;
 	int lit = tess.dlightBits;
 	const int needsNormal = tess.shader->needsNormal || tess.shader->needsLighting ||
-	                        tr.refdef.num_dlights;
+	                        backEnd.refdef.num_dlights;
 	// Only the first face can disagree with the previous batch's
 	// endpoint. Until we break, this loop appends nothing but SF_FACE.
 	int faces = rbVitaFaces.count;
@@ -1087,7 +1087,7 @@ void RB_SurfaceGrid( srfGridMesh_t *cv ) {
 		texCoords = tess.texCoords[numVertexes][0];
 		color = ( unsigned char * ) &tess.vertexColors[numVertexes];
 		vDlightBits = &tess.vertexDlightBits[numVertexes];
-		needsNormal = tess.shader->needsNormal || tess.shader->needsLighting || tr.refdef.num_dlights;
+		needsNormal = tess.shader->needsNormal || tess.shader->needsLighting || backEnd.refdef.num_dlights;
 
 		for ( i = 0 ; i < rows ; i++ ) {
 			for ( j = 0 ; j < lodWidth ; j++ ) {

@@ -34,7 +34,11 @@ void GL_Bind( image_t *image ) {
 	}
 
 	if ( image ) {
+#ifdef ALICE_VITA
+		image->frameUsed = backEnd.frameCount;
+#else
 		image->frameUsed = tr.frameCount;
+#endif
 	}
 
 	glState.currenttextures[glState.currenttmu] = texnum;
@@ -84,13 +88,21 @@ void GL_BindMultitexture( image_t *image0, GLuint env0, image_t *image1, GLuint 
 
 	if ( glState.currenttextures[1] != texnum1 ) {
 		GL_SelectTexture( 1 );
+#ifdef ALICE_VITA
+		image1->frameUsed = backEnd.frameCount;
+#else
 		image1->frameUsed = tr.frameCount;
+#endif
 		glState.currenttextures[1] = texnum1;
 		qglBindTexture( GL_TEXTURE_2D, texnum1 );
 	}
 	if ( glState.currenttextures[0] != texnum0 ) {
 		GL_SelectTexture( 0 );
+#ifdef ALICE_VITA
+		image0->frameUsed = backEnd.frameCount;
+#else
 		image0->frameUsed = tr.frameCount;
+#endif
 		glState.currenttextures[0] = texnum0;
 		qglBindTexture( GL_TEXTURE_2D, texnum0 );
 	}
@@ -533,6 +545,16 @@ void RB_BeginDrawingView (void) {
 	// set the modelview matrix for the viewer
 	//
 	SetViewportAndScissor();
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive && backEnd.viewParms.farplane_glFog && backEnd.viewParms.farplane_distance != 0 ) {
+		vec4_t fogColor;
+		qglFogf( GL_FOG_END, backEnd.viewParms.farplane_distance );
+		VectorCopy( backEnd.viewParms.farplane_color, fogColor );
+		VectorScale( fogColor, tr.identityLight, fogColor );
+		fogColor[ 3 ] = 1.0f;
+		qglFogfv( GL_FOG_COLOR, fogColor );
+	}
+#endif
 
 	// ensures that depth writes are enabled for the depth clear
 	GL_State( GLS_DEFAULT );
@@ -547,7 +569,11 @@ void RB_BeginDrawingView (void) {
 	}
 	if ( !( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) )
 	{
+#ifdef ALICE_VITA
+		if ( backEnd.viewParms.farplane_distance && !backEnd.skyPortalRendered && !backEnd.portalRendered )
+#else
 		if ( backEnd.viewParms.farplane_distance && !tr.skyPortalRendered && !tr.portalRendered )
+#endif
 		{
 			qglClearColor( backEnd.viewParms.farplane_fog.parms.color[0] * tr.identityLight, backEnd.viewParms.farplane_fog.parms.color[1] * tr.identityLight,
 				backEnd.viewParms.farplane_fog.parms.color[2] * tr.identityLight, 0 );
@@ -776,7 +802,11 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	// add light flares on lights that aren't obscured
 	RB_RenderFlares();
 
+#ifdef ALICE_VITA
+	RB_DrawPreparedLensFlares( backEnd.lensFirst, backEnd.lensCount );
+#else
 	R_DrawLensFlares();
+#endif
 }
 
 void RB_RenderSpriteSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, int prepared ) {
@@ -868,21 +898,30 @@ const void	*RB_DrawSurfs( const void *data ) {
 
 	backEnd.refdef = cmd->refdef;
 	backEnd.viewParms = cmd->viewParms;
-
 #ifdef ALICE_VITA
-	// R_GetCommandBuffer always leaves the next command word (at least
-	// RC_END_OF_LIST) in the buffer. Do not look beyond that word unless
-	// the adjacent sprite command actually exists.
-	const drawSurfsCommand_t *next = cmd + 1;
+	backEnd.skyPortalRendered = cmd->skyPortalRendered;
+	backEnd.portalRendered = cmd->portalRendered;
+	backEnd.skyRendering = cmd->skyRendering;
+	backEnd.frameCount = cmd->frameCount;
+	backEnd.cmNoCurves = cmd->cmNoCurves;
+	backEnd.lensFirst = cmd->lensFirst;
+	backEnd.lensCount = cmd->lensCount;
+	backEnd.projection2D = qfalse;
+	const size_t step = ( sizeof( *cmd ) + 7 ) & ~7u;
+	const drawSurfsCommand_t *next = (const drawSurfsCommand_t *)( (const byte *)cmd + step );
 	RB_VitaQueueSkin( cmd->drawSurfs, cmd->numDrawSurfs,
 	                  *(const int *)next == RC_DRAW_SPRITE_SURFS ? next : NULL );
 #endif
 	RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
 #ifdef ALICE_VITA
+	if ( glConfig.smpActive ) {
+		qglDisable( GL_SCISSOR_TEST );
+	}
 	RB_VitaJoinSkin();
-#endif
-
+	return (const void *)next;
+#else
 	return (const void *)(cmd + 1);
+#endif
 }
 
 const void	*RB_SpriteSurfs( const void *data, int prepared ) {
@@ -897,10 +936,21 @@ const void	*RB_SpriteSurfs( const void *data, int prepared ) {
 
 	backEnd.refdef = cmd->refdef;
 	backEnd.viewParms = cmd->viewParms;
+#ifdef ALICE_VITA
+	backEnd.skyPortalRendered = cmd->skyPortalRendered;
+	backEnd.portalRendered = cmd->portalRendered;
+	backEnd.skyRendering = cmd->skyRendering;
+	backEnd.frameCount = cmd->frameCount;
+	backEnd.cmNoCurves = cmd->cmNoCurves;
+#endif
 
 	RB_RenderSpriteSurfList( cmd->drawSurfs, cmd->numDrawSurfs, prepared );
 
+#ifdef ALICE_VITA
+	return (const void *)( (const byte *)cmd + ( ( sizeof( *cmd ) + 7 ) & ~7u ) );
+#else
 	return (const void *)(cmd + 1);
+#endif
 }
 
 
@@ -914,6 +964,10 @@ const void	*RB_DrawBuffer( const void *data ) {
 	const drawBufferCommand_t	*cmd;
 
 	cmd = (const drawBufferCommand_t *)data;
+#ifdef ALICE_VITA
+	glState.finishCalled = qfalse;
+	GLimp_ApplyFramePace( cmd->paced, cmd->start_us, cmd->idle_us, cmd->frame_start );
+#endif
 
 	if ( !glState.supersampleFramebuffer ) {
 		qglDrawBuffer( cmd->buffer );
@@ -925,7 +979,11 @@ const void	*RB_DrawBuffer( const void *data ) {
 		qglClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
 	}
 
+#ifdef ALICE_VITA
+	return (const void *)( (const byte *)cmd + ( ( sizeof( *cmd ) + 7 ) & ~7u ) );
+#else
 	return (const void *)(cmd + 1);
+#endif
 }
 
 /*
@@ -935,7 +993,11 @@ RB_SetGL2D
 ================
 */
 void	RB_SetGL2D (void) {
+#ifdef ALICE_VITA
+	RB_ExecuteSet2DWindow( 0, 0, glConfig.vidWidth, glConfig.vidHeight, 0, glConfig.vidWidth, glConfig.vidHeight, 0, 0, 1 );
+#else
 	Set2DWindow( 0, 0, glConfig.vidWidth, glConfig.vidHeight, 0, glConfig.vidWidth, glConfig.vidHeight, 0, 0, 1 );
+#endif
 }
 
 /*
@@ -1066,6 +1128,9 @@ const void	*RB_SwapBuffers( const void *data ) {
 
 	GLimp_LogComment( "***************** RB_SwapBuffers *****************\n\n\n" );
 
+#ifdef ALICE_VITA
+	GLimp_ApplyFramePace( cmd->paced, cmd->start_us, cmd->idle_us, cmd->frame_start );
+#endif
 	GLimp_EndFrame();
 
 	if ( glState.supersampleFramebuffer ) {
@@ -1074,7 +1139,11 @@ const void	*RB_SwapBuffers( const void *data ) {
 
 	backEnd.projection2D = qfalse;
 
+#ifdef ALICE_VITA
+	return (const void *)( (const byte *)cmd + ( ( sizeof( *cmd ) + 7 ) & ~7u ) );
+#else
 	return (const void *)(cmd + 1);
+#endif
 }
 
 /*
@@ -1116,6 +1185,64 @@ void RB_ExecuteRenderCommands( const void *data ) {
 		case RC_SWAP_BUFFERS:
 			data = RB_SwapBuffers( data );
 			break;
+#ifdef ALICE_VITA
+		case RC_SET_COLOR: {
+			const setColorCommand_t *c = (const setColorCommand_t *)data;
+			RB_ExecuteSetColor( c->color );
+			data = (const byte *)c + ( ( sizeof( *c ) + 7 ) & ~7u );
+			break;
+		}
+		case RC_SET_2D_WINDOW: {
+			const set2DWindowCommand_t *c = (const set2DWindowCommand_t *)data;
+			RB_ExecuteSet2DWindow( c->x, c->y, c->w, c->h, c->left, c->right, c->bottom, c->top, c->n, c->f );
+			data = (const byte *)c + ( ( sizeof( *c ) + 7 ) & ~7u );
+			break;
+		}
+		case RC_STRETCH_PIC: {
+			const stretchPicCommand_t *c = (const stretchPicCommand_t *)data;
+			RB_ExecuteStretchPic( c->x, c->y, c->w, c->h, c->s1, c->t1, c->s2, c->t2, c->shader );
+			data = (const byte *)c + ( ( sizeof( *c ) + 7 ) & ~7u );
+			break;
+		}
+		case RC_TILE_PIC: {
+			const tilePicCommand_t *c = (const tilePicCommand_t *)data;
+			RB_ExecuteTilePic( c->x, c->y, c->w, c->h, c->offsetX, c->offsetY, c->shader );
+			data = (const byte *)c + ( ( sizeof( *c ) + 7 ) & ~7u );
+			break;
+		}
+		case RC_DRAW_BOX: {
+			const boxCommand_t *c = (const boxCommand_t *)data;
+			RB_ExecuteDrawBox( c->x, c->y, c->w, c->h );
+			data = (const byte *)c + ( ( sizeof( *c ) + 7 ) & ~7u );
+			break;
+		}
+		case RC_ADD_BOX: {
+			const boxCommand_t *c = (const boxCommand_t *)data;
+			RB_ExecuteAddBox( c->x, c->y, c->w, c->h );
+			data = (const byte *)c + ( ( sizeof( *c ) + 7 ) & ~7u );
+			break;
+		}
+		case RC_SCISSOR: {
+			const scissorCommand_t *c = (const scissorCommand_t *)data;
+			RB_ExecuteScissor( c->x, c->y, c->w, c->h );
+			data = (const byte *)c + ( ( sizeof( *c ) + 7 ) & ~7u );
+			break;
+		}
+		case RC_DRAW_STRING: {
+			const drawStringCommand_t *c = (const drawStringCommand_t *)data;
+			RB_ExecuteDrawString( c, (const char *)( c + 1 ) );
+			data = (const byte *)c + c->paddedBytes;
+			break;
+		}
+		case RC_SET_RENDER_TIME: {
+			const setRenderTimeCommand_t *c = (const setRenderTimeCommand_t *)data;
+			backEnd.refdef.time = c->time;
+			backEnd.refdef.floatTime = c->time / 1000.0;
+			R_UpdateGhostTextures();
+			data = (const byte *)c + ( ( sizeof( *c ) + 7 ) & ~7u );
+			break;
+		}
+#endif
 
 		case RC_END_OF_LIST:
 			// stop rendering on this thread

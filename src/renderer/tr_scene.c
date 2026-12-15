@@ -33,6 +33,10 @@ void R_ToggleSmpFrame( void ) {
 	}
 
 	backEndData[tr.smpFrame]->commands.used = 0;
+#ifdef ALICE_VITA
+	backEndData[tr.smpFrame]->numLensQuads = 0;
+	TIKI_Skel_boneindex[tr.smpFrame] = 0;
+#endif
 
 	r_firstSceneDrawSurf = 0;
 	r_firstSceneSpriteSurf = 0;
@@ -307,8 +311,15 @@ void RE_RenderScene( const refdef_t *fd ) {
 
 	Com_Memcpy( tr.refdef.text, fd->text, sizeof( tr.refdef.text ) );
 
+#ifdef ALICE_VITA
+	if ( !glConfig.smpActive ) {
+		TIKI_Skel_boneindex[tr.smpFrame] = 0;
+		backEnd.projection2D = qfalse;
+	}
+#else
 	TIKI_Skel_boneindex = 0;
 	backEnd.projection2D = qfalse;
+#endif
 
 	tr.refdef.x = fd->x;
 	tr.refdef.y = fd->y;

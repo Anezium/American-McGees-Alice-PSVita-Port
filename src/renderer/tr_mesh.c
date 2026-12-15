@@ -971,7 +971,11 @@ void R_AddSkelSurfaces_V2( trRefEntity_t *ent, model_t *model, dtiki_t *tiki, qb
 		return;
 	}
 
+#ifdef ALICE_VITA
+	if ( TIKI_Skel_boneindex[tr.smpFrame] + skelmodel->numbones > TIKI_BONE_CACHE ) {
+#else
 	if ( TIKI_Skel_boneindex + skelmodel->numbones > TIKI_BONE_CACHE ) {
+#endif
 		ri.Printf( PRINT_DEVELOPER, "R_AddSkelSurfaces: too many skeleton models visible on '%s'\n", model->name );
 		return;
 	}
@@ -1034,7 +1038,11 @@ void R_AddSkelSurfaces_V2( trRefEntity_t *ent, model_t *model, dtiki_t *tiki, qb
 		}
 	}
 
+#ifdef ALICE_VITA
+	outbones = &TIKI_Skel_Bones[tr.smpFrame][TIKI_Skel_boneindex[tr.smpFrame]];
+#else
 	outbones = &TIKI_Skel_Bones[TIKI_Skel_boneindex];
+#endif
 	bp = (skelBoneName_t *)( (byte *)skelmodel + skelmodel->ofsBones );
 
 	if ( ent->e.uselegs ) {
@@ -1307,8 +1315,13 @@ void R_AddSkelSurfaces_V2( trRefEntity_t *ent, model_t *model, dtiki_t *tiki, qb
 	}
 
 	ent->e.tiki = tiki;
+#ifdef ALICE_VITA
+	ent->e.bonestart = TIKI_Skel_boneindex[tr.smpFrame];
+	TIKI_Skel_boneindex[tr.smpFrame] += skelmodel->numbones;
+#else
 	ent->e.bonestart = TIKI_Skel_boneindex;
 	TIKI_Skel_boneindex += skelmodel->numbones;
+#endif
 
 	if ( r_showlod->integer ) {
 		float  number;
@@ -1382,7 +1395,11 @@ void R_AddSkelSurfaces( trRefEntity_t *ent, model_t *model, dtiki_t *tiki, qbool
 		return;
 	}
 
+#ifdef ALICE_VITA
+	if ( TIKI_Skel_boneindex[tr.smpFrame] + skelmodel->numbones > TIKI_BONE_CACHE ) {
+#else
 	if ( TIKI_Skel_boneindex + skelmodel->numbones > TIKI_BONE_CACHE ) {
+#endif
 		ri.Printf( PRINT_DEVELOPER, "R_AddSkelSurfaces: too many skeleton models visible on '%s'\n", model->name );
 		return;
 	}
@@ -1447,7 +1464,11 @@ void R_AddSkelSurfaces( trRefEntity_t *ent, model_t *model, dtiki_t *tiki, qbool
 		}
 	}
 
+#ifdef ALICE_VITA
+	outbones = &TIKI_Skel_Bones[tr.smpFrame][TIKI_Skel_boneindex[tr.smpFrame]];
+#else
 	outbones = &TIKI_Skel_Bones[TIKI_Skel_boneindex];
+#endif
 	bp = (skelBoneName_t *)( (byte *)skelmodel + skelmodel->ofsBones );
 
 	if ( ent->e.uselegs ) {
@@ -1754,8 +1775,13 @@ submitSurfaces:
 	}
 
 	ent->e.tiki = tiki;
+#ifdef ALICE_VITA
+	ent->e.bonestart = TIKI_Skel_boneindex[tr.smpFrame];
+	TIKI_Skel_boneindex[tr.smpFrame] += skelmodel->numbones;
+#else
 	ent->e.bonestart = TIKI_Skel_boneindex;
 	TIKI_Skel_boneindex += skelmodel->numbones;
+#endif
 
 	if ( r_showlod->integer ) {
 		int    render_count;

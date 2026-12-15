@@ -71,6 +71,7 @@ timed := $(cg_trace) gxm_stream Com_Frame SV_Frame CL_Frame SCR_UpdateScreen RB_
   RB_SkelMesh RB_TikiMesh RB_EndSurface RB_StageIteratorSky gxm_draw \
   RB_BeginSurface R_Sphere_SetupEntity R_TransformDlights R_RotateForEntity \
   R_DrawLensFlares RB_RenderFlares RB_ShadowFinish GLimp_EndFrame \
+  GLimp_FrontEndSleep GLimp_WakeRenderer \
   RE_AddRefEntityToScene RE_AddRefSpriteToScene R_MarkFragments
 # Keep the engine translation units separate until the final link so ld can
 # intercept calls across units. The public VPK never links timing.o.

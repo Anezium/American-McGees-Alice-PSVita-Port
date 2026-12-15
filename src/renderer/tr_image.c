@@ -101,6 +101,10 @@ void GL_TextureMode( const char *string ) {
 		gl_filter_anisotropy = 1;
 	}
 
+#ifdef ALICE_VITA
+	R_SyncRenderThread();
+#endif
+
 	// change all the existing mipmap texture objects
 	for ( i = 0 ; i < tr.numImages ; i++ ) {
 		glt = &tr.images[ i ];
@@ -725,6 +729,9 @@ image_t *R_CreateImage( const char *name, const byte *pic, int width, int height
 	if ( tr.numImages == MAX_DRAWIMAGES ) {
 		ri.Error( ERR_DROP, "R_CreateImage: MAX_DRAWIMAGES hit\n");
 	}
+#ifdef ALICE_VITA
+	R_SyncRenderThread();
+#endif
 
 	if ( isLightmap && !r_ext_compressed_lightmaps->integer ) {
 		flags = IMAGE_NOCOMPRESS;
@@ -1554,6 +1561,9 @@ void R_DeleteImageFromHash( image_t *image ) {
 }
 
 void R_FreeImage( image_t *image ) {
+#ifdef ALICE_VITA
+	R_SyncRenderThread();
+#endif
 	if ( image->texnum ) {
 		qglDeleteTextures( 1, &image->texnum );
 	}
@@ -1568,6 +1578,9 @@ R_DeleteTextures
 */
 void R_DeleteTextures( void ) {
 	int		i;
+#ifdef ALICE_VITA
+	R_SyncRenderThread();
+#endif
 
 	for ( i=0; i<tr.numImages ; i++ ) {
 		R_FreeImage( &tr.images[i] );
@@ -1591,6 +1604,9 @@ void R_DeleteTextures( void ) {
 
 void R_FreeUnusedImages( void ) {
 	int		i;
+#ifdef ALICE_VITA
+	R_SyncRenderThread();
+#endif
 
 	for ( i = 0; i < tr.numImages; i++ ) {
 		if ( tr.images[i].imgName[0] && tr.images[i].r_sequence != r_sequencenumber && tr.images[i].r_sequence != -1 ) {

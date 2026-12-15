@@ -495,7 +495,7 @@ void GhostTexture::Update( void ) {
 	ParticleEmitter *pe;
 	Particle        *p;
 
-	currentTime = tr.refdef.time / 1000.0;
+	currentTime = backEnd.refdef.time / 1000.0;
 	numEmitters = emitters.NumObjects();
 	for ( i = 1; i <= numEmitters; i++ ) {
 		pe = emitters.ObjectAt( i );
@@ -545,8 +545,8 @@ void R_UpdateGhostTextures( void ) {
 	int           num;
 	GhostTexture *gt;
 
-	frameTime = tr.refdef.time - lastTime;
-	lastTime = tr.refdef.time;
+	frameTime = backEnd.refdef.time - lastTime;
+	lastTime = backEnd.refdef.time;
 
 	num = ghostManager.textures.NumObjects();
 	for ( i = 1; i <= num; i++ ) {

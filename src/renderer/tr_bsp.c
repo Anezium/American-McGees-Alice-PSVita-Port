@@ -1848,6 +1848,9 @@ void RE_LoadWorldMap( const char *name ) {
 
 	UI_SetLoadingStage( 7 );
 	CL_UpdateLoadingScreen();
+#ifdef ALICE_VITA
+	R_SyncRenderThread();
+#endif
 
 	// set default sun direction to be used if it isn't
 	// overridden by a shader

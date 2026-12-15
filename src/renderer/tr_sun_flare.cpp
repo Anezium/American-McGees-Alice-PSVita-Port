@@ -100,12 +100,42 @@ void lens_flare::NotInPortalSky( void ) {
 	in_portal_sky = false;
 }
 
+#ifdef ALICE_VITA
+static void VitaRecordFlareQuad( shader_t *shader, float r, float g, float b, float a,
+                                 float x0, float y0, float x1, float y1, qboolean textured ) {
+	backEndData_t *data = backEndData[tr.smpFrame];
+	if ( data->numLensQuads >= VITA_MAX_LENS_QUADS ) {
+		return;
+	}
+	vitaLensQuad_t *q = &data->lensQuads[data->numLensQuads++];
+	q->shader = shader;
+	q->rgba[0] = r;
+	q->rgba[1] = g;
+	q->rgba[2] = b;
+	q->rgba[3] = a;
+	q->x0 = x0;
+	q->y0 = y0;
+	q->x1 = x1;
+	q->y1 = y1;
+	q->textured = textured;
+}
+
+static bool s_vitaPrepFlares;
+static const viewParms_t *s_vitaFlareView;
+static const trRefdef_t *s_vitaFlareRefdef;
+#endif
+
 bool lens_flare::CheckRange( void ) {
 	vec3_t diff;
+#ifdef ALICE_VITA
+	const viewParms_t *vp = s_vitaPrepFlares ? s_vitaFlareView : &backEnd.viewParms;
+#else
+	const viewParms_t *vp = &backEnd.viewParms;
+#endif
 
-	VectorSubtract( flare_origin, backEnd.viewParms.or.origin, diff );
+	VectorSubtract( flare_origin, vp->or.origin, diff );
 	VectorNormalizeFast( diff );
-	view_dot = DotProduct( backEnd.viewParms.or.axis[0], diff );
+	view_dot = DotProduct( vp->or.axis[0], diff );
 
 	return view_dot > dot_min;
 }
@@ -115,9 +145,12 @@ bool lens_flare::CheckRay( void ) {
 	int clip = CLIP_ENTITIES;
 #ifdef ALICE_VITA
 	if ( !in_portal_sky ) clip = VITA_CLIP_LENS;
+	const viewParms_t *vp = s_vitaPrepFlares ? s_vitaFlareView : &backEnd.viewParms;
+#else
+	const viewParms_t *vp = &backEnd.viewParms;
 #endif
 
-	ri.GetSharedHandle()->clientTrace( &trace, backEnd.viewParms.or.origin, NULL, NULL, trace_end, -1, CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_BODY, qfalse, clip, "lens_flare::CheckRay" );
+	ri.GetSharedHandle()->clientTrace( &trace, vp->or.origin, NULL, NULL, trace_end, -1, CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_BODY, qfalse, clip, "lens_flare::CheckRay" );
 
 	if ( trace.contents & CONTENTS_BODY ) {
 		return false;
@@ -210,7 +243,17 @@ void lens_flare::Try( void ) {
 		f = &flares[i];
 		point[0] = f->dist * diff[0] + screen_x;
 		point[1] = f->dist * diff[1] + screen_y;
+#ifdef ALICE_VITA
+		const viewParms_t *vp = s_vitaPrepFlares ? s_vitaFlareView : &backEnd.viewParms;
+		sizex = f->size * vp->viewportHeight * 4 / ( vp->viewportWidth * 3.0f );
+		if ( s_vitaPrepFlares ) {
+			VitaRecordFlareQuad( f->shader, color[0], color[1], color[2], intensity * alpha * f->alpha,
+			                     point[0] - sizex, point[1] - f->size, sizex + point[0], f->size + point[1], qtrue );
+			continue;
+		}
+#else
 		sizex = f->size * backEnd.viewParms.viewportHeight * 4 / ( backEnd.viewParms.viewportWidth * 3.0f );
+#endif
 
 		RB_Color4f( color[0], color[1], color[2], intensity * alpha * f->alpha );
 		RB_StreamBegin( f->shader, 0 );
@@ -227,7 +270,11 @@ void lens_flare::Try( void ) {
 		RB_StreamEnd();
 	}
 
+#ifdef ALICE_VITA
+	blend_time = s_vitaPrepFlares ? s_vitaFlareRefdef->time : backEnd.refdef.time;
+#else
 	blend_time = backEnd.refdef.time;
+#endif
 	blend_active = 1;
 	alpha *= alpha;
 	alpha *= alpha;
@@ -239,7 +286,12 @@ void dlight_lens_flare::Try( void ) {
 	float sizex;
 
 	size = r_lightcoronasize->value;
+#ifdef ALICE_VITA
+	const viewParms_t *vp = s_vitaPrepFlares ? s_vitaFlareView : &backEnd.viewParms;
+	sizex = size * vp->viewportHeight * 4 / ( vp->viewportWidth * 3.0f );
+#else
 	sizex = size * backEnd.viewParms.viewportHeight * 4 / ( backEnd.viewParms.viewportWidth * 3.0f );
+#endif
 
 	lens_flare::Try();
 
@@ -248,6 +300,11 @@ void dlight_lens_flare::Try( void ) {
 	// ScreenCalc. Preserve that case and only avoid redundant traces.
 	CheckRange();
 	if ( view_dot <= 0 || !( ray < 0 ? CheckRay() : ray ) ) {
+		return;
+	}
+	if ( s_vitaPrepFlares ) {
+		VitaRecordFlareQuad( corona, color[0], color[1], color[2], intensity,
+		                     screen_x - sizex, screen_y - size, screen_x + sizex, screen_y + size, qtrue );
 		return;
 	}
 #else
@@ -284,7 +341,11 @@ void lens_flare::ScreenBlend( void ) {
 		return;
 	}
 
+#ifdef ALICE_VITA
+	time = ( s_vitaPrepFlares ? s_vitaFlareRefdef->time : backEnd.refdef.time ) - blend_time;
+#else
 	time = backEnd.refdef.time - blend_time;
+#endif
 	if ( time > fullfade ) {
 		blend_active = 0;
 		return;
@@ -296,6 +357,13 @@ void lens_flare::ScreenBlend( void ) {
 		blend_active = 0;
 		return;
 	}
+
+#ifdef ALICE_VITA
+	if ( s_vitaPrepFlares ) {
+		VitaRecordFlareQuad( fullscreen, 1, 1, 1, alpha, -1, -1, 1, 1, qfalse );
+		return;
+	}
+#endif
 
 	RB_Color4f( 1, 1, 1, alpha );
 	RB_StreamBegin( fullscreen, 0 );
@@ -567,3 +635,131 @@ void R_InitLensFlare( void ) {
 	torches.Init( "entity" );
 	dlights.Init( "dlight" );
 }
+
+#ifdef ALICE_VITA
+extern "C" void R_PrepareLensFlares( int *first, int *count ) {
+	if ( !glConfig.smpActive ) {
+		*first = 0;
+		*count = -1;
+		return;
+	}
+	int start = backEndData[tr.smpFrame]->numLensQuads;
+	*first = start;
+	*count = 0;
+	if ( !lens.num_flares || tr.skyRendering || !lens.loaded ) {
+		return;
+	}
+
+	R_RotateForViewer();
+	s_vitaPrepFlares = true;
+	s_vitaFlareView = &tr.viewParms;
+	s_vitaFlareRefdef = &tr.refdef;
+
+	if ( r_place_sunflare->integer ) {
+		trace_t trace;
+		vec3_t  flare;
+
+		VectorMA( tr.viewParms.or.origin, 16384.0, tr.viewParms.or.axis[0], flare );
+		ri.CM_BoxTrace( &trace, tr.viewParms.or.origin, flare, NULL, NULL, 0, CONTENTS_SOLID, qfalse );
+		VectorMA( trace.endpos, -0.01, tr.viewParms.or.axis[0], flare );
+		ri.Cvar_Set( "r_sunflare", va( "%f %f %f", flare[0], flare[1], flare[2] ) );
+	}
+
+	if ( Q_stricmp( r_sunflare->string, "0" ) ) {
+		vec3_t sunFlare;
+		lens.in_portal_sky = r_sunflare_inportalsky->integer != 0;
+		VectorFromString( r_sunflare->string, sunFlare );
+		lens.SetVect( sunFlare );
+		lens.Try();
+	} else if ( sunflare_active ) {
+		lens.SetVect( sunflare_position );
+		lens.Try();
+	}
+
+	for ( int i = 0; i < tr.refdef.num_entities; i++ ) {
+		int portal = tr.refdef.entities[i].e.renderfx & RF_SKYENTITY;
+		if ( portal ) {
+			continue;
+		}
+		if ( tr.refdef.entities[i].e.renderfx & RF_LENSFLARE ) {
+			vec3_t rgb;
+			dlights.in_portal_sky = false;
+			dlights.SetVect( tr.refdef.entities[i].e.origin );
+			rgb[0] = tr.refdef.entities[i].e.shaderRGBA[0] / 255.0;
+			rgb[1] = tr.refdef.entities[i].e.shaderRGBA[1] / 255.0;
+			rgb[2] = tr.refdef.entities[i].e.shaderRGBA[2] / 255.0;
+			dlights.SetColor( rgb );
+			dlights.Try();
+		}
+		if ( tr.refdef.entities[i].e.renderfx & RF_VIEWLENSFLARE ) {
+			vec3_t rgb;
+			torches.in_portal_sky = false;
+			torches.SetVect( tr.refdef.entities[i].e.origin );
+			rgb[0] = tr.refdef.entities[i].e.shaderRGBA[0] / 255.0;
+			rgb[1] = tr.refdef.entities[i].e.shaderRGBA[1] / 255.0;
+			rgb[2] = tr.refdef.entities[i].e.shaderRGBA[2] / 255.0;
+			torches.SetColor( rgb );
+			torches.Try();
+		}
+	}
+
+	for ( int i = 0; i < tr.refdef.num_dlights; i++ ) {
+		if ( tr.refdef.dlights[i].type & ( lensflare | viewlensflare ) ) {
+			dlights.NotInPortalSky();
+			dlights.SetVect( tr.refdef.dlights[i].origin );
+			dlights.SetColor( tr.refdef.dlights[i].color );
+			dlights.Try();
+		}
+	}
+
+	if ( !r_place_sunflare->integer ) {
+		lens.ScreenBlend();
+	}
+
+	s_vitaPrepFlares = false;
+	*count = backEndData[tr.smpFrame]->numLensQuads - start;
+}
+
+extern "C" void RB_DrawPreparedLensFlares( int first, int count ) {
+	if ( count < 0 ) {
+		R_DrawLensFlares();
+		return;
+	}
+	if ( count == 0 ) {
+		return;
+	}
+	const vitaLensQuad_t *quads = backEndData[backEnd.smpFrame]->lensQuads + first;
+	qglPushMatrix();
+	qglLoadIdentity();
+	qglMatrixMode( GL_PROJECTION );
+	qglPushMatrix();
+	qglLoadIdentity();
+	qglOrtho( -1, 1, -1, 1, -99999, 99999 );
+	tess.noFarplaneFog = 1;
+	for ( int i = 0; i < count; ++i ) {
+		const vitaLensQuad_t *q = &quads[i];
+		RB_Color4f( q->rgba[0], q->rgba[1], q->rgba[2], q->rgba[3] );
+		RB_StreamBegin( q->shader, 0 );
+		if ( q->textured ) {
+			RB_Texcoord2f( 0, 0 );
+			RB_Vertex2f( q->x0, q->y1 );
+			RB_Texcoord2f( 1, 0 );
+			RB_Vertex2f( q->x1, q->y1 );
+			RB_Texcoord2f( 0, 1 );
+			RB_Vertex2f( q->x0, q->y0 );
+			RB_Texcoord2f( 1, 1 );
+			RB_Vertex2f( q->x1, q->y0 );
+		} else {
+			RB_Vertex2f( q->x0, q->y0 );
+			RB_Vertex2f( q->x1, q->y0 );
+			RB_Vertex2f( q->x0, q->y1 );
+			RB_Vertex2f( q->x1, q->y1 );
+		}
+		RB_StreamEnd();
+	}
+	tess.noFarplaneFog = 0;
+	qglPopMatrix();
+	qglMatrixMode( GL_MODELVIEW );
+	qglPopMatrix();
+}
+#endif

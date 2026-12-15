@@ -49,6 +49,87 @@ void R_LoadFontShader( fontheader_t *font ) {
 	font->trhandle = r_sequencenumber;
 }
 
+#ifdef ALICE_VITA
+extern "C" void RB_ExecuteDrawString( const drawStringCommand_t *cmd, const char *text ) {
+	fontheader_t *font = cmd->font;
+	float x = cmd->x, y = cmd->y;
+	float startx = x, starty = y, rotatex = x, rotatey = y;
+	float charHeight = cmd->generalScale * cmd->heightScale * font->height * cmd->scaley;
+	vec3_t dir = { 0, 0, -1 };
+	vec3_t pt;
+
+	RB_BeginSurface( cmd->shader, 0 );
+	for ( int i = 0; i < cmd->len; i++ ) {
+		unsigned char c = (unsigned char)text[i];
+		switch ( c ) {
+		case '\t': {
+			int indirected = font->indirection[' '];
+			if ( indirected != -1 ) {
+				x += font->locations[indirected].size[0] * 256.0 * cmd->generalScale * 3.0;
+			}
+			break;
+		}
+		case '\n':
+			starty += charHeight + cmd->vspacing;
+			x = startx;
+			y = starty;
+			break;
+		case '\r':
+			x = startx;
+			break;
+		default: {
+			int indirected = font->indirection[c];
+			if ( indirected == -1 ) break;
+			RB_CheckOverflow( 4, 6 );
+			letterloc_t *loc = &font->locations[indirected];
+			float charWidth = loc->size[0] * 256.0 * cmd->generalScale * cmd->scalex;
+			tess.texCoords[tess.numVertexes][0][0] = loc->pos[0];
+			tess.texCoords[tess.numVertexes][0][1] = loc->pos[1];
+			tess.texCoords[tess.numVertexes + 1][0][0] = loc->pos[0] + loc->size[0];
+			tess.texCoords[tess.numVertexes + 1][0][1] = loc->pos[1];
+			tess.texCoords[tess.numVertexes + 2][0][0] = loc->pos[0];
+			tess.texCoords[tess.numVertexes + 2][0][1] = loc->pos[1] + loc->size[1];
+			tess.texCoords[tess.numVertexes + 3][0][0] = loc->pos[0] + loc->size[0];
+			tess.texCoords[tess.numVertexes + 3][0][1] = loc->pos[1] + loc->size[1];
+			tess.xyz[tess.numVertexes][0] = x;
+			tess.xyz[tess.numVertexes][1] = y;
+			tess.xyz[tess.numVertexes][2] = cmd->fontZ;
+			tess.xyz[tess.numVertexes + 1][0] = x + charWidth;
+			tess.xyz[tess.numVertexes + 1][1] = y;
+			tess.xyz[tess.numVertexes + 1][2] = cmd->fontZ;
+			tess.xyz[tess.numVertexes + 2][0] = x;
+			tess.xyz[tess.numVertexes + 2][1] = y + charHeight;
+			tess.xyz[tess.numVertexes + 2][2] = cmd->fontZ;
+			tess.xyz[tess.numVertexes + 3][0] = x + charWidth;
+			tess.xyz[tess.numVertexes + 3][1] = y + charHeight;
+			tess.xyz[tess.numVertexes + 3][2] = cmd->fontZ;
+			if ( cmd->angle ) {
+				for ( int j = 0; j < 4; j++ ) {
+					VectorCopy( tess.xyz[tess.numVertexes + j], pt );
+					pt[0] -= rotatex;
+					pt[1] -= rotatey;
+					RotatePointAroundVector( tess.xyz[tess.numVertexes + j], dir, pt, cmd->angle );
+					tess.xyz[tess.numVertexes + j][0] += rotatex;
+					tess.xyz[tess.numVertexes + j][1] += rotatey;
+				}
+			}
+			tess.indexes[tess.numIndexes] = tess.numVertexes;
+			tess.indexes[tess.numIndexes + 1] = tess.numVertexes + 1;
+			tess.indexes[tess.numIndexes + 2] = tess.numVertexes + 2;
+			tess.indexes[tess.numIndexes + 3] = tess.numVertexes + 1;
+			tess.indexes[tess.numIndexes + 4] = tess.numVertexes + 3;
+			tess.indexes[tess.numIndexes + 5] = tess.numVertexes + 2;
+			x += charWidth + cmd->hspacing;
+			tess.numVertexes += 4;
+			tess.numIndexes += 6;
+			break;
+		}
+		}
+	}
+	RB_EndSurface();
+}
+#endif
+
 void R_DrawString( fontheader_t *font, const char *text, float x, float y, float angle, float hspacing,
 	float vspacing, float scalex, float scaley, int maxlen ) {
 	int           i;
@@ -68,6 +149,43 @@ void R_DrawString( fontheader_t *font, const char *text, float x, float y, float
 	if ( !font ) {
 		return;
 	}
+
+#ifdef ALICE_VITA
+	if ( glConfig.smpActive ) {
+		if ( font->trhandle != r_sequencenumber ) {
+			font->shader = NULL;
+		}
+		if ( !font->shader ) {
+			R_SyncRenderThread();
+			R_LoadFontShader( font );
+		}
+		int len = 0;
+		while ( text[len] && ( maxlen == -1 || len < maxlen ) ) {
+			++len;
+		}
+		int total = (int)( sizeof( drawStringCommand_t ) + len + 1 );
+		total = ( total + 7 ) & ~7;
+		drawStringCommand_t *cmd = (drawStringCommand_t *)R_GetCommandBuffer( total );
+		if ( cmd ) {
+			cmd->commandId = RC_DRAW_STRING;
+			cmd->font = font;
+			cmd->shader = (shader_t *)font->shader;
+			cmd->x = x; cmd->y = y; cmd->angle = angle;
+			cmd->hspacing = hspacing; cmd->vspacing = vspacing;
+			cmd->scalex = scalex; cmd->scaley = scaley;
+			cmd->heightScale = s_fontHeightScale;
+			cmd->generalScale = s_fontGeneralScale;
+			cmd->fontZ = s_fontZ;
+			cmd->maxlen = maxlen;
+			cmd->len = len;
+			cmd->paddedBytes = total;
+			char *dst = (char *)( cmd + 1 );
+			memcpy( dst, text, len );
+			dst[len] = '\0';
+			return;
+		}
+	}
+#endif
 
 	R_SyncRenderThread();
 

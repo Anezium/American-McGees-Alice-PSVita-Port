@@ -58,8 +58,14 @@ static void draw_start(void) {
 #ifndef ALICE_GXM_SERIAL
     queue.work = sceKernelCreateSema("AliceSubmit", 0, 0, DRAW_CHUNKS, NULL);
     queue.done = sceKernelCreateSema("AliceDrained", 0, 0, 1, NULL);
-    if (queue.work >= 0 && queue.done >= 0)
-        queue.thread = sceKernelCreateThread("AliceGxm", draw_loop, 0x10000104, 131072, 0, 0, NULL);
+    if (queue.work >= 0 && queue.done >= 0) {
+#ifdef SCE_KERNEL_CPU_MASK_USER_2
+        int affinity = SCE_KERNEL_CPU_MASK_USER_2;
+#else
+        int affinity = 0;
+#endif
+        queue.thread = sceKernelCreateThread("AliceGxm", draw_loop, 0x10000104, 131072, 0, affinity, NULL);
+    }
     if (queue.thread < 0 || sceKernelStartThread(queue.thread, 0, NULL) < 0) draw_free();
 #endif
 }

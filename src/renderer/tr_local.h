@@ -918,6 +918,15 @@ typedef struct {
 	qboolean          vertexes2D; // shader needs to be finished
 	trRefEntity_t     entity2D;   // currentEntity will point at this when doing 2D rendering
 	int               backEndMsec;
+#ifdef ALICE_VITA
+	qboolean          skyPortalRendered;
+	qboolean          portalRendered;
+	qboolean          skyRendering;
+	int               frameCount;
+	int               cmNoCurves;
+	int               lensFirst;
+	int               lensCount;
+#endif
 } backEndState_t;
 
 typedef struct {
@@ -978,6 +987,9 @@ typedef struct {
 	vec3_t             sunDirection;
 	frontEndCounters_t pc;
 	int                frontEndMsec; // not in pc due to clearing issue
+#ifdef ALICE_VITA
+	int                renderTime;
+#endif
 
 	//
 	// put large tables at the end, so most elements will be
@@ -1588,8 +1600,13 @@ void RB_SurfaceAnim( md4Surface_t *surfType );
 
 skelHeader_t          *TIKI_GetSkel( int index );
 void                  *TIKI_GetAnim( int index );
+#ifdef ALICE_VITA
+extern skelBoneCache_t TIKI_Skel_Bones[SMP_FRAMES][TIKI_BONE_CACHE];
+extern int             TIKI_Skel_boneindex[SMP_FRAMES];
+#else
 extern skelBoneCache_t TIKI_Skel_Bones[];
 extern int             TIKI_Skel_boneindex;
+#endif
 
 void R_GetBone( int bonenum, void *frame, skelBoneName_t *bp, float *dest );
 void RB_TikiMesh( tiki_tess_data_t *tiki_tess );
@@ -1689,10 +1706,22 @@ typedef struct {
 typedef struct {
 	int commandId;
 	int buffer;
+#ifdef ALICE_VITA
+	int      paced;
+	unsigned start_us;
+	unsigned idle_us;
+	uint64_t frame_start;
+#endif
 } drawBufferCommand_t;
 
 typedef struct {
 	int commandId;
+#ifdef ALICE_VITA
+	int      paced;
+	unsigned start_us;
+	unsigned idle_us;
+	uint64_t frame_start;
+#endif
 } swapBuffersCommand_t;
 
 typedef struct {
@@ -1701,7 +1730,91 @@ typedef struct {
 	viewParms_t viewParms;
 	drawSurf_t *drawSurfs;
 	int         numDrawSurfs;
+#ifdef ALICE_VITA
+	qboolean    skyPortalRendered;
+	qboolean    portalRendered;
+	qboolean    skyRendering;
+	int         frameCount;
+	int         cmNoCurves;
+	int         lensFirst;
+	int         lensCount;
+#endif
 } drawSurfsCommand_t;
+
+#ifdef ALICE_VITA
+typedef struct {
+	shader_t *shader;
+	float     rgba[4];
+	float     x0, y0, x1, y1;
+	qboolean  textured;
+} vitaLensQuad_t;
+enum { VITA_MAX_LENS_QUADS = 256 };
+
+typedef struct {
+	int  commandId;
+	byte color[4];
+} setColorCommand_t;
+
+typedef struct {
+	int   commandId;
+	int   x, y, w, h;
+	float left, right, bottom, top, n, f;
+} set2DWindowCommand_t;
+
+typedef struct {
+	int       commandId;
+	float     x, y, w, h;
+	float     s1, t1, s2, t2;
+	shader_t *shader;
+} stretchPicCommand_t;
+
+typedef struct {
+	int       commandId;
+	float     x, y, w, h;
+	int       offsetX, offsetY;
+	shader_t *shader;
+} tilePicCommand_t;
+
+typedef struct {
+	int   commandId;
+	float x, y, w, h;
+} boxCommand_t;
+
+typedef struct {
+	int commandId;
+	int x, y, w, h;
+} scissorCommand_t;
+
+typedef struct {
+	int commandId;
+	int time;
+} setRenderTimeCommand_t;
+
+typedef struct {
+	int           commandId;
+	fontheader_t *font;
+	shader_t     *shader;
+	float         x, y, angle, hspacing, vspacing, scalex, scaley;
+	float         heightScale, generalScale, fontZ;
+	int           maxlen, len;
+	int           paddedBytes;
+	// Null-terminated text follows inline.
+} drawStringCommand_t;
+
+void R_PrepareLensFlares( int *first, int *count );
+void RB_DrawPreparedLensFlares( int first, int count );
+void RB_ExecuteSetColor( const byte color[4] );
+void RB_ExecuteSet2DWindow( int x, int y, int w, int h, float left, float right, float bottom, float top, float n, float f );
+void RB_ExecuteStretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, shader_t *shader );
+void RB_ExecuteTilePic( float x, float y, float w, float h, int offsetX, int offsetY, shader_t *shader );
+void RB_ExecuteDrawBox( float x, float y, float w, float h );
+void RB_ExecuteAddBox( float x, float y, float w, float h );
+void RB_ExecuteScissor( int x, int y, int w, int h );
+void RB_ExecuteDrawString( const drawStringCommand_t *cmd, const char *text );
+void GLimp_TakeFramePace( int *paced, unsigned *start_us, unsigned *idle_us, uint64_t *frame_start );
+void GLimp_ApplyFramePace( int paced, unsigned start_us, unsigned idle_us, uint64_t frame_start );
+int  CM_VitaReadLightMode( void );
+#endif
 
 #ifdef ALICE_VITA
 enum { VITA_SPRITE_LIMIT = 1024 };
@@ -1720,6 +1833,18 @@ typedef enum {
 	RC_DRAW_SPRITE_SURFS,
 	RC_DRAW_BUFFER,
 	RC_SWAP_BUFFERS
+#ifdef ALICE_VITA
+	,
+	RC_SET_COLOR,
+	RC_SET_2D_WINDOW,
+	RC_STRETCH_PIC,
+	RC_TILE_PIC,
+	RC_DRAW_BOX,
+	RC_ADD_BOX,
+	RC_SCISSOR,
+	RC_DRAW_STRING,
+	RC_SET_RENDER_TIME
+#endif
 } renderCommand_t;
 
 // these are sort of arbitrary limits.
@@ -1740,6 +1865,10 @@ typedef struct {
 	srfPoly_t           polys[MAX_POLYS];
 	polyVert_t          polyVerts[MAX_POLYVERTS];
 	refSprite_t         sprites[MAX_SPRITES];
+#ifdef ALICE_VITA
+	vitaLensQuad_t      lensQuads[VITA_MAX_LENS_QUADS];
+	int                 numLensQuads;
+#endif
 	renderCommandList_t commands;
 } backEndData_t;
 

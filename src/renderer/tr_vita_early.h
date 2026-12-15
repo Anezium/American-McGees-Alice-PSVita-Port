@@ -81,7 +81,7 @@ void R_VitaBeginWorld( const refdef_t *view, const byte *areas ) {
 	// The scalar reference reads the final view from the main thread.
 	return;
 #endif
-	if ( !tr.registered || !tr.world || tr.world->numsurfaces <= 0 ||
+	if ( glConfig.smpActive || !tr.registered || !tr.world || tr.world->numsurfaces <= 0 ||
 	     tr.world->numsurfaces > EARLY_SURFACES || r_lockpvs->integer ||
 	     !r_drawworld->integer || r_nocull->integer || tr.skyRendering ||
 	     (view->rdflags & RDF_NOWORLDMODEL) || r_farplane_pulse->value ) return;

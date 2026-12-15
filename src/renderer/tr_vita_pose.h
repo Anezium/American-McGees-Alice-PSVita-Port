@@ -86,7 +86,8 @@ static void R_VitaStartPrep( void ) {
 	prep.gate = sceKernelCreateSema( "AlicePoseNew", 0, 0, 1, NULL );
 	prep.done = sceKernelCreateSema( "AlicePoseEnd", 0, 0, 1, NULL );
 	if ( prep.gate >= 0 && prep.done >= 0 )
-		prep.worker = sceKernelCreateThread( "AlicePose", R_VitaPrepThread, 0x10000104, 65536, 0, 0, NULL );
+		prep.worker = sceKernelCreateThread( "AlicePose", R_VitaPrepThread, 0x10000104, 65536, 0,
+		                                     glConfig.smpActive ? SCE_KERNEL_CPU_MASK_USER_2 : 0, NULL );
 	if ( prep.worker >= 0 && sceKernelStartThread( prep.worker, 0, NULL ) >= 0 ) return;
 	if ( prep.worker >= 0 ) sceKernelDeleteThread( prep.worker );
 	if ( prep.gate >= 0 ) sceKernelDeleteSema( prep.gate );
@@ -195,7 +196,7 @@ void RB_VitaQueueSkin( const drawSurf_t *surfs, int n, const drawSurfsCommand_t 
 		}
 		if ( type != SF_SKEL_MESH ) continue;
 		const skelSurface_t *surf = surfs[i].surface;
-		if ( !ent->e.tiki || ent->e.bonestart < 0 || ent->e.bonestart >= TIKI_Skel_boneindex ) continue;
+		if ( !ent->e.tiki || ent->e.bonestart < 0 || ent->e.bonestart >= TIKI_Skel_boneindex[backEnd.smpFrame] ) continue;
 		float lod = backEnd.viewParms.isPortal ? ent->portal_lodpercentage : ent->lodpercentage;
 		int count = lod * surf->numVerts;
 		if ( count < surf->minLod ) count = surf->minLod;
@@ -203,7 +204,7 @@ void RB_VitaQueueSkin( const drawSurf_t *surfs, int n, const drawSurfsCommand_t 
 		if ( count < 48 || count > POSE_LIMIT - used ) continue;
 		prep.jobs[prep.count++] = (vitaRequest_t) {
 			(const skelVertex_t *)((const byte *)surf + surf->ofsVerts),
-			&TIKI_Skel_Bones[ent->e.bonestart], ent->e.scale * ent->e.tiki->load_scale,
+			&TIKI_Skel_Bones[backEnd.smpFrame][ent->e.bonestart], ent->e.scale * ent->e.tiki->load_scale,
 			count, used
 		};
 		used += count;

@@ -40,6 +40,10 @@ int gxm_present(void);
 int gxm_read_rgb(unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *dest);
 int gxm_copy_display(void *pixels, unsigned bytes);
 int gxm_pace(unsigned refreshes);
+void gxm_set_smp(int active, void (*drain)(void));
+void gxm_take_pace(int *paced, unsigned *start_us, unsigned *idle_us, uint64_t *frame_start);
+void gxm_apply_pace(int paced, unsigned start_us, unsigned idle_us, uint64_t frame_start);
+void gxm_publish_timing(void);
 #ifdef ALICE_DEVICE_TEST
 void gxm_texture_stats(unsigned *pages, unsigned *chains, unsigned *trimmed, unsigned *overflow);
 typedef struct {

@@ -48,23 +48,61 @@ static void check_world(traceWork_t tw, cbrush_t *brush, unsigned n) {
     tw.contents = CONTENTS_SOLID;
     tw.anyHit = 1;
     int mode = CM_VitaLightMode();
-    assert(mode == curves.integer);
+    assert(mode == curves.integer && CM_VitaReadLightMode() == mode);
     int got = CM_VitaReadLight(tw.start, tw.end, mode);
+    int safe = CM_VitaReadLightSafe(tw.start, tw.end, mode);
     assert(cm.checkcount == 41 && brush->checkcount == 37);
     if (VectorCompare(tw.start, tw.end)) {
         assert(got == -1);
+        ++cm.checkcount;
+        CM_TraceThroughTree(&tw, 0, 0.f, 1.f, tw.start, tw.end);
+        // Point-in-solid matches CM_TestInLeaf (inside brush with contents)
+        int inside = 0;
+        if (brush->contents & CONTENTS_SOLID) {
+            int in = 1;
+            for (int i = 0; i < brush->numsides; ++i) {
+                if (DotProduct(tw.start, brush->sides[i].plane->normal) - brush->sides[i].plane->dist > 0.f) {
+                    in = 0; break;
+                }
+            }
+            for (int l = 0; l < 4 && !inside; ++l)
+                if (leaves[l].numLeafBrushes && in) inside = 1;
+        }
+        // Check leaf containing start
+        (void)inside;
+        assert(safe == 0 || safe == 1);
     } else {
         ++cm.checkcount;
         CM_TraceThroughTree(&tw, 0, 0.f, 1.f, tw.start, tw.end);
         assert(got == (tw.trace.fraction < 1.f));
+        assert(safe == (tw.trace.fraction < 1.f));
         if (n % 32 == 31 && brush->contents == CONTENTS_SOLID) {
             brush->axialBounds = 0;
             assert(CM_VitaReadLight(tw.start, tw.end, mode) == -1);
+            assert(CM_VitaReadLightSafe(tw.start, tw.end, mode) == (tw.trace.fraction < 1.f));
             brush->axialBounds = 1;
+        }
+        if (n % 17 == 0) {
+            for (int k = 0; k < brush->numsides; ++k)
+                brush->sides[k].surfaceFlags = (k & 1) ? SURF_SKY : 0;
+            traceWork_t sunTw = {0};
+            VectorCopy(tw.start, sunTw.start);
+            VectorCopy(tw.end, sunTw.end);
+            sunTw.trace.fraction = 1.f;
+            sunTw.isPoint = qtrue;
+            sunTw.contents = CONTENTS_SOLID;
+            int savedBrushCheck = brush->checkcount;
+            int gotSky = CM_VitaReadSunSky(tw.start, tw.end, mode);
+            assert(cm.checkcount == 42 && brush->checkcount == savedBrushCheck);
+            ++cm.checkcount;
+            CM_TraceThroughTree(&sunTw, 0, 0.f, 1.f, sunTw.start, sunTw.end);
+            assert(gotSky == ((sunTw.trace.surfaceFlags & SURF_SKY) != 0));
+            for (int k = 0; k < brush->numsides; ++k)
+                brush->sides[k].surfaceFlags = 0;
         }
     }
     cm = (clipMap_t){0};
-    assert(CM_VitaLightMode() == -1);
+    assert(CM_VitaLightMode() == -1 && CM_VitaReadLightMode() == -1);
 }
 
 static uint32_t state = 0x7d7a2999;

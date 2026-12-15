@@ -280,7 +280,7 @@ qboolean SNDDMA_Init( void ) {
 	cursor = fadeDuration = 0;
 	gain = 1.0f;
 	VitaMusic_Init();
-	thread = sceKernelCreateThread( "AlicePCM", output, 0x10000100, 131072, 0, 0, NULL );
+	thread = sceKernelCreateThread( "AlicePCM", output, 0x10000100, 131072, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL );
 	if ( thread < 0 )
 		goto failed;
 	__atomic_store_n( &running, 1, __ATOMIC_RELEASE );

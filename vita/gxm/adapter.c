@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Consume the renderer's existing qgl dispatch table, not a GL context.
+#include <psp2/kernel/threadmgr.h>
+#include <stdatomic.h>
 #include "tr_local.h"
 #include "tr_vita_face_batch.h"
 #include "tr_vita_light_runs.h"
@@ -45,8 +47,15 @@ static struct {
     unsigned count, draws, textured, dual, triangles, samples, start;
     Vertex immediate[SHADER_MAX_VERTEXES];
 } s;
-static unsigned presents;
+static _Atomic unsigned presents;
+static unsigned published_presents;
 static int initialized;
+static struct {
+    SceUID thread, wake, done;
+    void (*entry)(void);
+    _Atomic(void *) data;
+    int busy;
+} smp = { .thread = -1, .wake = -1, .done = -1 };
 
 #define COMMAND(name, ...) \
     static void cmd##name(__VA_ARGS__); \
@@ -698,13 +707,16 @@ void GLimp_Init(void) {
 
 void GLimp_EndFrame(void) {
     if (gxm_present()) Sys_Error("GXM presentation failed");
-    ++presents;
+    unsigned count = atomic_fetch_add_explicit(&presents, 1, memory_order_release) + 1;
     if (s.textured && developer && developer->integer) {
         unsigned now = Sys_Milliseconds();
         if (!s.samples) s.start = now;
         if (++s.samples == 11) {
-            Sys_Print(va("GXM: present=%u indexed3d=%u triangles=%u dual=%u draws=%u ten_ms=%u\n",
-                         presents, s.textured, s.triangles, s.dual, s.draws, now - s.start));
+            char line[160];
+            snprintf(line, sizeof(line),
+                     "GXM: present=%u indexed3d=%u triangles=%u dual=%u draws=%u ten_ms=%u\n",
+                     count, s.textured, s.triangles, s.dual, s.draws, now - s.start);
+            Sys_Print(line);
             s.start = now;
             s.samples = 1;
         }
@@ -713,7 +725,15 @@ void GLimp_EndFrame(void) {
     }
     s.draws = s.textured = s.triangles = s.dual = 0;
 }
-unsigned Vita_PresentCount(void) { return presents; }
+unsigned Vita_PresentCount(void) {
+    return smp.thread >= 0 ? published_presents : atomic_load_explicit(&presents, memory_order_acquire);
+}
+void GLimp_TakeFramePace(int *paced, unsigned *start_us, unsigned *idle_us, uint64_t *frame_start) {
+    gxm_take_pace(paced, start_us, idle_us, frame_start);
+}
+void GLimp_ApplyFramePace(int paced, unsigned start_us, unsigned idle_us, uint64_t frame_start) {
+    gxm_apply_pace(paced, start_us, idle_us, frame_start);
+}
 void GLimp_Shutdown(void) { gxm_close(); initialized = 0; }
 qboolean GLimp_ChangeMode(int mode) { return mode == -1 || mode == 0; }
 qboolean GLimp_ChangeFullscreen(qboolean fullscreen) { return fullscreen; }
@@ -721,7 +741,83 @@ void GLimp_Suspend(void) {}
 void GLimp_Resume(void) {}
 void GLimp_LogComment(char *msg) { if (r_logFile && r_logFile->integer) Sys_Print(msg); }
 void GLimp_SetGamma(unsigned char r[256], unsigned char g[256], unsigned char b[256]) {}
-qboolean GLimp_SpawnRenderThread(void (*fn)(void)) { return qfalse; }
-void *GLimp_RendererSleep(void) { return NULL; }
-void GLimp_FrontEndSleep(void) {}
-void GLimp_WakeRenderer(void *data) { Sys_Error("Unexpected threaded renderer"); }
+
+static int smp_render_loop(SceSize size, void *arg) {
+    (void)size;
+    (void)arg;
+    smp.entry();
+    return 0;
+}
+
+static void smp_cleanup(void) {
+    if (smp.thread >= 0) sceKernelDeleteThread(smp.thread);
+    if (smp.wake >= 0) sceKernelDeleteSema(smp.wake);
+    if (smp.done >= 0) sceKernelDeleteSema(smp.done);
+    smp.thread = smp.wake = smp.done = -1;
+    smp.entry = NULL;
+    smp.busy = 0;
+    atomic_store_explicit(&smp.data, NULL, memory_order_relaxed);
+    gxm_set_smp(0, NULL);
+}
+
+qboolean GLimp_SpawnRenderThread(void (*fn)(void)) {
+    if (smp.thread >= 0) return qtrue;
+    smp.wake = sceKernelCreateSema("AliceSmpWake", 0, 0, 1, NULL);
+    smp.done = sceKernelCreateSema("AliceSmpDone", 0, 0, 1, NULL);
+    if (smp.wake < 0 || smp.done < 0) {
+        smp_cleanup();
+        return qfalse;
+    }
+    smp.entry = fn;
+    smp.busy = 0;
+    atomic_store_explicit(&smp.data, NULL, memory_order_relaxed);
+    smp.thread = sceKernelCreateThread("AliceRender", smp_render_loop, 0x10000100,
+                                       512 * 1024, 0, SCE_KERNEL_CPU_MASK_USER_1, NULL);
+    if (smp.thread < 0 || sceKernelStartThread(smp.thread, 0, NULL) < 0) {
+        smp_cleanup();
+        return qfalse;
+    }
+    unsigned timeout = 10000000;
+    if (sceKernelWaitSema(smp.done, 1, &timeout) < 0) {
+        smp_cleanup();
+        return qfalse;
+    }
+    published_presents = atomic_load_explicit(&presents, memory_order_acquire);
+    gxm_set_smp(1, GLimp_FrontEndSleep);
+    Sys_Print("VITA: SMP render thread active on Core 1\n");
+    return qtrue;
+}
+
+void *GLimp_RendererSleep(void) {
+    if (sceKernelSignalSema(smp.done, 1) < 0) return NULL;
+    if (sceKernelWaitSema(smp.wake, 1, NULL) < 0) return NULL;
+    return atomic_load_explicit(&smp.data, memory_order_acquire);
+}
+
+void GLimp_FrontEndSleep(void) {
+    if (smp.thread < 0 || !smp.busy) return;
+    unsigned timeout = 10000000;
+    if (sceKernelWaitSema(smp.done, 1, &timeout) < 0)
+        Sys_Error("SMP render thread stalled");
+    smp.busy = 0;
+    gxm_publish_timing();
+    published_presents = atomic_load_explicit(&presents, memory_order_acquire);
+}
+
+void GLimp_WakeRenderer(void *data) {
+    if (smp.thread < 0) Sys_Error("Unexpected threaded renderer");
+    if (!data) {
+        GLimp_FrontEndSleep();
+        atomic_store_explicit(&smp.data, NULL, memory_order_release);
+        sceKernelSignalSema(smp.wake, 1);
+        unsigned timeout = 10000000;
+        sceKernelWaitThreadEnd(smp.thread, NULL, &timeout);
+        smp_cleanup();
+        return;
+    }
+    if (smp.busy) GLimp_FrontEndSleep();
+    atomic_store_explicit(&smp.data, data, memory_order_release);
+    smp.busy = 1;
+    if (sceKernelSignalSema(smp.wake, 1) < 0)
+        Sys_Error("SMP render wake failed");
+}

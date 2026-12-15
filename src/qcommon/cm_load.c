@@ -953,6 +953,7 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 
 	// free old stuff
 #ifdef ALICE_VITA
+	CL_SyncRenderer();
 	CM_ClearWorldRays();
 	CM_ClearModelMarks();
 #endif

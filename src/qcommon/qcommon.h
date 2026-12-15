@@ -606,6 +606,9 @@ void CL_JoystickEvent( int axis, int value, int time );
 
 void CL_PacketEvent( netadr_t from, msg_t *msg );
 void CL_UpdateLoadingScreen( void );
+#ifdef ALICE_VITA
+void CL_SyncRenderer( void );
+#endif
 
 void UI_PrintConsole( const char *text );
 

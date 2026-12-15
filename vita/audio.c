@@ -170,7 +170,28 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/jlair2.bsp", "sound/character/jabberwock/fall.wav" },
 		{ "maps/jlair2.bsp", "sound/character/shared/soft_land.wav" },
 		{ "maps/jlair2.bsp", "sound/character/alice/vo/alcz4008.wav" },
-		{ "maps/jlair2.bsp", "sound/character/jabberwock/vo/jbwk002.wav" }
+		{ "maps/jlair2.bsp", "sound/character/jabberwock/vo/jbwk002.wav" },
+		// Gym visits can start cold from a save, including the first large pickup.
+		{ "maps/skool2.bsp", "sound/character/shared/soft_land.wav" },
+		{ "maps/skool2.bsp", "sound/weapon/shared/weapon_reappear.wav" },
+		{ "maps/skool2.bsp", "sound/item/essence/large/mtespu.wav" },
+		{ "maps/skool2.bsp", "sound/item/essence/large/mtemactive.wav" },
+		{ "maps/skool2.bsp", "sound/item/essence/large/mtempu.wav" },
+		{ "maps/skool2.bsp", "sound/item/essence/large/mtesactive.wav" },
+		{ "maps/skool2.bsp", "sound/ambience/special/quake2.wav" },
+		{ "maps/skool2.bsp", "sound/character/gnome/elder/vo/go1012.wav" },
+		{ "maps/skool2.bsp", "sound/weapon/shared/spurt.wav" },
+		{ "maps/skool2.bsp", "sound/weapon/shared/gib1.wav" },
+		{ "maps/skool2.bsp", "sound/weapon/shared/gib2.wav" },
+		{ "maps/skool2.bsp", "sound/weapon/shared/gib3.wav" },
+		{ "maps/skool2.bsp", "sound/weapon/shared/splat1.wav" },
+		{ "maps/skool2.bsp", "sound/weapon/shared/splat2.wav" },
+		{ "maps/skool2.bsp", "sound/weapon/shared/splat3.wav" },
+		{ "maps/skool2.bsp", "sound/weapon/shared/splat4.wav" },
+		{ "maps/skool2.bsp", "sound/character/alice/vo/alcz1024.wav" },
+		{ "maps/skool2.bsp", "sound/item/pickup.wav" },
+		{ "maps/skool2.bsp", "sound/character/gnome/elder/vo/go1016.wav" },
+		{ "maps/skool2.bsp", "sound/ambience/special/door_flip.wav" },
 	};
 	unsigned start = Sys_Milliseconds(), loaded = 0, bytes = 0;
 	for ( unsigned i = 0; i < sizeof( cues ) / sizeof( cues[0] ); ++i ) {

@@ -1,5 +1,8 @@
 #include "q_shared.h"
 #include <float.h>
+#ifdef ALICE_VITA
+#include "vita_angle_pair.h"
+#endif
 
 // these routines will be handled as system calls
 // for interpreted code to speed things up
@@ -38,6 +41,12 @@ void MatrixMultiply(float in1[3][3], float in2[3][3], float out[3][3]) {
 
 
 void AnglesToAxis( const vec3_t angles, vec3_t axis[3] ) {
+#ifdef ALICE_VITA
+	float sr, sp, sy, cr, cp, cy;
+	VitaAnglePair( angles[YAW] * (M_PI*2 / 360), &sy, &cy );
+	VitaAnglePair( angles[PITCH] * (M_PI*2 / 360), &sp, &cp );
+	VitaAnglePair( angles[ROLL] * (M_PI*2 / 360), &sr, &cr );
+#else
 	float		angle;
 	static float		sr, sp, sy, cr, cp, cy;
 	// static to help MS compiler fp bugs
@@ -51,6 +60,7 @@ void AnglesToAxis( const vec3_t angles, vec3_t axis[3] ) {
 	angle = angles[ROLL] * (M_PI*2 / 360);
 	sr = sin(angle);
 	cr = cos(angle);
+#endif
 
 	axis[0][0] = cp*cy;
 	axis[0][1] = cp*sy;
@@ -66,6 +76,11 @@ void AnglesToAxis( const vec3_t angles, vec3_t axis[3] ) {
 }
 
 void AngleVectors( const vec3_t angles, vec3_t forward, vec3_t left, vec3_t up) {
+#ifdef ALICE_VITA
+	float sr, sp, sy, cr, cp, cy;
+	VitaAnglePair( angles[YAW] * (M_PI*2 / 360), &sy, &cy );
+	VitaAnglePair( angles[PITCH] * (M_PI*2 / 360), &sp, &cp );
+#else
 	float		angle;
 	static float		sr, sp, sy, cr, cp, cy;
 	// static to help MS compiler fp bugs
@@ -76,6 +91,7 @@ void AngleVectors( const vec3_t angles, vec3_t forward, vec3_t left, vec3_t up) 
 	angle = angles[PITCH] * (M_PI*2 / 360);
 	sp = sin(angle);
 	cp = cos(angle);
+#endif
 
 	if (forward)
 	{
@@ -86,9 +102,13 @@ void AngleVectors( const vec3_t angles, vec3_t forward, vec3_t left, vec3_t up) 
 
    if ( left || up )
    {
+#ifdef ALICE_VITA
+	VitaAnglePair( angles[ROLL] * (M_PI*2 / 360), &sr, &cr );
+#else
    	angle = angles[ROLL] * (M_PI*2 / 360);
    	sr = sin(angle);
    	cr = cos(angle);
+#endif
 
 	   if (left)
 	   {

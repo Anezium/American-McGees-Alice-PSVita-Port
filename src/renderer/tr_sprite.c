@@ -1,4 +1,22 @@
 #include "tr_local.h"
+#ifdef ALICE_VITA
+#include "../fgame/vita_angle_pair.h"
+
+// RB_DrawSprite only needs to know whether the quad was rejected.
+// One front corner is sufficient to move to the next plane, with the
+// original strict comparison even for a sprite touching a plane.
+static int R_SpriteOutside( vec3_t points[4] ) {
+	for ( int i = 0; i < backEnd.viewParms.extraFrustumPlanes + 4; ++i ) {
+		const cplane_t *plane = &backEnd.viewParms.frustum[i];
+		if ( DotProduct(points[0], plane->normal) > plane->dist ||
+		     DotProduct(points[1], plane->normal) > plane->dist ||
+		     DotProduct(points[2], plane->normal) > plane->dist ||
+		     DotProduct(points[3], plane->normal) > plane->dist ) continue;
+		return 1;
+	}
+	return 0;
+}
+#endif
 
 int CullSprite( vec3_t points[4] ) {
 	int			i, j;
@@ -80,9 +98,15 @@ void RB_DrawSprite( refSprite_t *spr ) {
 		right[2] = 0;
 		VectorNormalize( right );
 	} else if ( model->sprite->shader->sprite.type == SPRITE_PARALLEL_ORIENTED ) {
+#ifdef ALICE_VITA
+		roll = spr->axis[1][2] == 0.0f && spr->axis[1][1] > 0.0f ?
+		       spr->axis[1][2] : (float)atan2( spr->axis[1][2], spr->axis[1][1] );
+		VitaAnglePair( roll, &sr, &cr );
+#else
 		roll = atan2( spr->axis[1][2], spr->axis[1][1] );
 		sr = sin( roll );
 		cr = cos( roll );
+#endif
 		for ( i = 0 ; i < 3 ; i++ ) {
 			right[i] = cr * backEnd.viewParms.or.axis[1][i] + sr * backEnd.viewParms.or.axis[2][i];
 			up[i] = cr * backEnd.viewParms.or.axis[2][i] - sr * backEnd.viewParms.or.axis[1][i];
@@ -101,7 +125,16 @@ void RB_DrawSprite( refSprite_t *spr ) {
 	VectorMA( spr->origin, -org_y, up, points[3] );
 	VectorMA( points[3], org_x, right, points[3] );
 
+#ifdef ALICE_VITA
+	int outside = R_SpriteOutside( points );
+#ifdef ALICE_VITA_VERIFY_MARKS
+	if ( outside != (CullSprite( points ) == CULL_OUT) )
+		ri.Error( ERR_FATAL, "Sprite cull disagrees with all corners" );
+#endif
+	if ( outside ) {
+#else
 	if ( CullSprite( points ) == CULL_OUT ) {
+#endif
 		return;
 	}
 

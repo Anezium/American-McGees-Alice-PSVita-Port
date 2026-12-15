@@ -309,8 +309,6 @@ void Animate::NewAnim( int animnum, bodypart_t part ) {
 		auto postFrame = [&]( Event *cmd, float delay ) {
 			PostSequenceEvent( cmd, delay, flags, &lastFrame );
 		};
-#else
-		auto postFrame = [&]( Event *cmd, float delay ) { PostEvent( cmd, delay, flags ); };
 #endif
 		for ( i = 0; i < *numframes; i++ ) {
 			if ( has_commands ) {
@@ -328,7 +326,11 @@ void Animate::NewAnim( int animnum, bodypart_t part ) {
 						for ( j = 1; j < cmds.cmds[ii].num_args; j++ ) {
 							ev->AddToken( cmds.cmds[ii].args[j] );
 						}
+#ifdef ALICE_VITA
 						postFrame( ev, time );
+#else
+						PostEvent( ev, time, flags );
+#endif
 					}
 				}
 			}
@@ -352,13 +354,21 @@ void Animate::NewAnim( int animnum, bodypart_t part ) {
 						ev = new Event( EV_FrameDelta );
 						ev->AddVector( delta );
 						ev->AddFloat( *frametime );
+#ifdef ALICE_VITA
 						postFrame( ev, time + time_offset );
+#else
+						PostEvent( ev, time + time_offset, flags );
+#endif
 					}
 				} else {
 					ev = new Event( EV_FrameDelta );
 					ev->AddVector( delta );
 					ev->AddFloat( *frametime );
+#ifdef ALICE_VITA
 					postFrame( ev, time );
+#else
+					PostEvent( ev, time, flags );
+#endif
 				}
 			}
 		}

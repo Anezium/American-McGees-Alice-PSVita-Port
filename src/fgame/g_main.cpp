@@ -129,6 +129,12 @@ void G_ShutdownGame( void ) {
 
 		level.CleanUp();
 
+#ifdef ALICE_VITA
+		// These static managers outlive TAG_GAME on Vita. Release their
+		// allocated entries and type lists before the tag is reclaimed.
+		dialogText.ClearEntries();
+		program.FreeData();
+#endif
 		L_ShutdownEvents();
 
 		// destroy the game data

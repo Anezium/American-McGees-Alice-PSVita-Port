@@ -473,6 +473,9 @@ void     CG_ProcessInitCommands( int tikihandle );
 qboolean CG_Command_ProcessFile( const char *filename, qboolean quiet );
 void     CG_RestartCommandManager( int timedelta );
 void     CG_FlushCommandManager( void );
+#ifdef ALICE_VITA
+void     CG_ReleaseLevelCommands( void );
+#endif
 void     CG_ProcessEntityCommands(
 	int          tikihandle,
 	int          frame,

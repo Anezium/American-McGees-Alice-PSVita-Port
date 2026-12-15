@@ -2371,6 +2371,11 @@ void L_ShutdownEvents( void ) {
 	// deletes all the documentation
 	Event::ShutdownDocumentation();
 
+#ifndef ALICE_VITA
+	// On PC the module's static constructors rebuild these tables at
+	// DLL load. Vita links the modules into the executable. Their static
+	// Events keep both the numeric IDs and pointers to these names across
+	// map changes, while queues and argument docs are per-session above.
 	if ( Event::commandList ) {
 		for ( i = Event::commandList->NumObjects(); i > 0; i-- ) {
 			str *s;
@@ -2398,6 +2403,7 @@ void L_ShutdownEvents( void ) {
 		delete Event::sortedList;
 		Event::sortedList = NULL;
 	}
+#endif
 
 	// say it is now shutdown
 	Event::EventSystemStarted = false;

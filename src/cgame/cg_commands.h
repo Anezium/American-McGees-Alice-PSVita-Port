@@ -333,6 +333,12 @@ protected:
 
 public:
 	emittertime_t *GetEmitTime( int entnum );
+#ifdef ALICE_VITA
+	void ResetTrackedEntities() {
+		m_emittertimes.ClearObjectList();
+		memset( usedNumbers, 0, sizeof( usedNumbers ) );
+	}
+#endif
 	virtual void   RemoveEntity( int entnum );
 	qboolean       startoff;
 };
@@ -371,6 +377,12 @@ class commandthing_t : public enttracker_t {
 
 public:
 	commandtime_t *GetLastCommandTime( int entnum, int commandnum );
+#ifdef ALICE_VITA
+	void ResetTrackedEntities() {
+		m_commandtimes.ClearObjectList();
+		memset( usedNumbers, 0, sizeof( usedNumbers ) );
+	}
+#endif
 	virtual void   RemoveEntity( int entnum );
 };
 
@@ -639,6 +651,9 @@ public:
 	void                                         RemoveClientEntity( int number, int tikihandle, centity_t *cent, ctempmodel_t *p = NULL );
 	void                                         RestartAllEmitters( int timedelta );
 	void                                         FreeAllEmitters( void );
+#ifdef ALICE_VITA
+	void                                         ReleaseLevel( void );
+#endif
 	void                                         CGEvent( centity_t *cent );
 	spawnthing_t                                *CreateNewEmitter( str emittername );
 	spawnthing_t                                *CreateNewEmitter( void );

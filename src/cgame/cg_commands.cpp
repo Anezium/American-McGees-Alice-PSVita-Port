@@ -4990,6 +4990,34 @@ void ClientGameCommandManager::FreeAllEmitters( void ) {
 	m_emitters.ClearObjectList();
 }
 
+#ifdef ALICE_VITA
+// The PC unloads cgame here. Static objects on the Vita must drop every
+// pointer into TAG_CGAME before CL_ShutdownCGame frees the tag.
+void ClientGameCommandManager::ReleaseLevel( void ) {
+	FreeAllTempModels();
+	for ( int i = m_emitters.NumObjects(); i > 0; --i )
+		delete m_emitters.ObjectAt( i );
+	FreeAllEmitters();
+	m_spawnthing = NULL;
+	m_localemitter.ResetTrackedEntities();
+	m_command_time_manager.ResetTrackedEntities();
+	m_seed = 0;
+	endblockfcn = NULL;
+}
+
+void CG_ReleaseLevelCommands( void ) {
+	commandManager.ReleaseLevel();
+	cachedModelList.ClearObjectList();
+	initTikiList.ClearObjectList();
+	current_entity = NULL;
+	current_entity_number = -1;
+	current_centity = NULL;
+	current_scale = -1;
+	current_tiki = -1;
+	lastFrameTime = 0;
+}
+#endif
+
 //===============
 //CG_RestartCommandManager
 //===============

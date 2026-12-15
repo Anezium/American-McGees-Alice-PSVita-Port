@@ -169,6 +169,10 @@ Called before every level change or subsystem restart
 =================
 */
 void CG_Shutdown( void ) {
+#ifdef ALICE_VITA
+	CG_ReleaseLevelCommands();
+	CG_ClearSwipes();
+#endif
 	L_ShutdownEvents();
 	// some mods may need to do cleanup work here,
 	// like closing files or archiving session data

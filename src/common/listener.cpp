@@ -1416,6 +1416,10 @@ Event::Event( Event &ev ) {
 	info.flags = ev.info.flags;
 	info.linenumber = ev.info.linenumber;
 	threadnum = ev.threadnum;
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	anim_number = ev.anim_number;
+	anim_frame = ev.anim_frame;
+#endif
 
 	if ( ev.data ) {
 		num = ev.data->NumObjects();
@@ -1450,6 +1454,10 @@ Event::Event( Event *ev ) {
 	info.flags = ev->info.flags;
 	info.linenumber = ev->info.linenumber;
 	threadnum = ev->threadnum;
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	anim_number = ev->anim_number;
+	anim_frame = ev->anim_frame;
+#endif
 
 	if ( ev->data ) {
 		num = ev->data->NumObjects();

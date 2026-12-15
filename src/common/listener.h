@@ -74,8 +74,14 @@ private:
 	str    stringValue;
 #endif
 	Vector vectorValue;
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	// Copies and saves include both caches even when they are dirty.
+	int    intValue = 0;
+	float  floatValue = 0.0f;
+#else
 	int    intValue;
 	float  floatValue;
+#endif
 
 public:
 
@@ -198,12 +204,24 @@ private:
 	Container<EventArgDef> *definition;
 	EventArgDef            *returntype;
 	int                     threadnum;
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	// Match the unassigned animation pair in Sentient. Zero is valid.
+	short                   anim_number = -1;
+	short                   anim_frame = -1;
+#else
 	short                   anim_number;
 	short                   anim_frame;
+#endif
 	SafePtr<Listener>       m_sourceobject;
 	//Listener             *obj;
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	// Assignment may run before this event is placed on the queue.
+	float                   time = 0.0f;
+	int                     flags = 0;
+#else
 	float                   time;
 	int                     flags;
+#endif
 
 	static void initCommandList( void );
 	static void InitializeEventLists( void );

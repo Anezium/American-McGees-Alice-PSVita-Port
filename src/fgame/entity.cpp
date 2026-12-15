@@ -1091,6 +1091,11 @@ Entity::Entity() {
 	groundentity = NULL;
 	lastgroundentity = NULL;
 	groundcontents = 0;
+#ifdef ALICE_VITA
+	// The plane is archived as raw bytes, including any padding.
+	memset( &groundplane, 0, sizeof( groundplane ) );
+	motion_flags = 0;
+#endif
 	velocity = vec_zero;
 	avelocity = vec_zero;
 	edict->clipmask = MASK_SOLID;
@@ -1101,6 +1106,9 @@ Entity::Entity() {
 
 	// bind variables
 	bindmaster = NULL;
+#ifdef ALICE_VITA
+	bind_use_my_angles = qfalse;
+#endif
 	edict->s.bindparent = ENTITYNUM_NONE;
 	bind_flags = 0;
 

@@ -53,8 +53,10 @@ static __attribute__((noinline)) int R_VitaProjectUV( const vec3_t origin, const
 // The index list needs clip bits, not colors. Keep UV and color work in
 // separate loops so an empty result never shades the vector prefix.
 static __attribute__((noinline)) void R_VitaProjectColors( const vec3_t origin, const vec3_t light, float radius,
-                                                          float scale, byte (*rgba)[4], int count ) {
+                                                          float scale, byte (*rgba)[4], int count,
+                                                          const byte *used ) {
 	for ( int i = 0; i < count; i += 4 ) {
+		if ( used && !used[i >> 2] ) continue;
 		float32x4x4_t n = vld4q_f32( tess.normal[i] );
 		float32x4x4_t p = vld4q_f32( tess.xyz[i] );
 		float32x4_t x = vsubq_f32( vdupq_n_f32(origin[0]), p.val[0] );

@@ -3,6 +3,8 @@
 #include "tr_local.h"
 #ifdef ALICE_VITA
 #include "tr_vita_project.h"
+#include "tr_vita_light_runs.h"
+vitaLightRuns_t rbVitaLightRuns;
 #include "tr_vita_face_batch.h"
 #include "tr_vita_face_clip.h"
 #endif
@@ -620,7 +622,7 @@ static void ProjectDlightTexture( qboolean farplaneReady ) {
 		static byte testRGBA[SHADER_MAX_VERTEXES][4], testBits[SHADER_MAX_VERTEXES];
 		static unsigned tested;
 		int check = R_VitaProjectUV( origin, floatColor, radius, scale, testUV, testBits, vertexLimit );
-		R_VitaProjectColors( origin, floatColor, radius, scale, testRGBA, check );
+		R_VitaProjectColors( origin, floatColor, radius, scale, testRGBA, check, NULL );
 #else
 		int projected = R_VitaProjectUV( origin, floatColor, radius, scale, texCoordsArray, clipBits, vertexLimit );
 		i = projected;
@@ -734,8 +736,22 @@ static void ProjectDlightTexture( qboolean farplaneReady ) {
 			continue;
 		}
 #if defined(ALICE_VITA) && !defined(ALICE_VITA_VERIFY_COLORS)
-		if ( projected )
-			R_VitaProjectColors( origin, floatColor, radius, scale, colorArray, projected );
+		rbVitaLightRuns.indices = NULL;
+		if ( projected ) {
+			const byte *used = R_VitaMarkLightRuns( hitIndexes, numIndexes, vertexLimit );
+			R_VitaProjectColors( origin, floatColor, radius, scale, colorArray, projected, used );
+#ifdef ALICE_VITA_VERIFY_STREAM
+			if ( used ) {
+				static byte all[SHADER_MAX_VERTEXES][4];
+				R_VitaProjectColors( origin, floatColor, radius, scale, all, projected, NULL );
+				for ( int j = 0; j < numIndexes; ++j ) {
+					unsigned v = hitIndexes[j];
+					if ( !used[v >> 2] || ( v < (unsigned)projected && memcmp(all[v], colorArray[v], 4) ) )
+						ri.Error( ERR_FATAL, "Light projection differs at vertex %u", v );
+				}
+			}
+#endif
+		}
 #endif
 
 		qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
@@ -753,6 +769,9 @@ static void ProjectDlightTexture( qboolean farplaneReady ) {
 			GL_State( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ONE | GLS_DEPTHFUNC_EQUAL );
 		}
 		R_DrawElements( numIndexes, hitIndexes );
+#ifdef ALICE_VITA
+		rbVitaLightRuns.indices = NULL;
+#endif
 		backEnd.pc.c_totalIndexes += numIndexes;
 		backEnd.pc.c_dlightIndexes += numIndexes;
 	}

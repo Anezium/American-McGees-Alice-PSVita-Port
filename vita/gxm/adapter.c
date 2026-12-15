@@ -2,6 +2,7 @@
 // Consume the renderer's existing qgl dispatch table, not a GL context.
 #include "tr_local.h"
 #include "tr_vita_face_batch.h"
+#include "tr_vita_light_runs.h"
 #include "device.h"
 #include "pack.h"
 #include "portal.h"
@@ -392,6 +393,18 @@ static int face_stream(unsigned nv, unsigned ni, unsigned stride,
     return result;
 }
 
+// Only the light's synchronous indexed draw can use this mask. Keep
+// the reservation, original index range, and actual position of each
+// vertex intact, including a partial final group.
+static inline void stream_light(uint8_t *v, unsigned nv, const uint8_t *pos,
+                                const uint8_t *color, const uint8_t *uv, const uint8_t *used) {
+    for (unsigned i = 0; i < nv; i += 4) {
+        if (!used[i >> 2]) continue;
+        unsigned n = nv - i < 4 ? nv - i : 4;
+        stream_paint(v + i * PAINT_BYTES, n, pos + i * 16, 16, 1, color + i * 4, 4, uv + i * 8, 8);
+    }
+}
+
 COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *elements) {
     if (count <= 0) return;
     if (mode != GL_TRIANGLES || type != GL_INDEX_TYPE || count % 3 || !s.xyz.data)
@@ -434,8 +447,15 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
     for (int i = 0; i < count; ++i)
         if (last[i] != src[i]) Sys_Error("GXM index %d differs from client array", i);
 #endif
+    const uint8_t *used = NULL;
+    if (src == rbVitaLightRuns.indices && (unsigned)count == rbVitaLightRuns.count &&
+        !resident && !repeat && padded && stride == PAINT_BYTES &&
+        color.stride == 4 && uv[0].stride == 8)
+        used = rbVitaLightRuns.used;
     if (resident != 2) {
-        if (stride == PAINT_BYTES)
+        if (used)
+            stream_light(v, nv, s.xyz.data, color.data, uv[0].data, used);
+        else if (stride == PAINT_BYTES)
             stream_paint(v, nv, s.xyz.data, s.xyz.stride, padded, color.data, color.stride,
                          uv[0].data, uv[0].stride);
         else
@@ -443,7 +463,10 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
                             uv[0].data, uv[0].stride, uv[1].data, uv[1].stride);
     }
 #ifdef ALICE_VITA_VERIFY_STREAM
-    for (unsigned i = 0; i < nv; ++i) {
+    // Compare every index in a sparse draw, including repeated corners.
+    for (unsigned j = 0; j < (used ? (unsigned)count : nv); ++j) {
+        unsigned i = used ? src[j] : j;
+        if (used && !used[i >> 2]) Sys_Error("GXM missing projected vertex %u", i);
         uint8_t *p = v + i * stride;
         if (memcmp(p, s.xyz.data + i*s.xyz.stride, 12) ||
             memcmp(p + 12, color.data + i*color.stride, 4) ||

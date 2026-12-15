@@ -35,11 +35,29 @@ them, which prevents having to deal with multiple fragments of a single entity.
 ===============================================================================
 */
 
+#ifdef ALICE_VITA
+// One cache line per linked box on ARM. Area queries can visit 11,000
+// boxes per server tick to return fewer than 100. Only SV_LinkEntity
+// publishes new absolute bounds (including after unarchiving an edict).
+// The back link points at the incoming link, including the sector head.
+typedef struct areaBox_s {
+	vec3_t absmin, absmax;
+	struct areaBox_s *next, **incoming;
+} areaBox_t;
+_Static_assert( sizeof(areaBox_t) == 32, "Vita area box size" );
+static areaBox_t areaBoxes[MAX_GENTITIES] __attribute__((aligned(32)));
+#endif
+
 typedef struct worldSector_s {
 	int		axis;		// -1 = leaf node
 	float	dist;
 	struct worldSector_s	*children[2];
+#ifdef ALICE_VITA
+	areaBox_t *boxes;
+#endif
+#if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_AREA)
 	svEntity_t	*entities;
+#endif
 } worldSector_t;
 
 #define	AREA_DEPTH	4
@@ -57,13 +75,19 @@ SV_SectorList_f
 void SV_SectorList_f( void ) {
 	int				i, c;
 	worldSector_t	*sec;
+#ifndef ALICE_VITA
 	svEntity_t		*ent;
+#endif
 
 	for ( i = 0 ; i < AREA_NODES ; i++ ) {
 		sec = &sv_worldSectors[i];
 
 		c = 0;
+#ifdef ALICE_VITA
+		for ( areaBox_t *box = sec->boxes; box; box = box->next ) {
+#else
 		for ( ent = sec->entities ; ent ; ent = ent->nextEntityInWorldSector ) {
+#endif
 			c++;
 		}
 		Com_Printf( "sector %i: %i entities\n", i, c );
@@ -125,6 +149,9 @@ void SV_ClearWorld( void ) {
 	char			name[10];
 
 	memset( sv_worldSectors, 0, sizeof(sv_worldSectors) );
+#ifdef ALICE_VITA
+	memset( areaBoxes, 0, sizeof(areaBoxes) );
+#endif
 	sv_numworldSectors = 0;
 
 	// get world map bounds
@@ -147,7 +174,9 @@ SV_UnlinkEntity
 */
 void SV_UnlinkEntity( gentity_t *gEnt ) {
 	svEntity_t		*ent;
+#if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_AREA)
 	svEntity_t		*scan;
+#endif
 	worldSector_t	*ws;
 
 	ent = SV_SvEntityForGentity( gEnt );
@@ -160,6 +189,16 @@ void SV_UnlinkEntity( gentity_t *gEnt ) {
 	}
 	ent->worldSector = NULL;
 
+#ifdef ALICE_VITA
+	areaBox_t *box = &areaBoxes[ent - sv.svEntities];
+	if ( box->incoming ) {
+		*box->incoming = box->next;
+		if ( box->next ) box->next->incoming = box->incoming;
+		box->next = NULL;
+		box->incoming = NULL;
+	}
+#endif
+#if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_AREA)
 	if ( ws->entities == ent ) {
 		ws->entities = ent->nextEntityInWorldSector;
 		return;
@@ -173,6 +212,7 @@ void SV_UnlinkEntity( gentity_t *gEnt ) {
 	}
 
 	Com_Printf( "WARNING: SV_UnlinkEntity: not found in worldSector\n" );
+#endif
 }
 
 
@@ -324,8 +364,19 @@ void SV_LinkEntity( gentity_t *gEnt ) {
 
 	// link it in
 	ent->worldSector = node;
+#ifdef ALICE_VITA
+	areaBox_t *box = &areaBoxes[ent - sv.svEntities];
+	VectorCopy( gEnt->absmin, box->absmin );
+	VectorCopy( gEnt->absmax, box->absmax );
+	box->next = node->boxes;
+	if ( box->next ) box->next->incoming = &box->next;
+	box->incoming = &node->boxes;
+	node->boxes = box;
+#endif
+#if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_AREA)
 	ent->nextEntityInWorldSector = node->entities;
 	node->entities = ent;
+#endif
 
 	gEnt->linked = qtrue;
 }
@@ -355,6 +406,29 @@ SV_AreaEntities_r
 ====================
 */
 void SV_AreaEntities_r( worldSector_t *node, areaParms_t *ap ) {
+#ifdef ALICE_VITA
+#ifdef ALICE_VITA_VERIFY_AREA
+	// Check the complete list before filtering, including rejected boxes
+	// and those beyond maxcount. Touching edges must keep their order.
+	static unsigned checked;
+	svEntity_t *ref = node->entities;
+	areaBox_t **incoming = &node->boxes;
+	for ( areaBox_t *box = node->boxes; box; box = box->next ) {
+		if ( !ref || ref - sv.svEntities != box - areaBoxes || box->incoming != incoming )
+			Com_Error( ERR_FATAL, "Vita area link mismatch" );
+		gentity_t *live = SV_GEntityForSvEntity( ref );
+		if ( memcmp( live->absmin, box->absmin, sizeof(vec3_t) ) ||
+		     memcmp( live->absmax, box->absmax, sizeof(vec3_t) ) )
+			Com_Error( ERR_FATAL, "Vita area bounds mismatch at %d", (int)(box - areaBoxes) );
+		ref = ref->nextEntityInWorldSector;
+		incoming = &box->next;
+		if ( ++checked % 1048576 == 0 )
+			Com_Printf( "AREA PROOF: boxes=%u\n", checked );
+	}
+	if ( ref ) Com_Error( ERR_FATAL, "Missing Vita area link" );
+#endif
+	for ( const areaBox_t *gcheck = node->boxes; gcheck; gcheck = gcheck->next ) {
+#else
 	svEntity_t	*check, *next;
 	gentity_t *gcheck;
 
@@ -362,6 +436,7 @@ void SV_AreaEntities_r( worldSector_t *node, areaParms_t *ap ) {
 		next = check->nextEntityInWorldSector;
 
 		gcheck = SV_GEntityForSvEntity( check );
+#endif
 
 		if ( gcheck->absmin[0] > ap->maxs[0]
 		|| gcheck->absmin[1] > ap->maxs[1]
@@ -377,7 +452,11 @@ void SV_AreaEntities_r( worldSector_t *node, areaParms_t *ap ) {
 			return;
 		}
 
+#ifdef ALICE_VITA
+		ap->list[ap->count] = gcheck - areaBoxes;
+#else
 		ap->list[ap->count] = check - sv.svEntities;
+#endif
 		ap->count++;
 	}
 

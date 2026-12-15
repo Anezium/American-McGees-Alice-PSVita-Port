@@ -199,6 +199,9 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/potears1.bsp", "sound/character/shared/soft_land.wav" },
 		{ "maps/potears1.bsp", "sound/character/alice/vo/alcz2001.wav" },
 		{ "maps/potears1.bsp", "sound/ambience/special/leaf_hit.wav" },
+		// The first ant above the lily pads lifts a rock during its attack.
+		{ "maps/potears1.bsp", "sound/character/army_ant/pickup.wav" },
+		{ "maps/potears1.bsp", "sound/character/army_ant/raise.wav" },
 	};
 	unsigned start = Sys_Milliseconds(), loaded = 0, bytes = 0;
 	for ( unsigned i = 0; i < sizeof( cues ) / sizeof( cues[0] ); ++i ) {

@@ -82,9 +82,13 @@ static inline int CM_VitaSeparate( const vitaTraceBox_t *a, const vitaTraceBox_t
 	       a->hi[2] < b->lo[2] || a->lo[2] > b->hi[2];
 }
 
-// For wide boxes inside the central half of the partition slab, both
-// split fractions clamp to the endpoints. Still interpolate the first
-// end point in the usual order: a + (b - a) need not be bitwise b.
+// Both endpoints at least half a unit inside the slab make the far
+// fraction nonpositive. For the near fraction the numerator magnitude
+// exceeds |a-b| by at least .5-.125 before rounding. All sums are below
+// 2^18, so two float subtraction errors cost at most 2 * 1/128. Even
+// one ulp in the float reciprocal costs at most another 1/32 in these
+// units. Keep the symmetric guard for either direction and for the
+// local BSP builder. Interpolation by 1 can still round differently.
 static inline int CM_VitaFullSplit( float a, float b, float offset ) {
-	return offset >= 1 && offset <= 131072 && fabsf( a ) <= offset * .5f && fabsf( b ) <= offset * .5f;
+	return offset >= 1 && offset <= 131072 && fabsf( a ) <= offset - .5f && fabsf( b ) <= offset - .5f;
 }

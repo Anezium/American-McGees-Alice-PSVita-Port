@@ -871,7 +871,26 @@ void R_Sphere_SetupEntity( void ) {
 	}
 
 	if ( tr.world->vis ) {
-		for ( i = 0; i < tr.numSLights; i++ ) {
+		i = 0;
+#ifdef ALICE_VITA
+		// Only previously visible lights outside the current list can fade.
+		// Walk nonempty words in the original order. Each call updates just
+		// its own byte. Never read a partial word from the tail or the sun.
+		for ( ; i + 16 <= tr.numSLights; i += 16 ) {
+			unsigned int words[4];
+			memcpy( words, s_cache->lights + i, sizeof( words ) );
+			if ( !( words[0] | words[1] | words[2] | words[3] ) ) continue;
+			for ( int k = 0; k < 4; ++k ) {
+				if ( !words[k] ) continue;
+				const int first = i + k * 4;
+				for ( int j = first; j < first + 4; ++j ) {
+					if ( s_cache->lights[j] && tr.sLights[j].reference_count != light_reference_count )
+						R_Sphere_AddLight( &tr.sLights[j], false );
+				}
+			}
+		}
+#endif
+		for ( ; i < tr.numSLights; i++ ) {
 			if ( s_cache->lights[i] && ( tr.sLights[i].reference_count != light_reference_count ) ) {
 				R_Sphere_AddLight( &tr.sLights[i], false );
 			}

@@ -199,6 +199,10 @@ int CM_ReuseLinkPath( int number, const vec3_t mins, const vec3_t maxs,
 			const cplane_t *plane = cm.nodes[d >> 2].plane;
 			if ( CM_LinkPlaneSide( plane, mins, maxs ) != (int)( d & 3 ) ) return 0;
 		}
+	} else {
+		// The previous world sector and published bounds are exact too.
+		++cm.checkcount;
+		return 2;
 	}
 	// Same decisions imply identical ordered leaves, including all solid
 	// leaves, duplicate clusters, truncation and the final non-solid leaf.

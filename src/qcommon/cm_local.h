@@ -168,6 +168,9 @@ typedef struct {
 	vitaTraceBox_t	query;
 #endif
 	trace_t		trace;		// returned from trace call
+#if defined(ALICE_VITA) && defined(__ARM_NEON)
+	float	brushWindow[2][4]; // world sweep only
+#endif
 } traceWork_t;
 
 typedef struct leafList_s {

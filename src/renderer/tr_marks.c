@@ -56,12 +56,13 @@ Out must have space for two more vertexes than in
 #define	SIDE_FRONT	0
 #define	SIDE_BACK	1
 #define	SIDE_ON		2
-static void R_ChopPolyBehindPlane( int numInPoints, vec3_t inPoints[MAX_VERTS_ON_POLY],
+// Return zero when the input still holds the result, one for the other buffer.
+static int R_ChopPolyBehindPlane( int numInPoints, vec3_t inPoints[MAX_VERTS_ON_POLY],
 								   int *numOutPoints, vec3_t outPoints[MAX_VERTS_ON_POLY],
 							vec3_t normal, vec_t dist, vec_t epsilon) {
 	float		dists[MAX_VERTS_ON_POLY+4];
 	int			sides[MAX_VERTS_ON_POLY+4];
-	int			counts[3];
+	int			front, back;
 	float		dot;
 	int			i, j;
 	float		*p1, *p2, *clip;
@@ -70,37 +71,35 @@ static void R_ChopPolyBehindPlane( int numInPoints, vec3_t inPoints[MAX_VERTS_ON
 	// don't clip if it might overflow
 	if ( numInPoints >= MAX_VERTS_ON_POLY - 2 ) {
 		*numOutPoints = 0;
-		return;
+		return 1;
 	}
 
-	counts[0] = counts[1] = counts[2] = 0;
+	front = back = 0;
 
 	// determine sides for each point
 	for ( i = 0 ; i < numInPoints ; i++ ) {
 		dot = DotProduct( inPoints[i], normal );
 		dot -= dist;
 		dists[i] = dot;
-		if ( dot > epsilon ) {
-			sides[i] = SIDE_FRONT;
-		} else if ( dot < -epsilon ) {
-			sides[i] = SIDE_BACK;
-		} else {
-			sides[i] = SIDE_ON;
-		}
-		counts[sides[i]]++;
+		const int ahead = dot > epsilon;
+		const int behind = dot < -epsilon;
+		front |= ahead;
+		back |= behind;
+		sides[i] = ahead ? SIDE_FRONT : behind ? SIDE_BACK : SIDE_ON;
 	}
 	sides[i] = sides[0];
 	dists[i] = dists[0];
 
 	*numOutPoints = 0;
 
-	if ( !counts[0] ) {
-		return;
+	if ( !front ) {
+		return 1;
 	}
-	if ( !counts[1] ) {
+	if ( !back ) {
 		*numOutPoints = numInPoints;
-		memcpy( outPoints, inPoints, numInPoints * sizeof(vec3_t) );
-		return;
+		// Preserve the distinction between all-on (rejected above) and
+		// front plus on-plane vertices. Do not copy unchanged polygons.
+		return 0;
 	}
 
 	for ( i = 0 ; i < numInPoints ; i++ ) {
@@ -124,7 +123,7 @@ static void R_ChopPolyBehindPlane( int numInPoints, vec3_t inPoints[MAX_VERTS_ON
 		}
 
 		// generate a split point
-		p2 = inPoints[ (i+1) % numInPoints ];
+		p2 = inPoints[ i+1 == numInPoints ? 0 : i+1 ];
 
 		d = dists[i] - dists[i+1];
 		if ( d == 0 ) {
@@ -141,6 +140,7 @@ static void R_ChopPolyBehindPlane( int numInPoints, vec3_t inPoints[MAX_VERTS_ON
 
 		(*numOutPoints)++;
 	}
+	return 1;
 }
 
 #ifdef ALICE_VITA
@@ -221,8 +221,13 @@ void R_BoxSurfaces_r(mnode_t *node, vec3_t mins, vec3_t maxs, surfaceType_t **li
 		//
 		surf = *mark;
 #ifdef ALICE_VITA
-		// The very next tests stamp every new surface, including rejects.
-		if ( (unsigned)markMemo.touched <= STAMP_SURFS && surf->viewCount != tr.viewCount ) {
+		// Rejected surfaces are stamped too. A second leaf cannot change
+		// that decision within this projection.
+		if ( surf->viewCount == tr.viewCount ) {
+			++mark;
+			continue;
+		}
+		if ( (unsigned)markMemo.touched <= STAMP_SURFS ) {
 			if ( markMemo.touched < STAMP_SURFS )
 				markMemo.pending[markMemo.touched] = (unsigned short)(surf - tr.world->surfaces);
 			++markMemo.touched;
@@ -276,10 +281,9 @@ void R_AddMarkFragments(int numClipPoints, vec3_t clipPoints[2][MAX_VERTS_ON_POL
 
 	for ( i = 0 ; i < numPlanes ; i++ ) {
 
-		R_ChopPolyBehindPlane( numClipPoints, clipPoints[pingPong],
-						   &numClipPoints, clipPoints[!pingPong],
-							normals[i], dists[i], 0.5 );
-		pingPong ^= 1;
+		pingPong ^= R_ChopPolyBehindPlane( numClipPoints, clipPoints[pingPong],
+		                                    &numClipPoints, clipPoints[!pingPong],
+		                                    normals[i], dists[i], 0.5 );
 		if ( numClipPoints == 0 ) {
 			break;
 		}

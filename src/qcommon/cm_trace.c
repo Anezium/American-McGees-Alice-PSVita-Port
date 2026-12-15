@@ -34,6 +34,15 @@ typedef struct {
 } inlineSweep_t;
 static inlineSweep_t inlineSweeps[512];
 
+// An axial prefix that took only one side at every branch. Its
+// certificate contains the intersection of those half-spaces.
+// Slot aliasing replaces a proof, never a trace or a collision result.
+typedef struct {
+	vitaTraceBox_t cover;
+	int root;
+} sweepLead_t;
+static sweepLead_t sweepLeads[128];
+
 static inline int CM_VitaInlineMatch( const inlineSweep_t *p, int model, int mask,
 		int noCurves, int playerClip, const vec3_t a, const vec3_t b,
 		const vec3_t *size, const sphere_t *cap ) {
@@ -94,6 +103,7 @@ void CM_ClearWorldRays( void ) {
 	memset( worldRays, 0, sizeof(worldRays) );
 	memset( worldSweeps, 0, sizeof(worldSweeps) );
 	memset( inlineSweeps, 0, sizeof(inlineSweeps) );
+	memset( sweepLeads, 0, sizeof(sweepLeads) );
 	memset( lightRays, 0, sizeof(lightRays) );
 }
 
@@ -564,6 +574,44 @@ void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 }
 
 #ifdef ALICE_VITA
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+
+// The sweep box already encloses both centres plus each absolute
+// support with more than two units of padding before saturation.
+// Tighten ordinary ends by one unit, keeping more than the clip
+// epsilon. An open end or unused vector lane must never reject.
+static inline void CM_VitaBrushWindow( traceWork_t *tw ) {
+	for ( int i = 0; i < 3; ++i ) {
+		int lo = tw->query.lo[i], hi = tw->query.hi[i];
+		tw->brushWindow[0][i+1] = lo == -32768 ? -__builtin_inff() : (float)(lo + 1);
+		tw->brushWindow[1][i] = hi == 32767 ? __builtin_inff() : (float)(hi - 1);
+	}
+	tw->brushWindow[0][0] = -__builtin_inff();
+	tw->brushWindow[1][3] = __builtin_inff();
+}
+
+// Each four-lane read stays within the six bounds of this brush.
+// NEON may flush tiny distances to zero. Against integer ends this
+// can only remove an early rejection, leaving the usual exact test.
+static inline uint32x4_t CM_VitaBrushGreater( float32x4_t a, float32x4_t b ) {
+	uint32x4_t out;
+	__asm__( "vcgt.f32 %q0, %q1, %q2" : "=w"(out) : "w"(a), "w"(b) );
+	return out;
+}
+
+static inline int CM_VitaFarBrush( const traceWork_t *tw, const cbrush_t *b ) {
+	const unsigned char *src = (const unsigned char *)&b->bounds;
+	float32x4_t lo = vreinterpretq_f32_u8( vld1q_u8( src ) );
+	float32x4_t hi = vreinterpretq_f32_u8( vld1q_u8( src + sizeof(b->bounds) - sizeof(hi) ) );
+	uint32x4_t miss = vorrq_u32(
+		CM_VitaBrushGreater( lo, vld1q_f32( tw->brushWindow[1] ) ),
+		CM_VitaBrushGreater( vld1q_f32( tw->brushWindow[0] ), hi ) );
+	uint32x2_t both = vorr_u32( vget_high_u32( miss ), vget_low_u32( miss ) );
+	return vget_lane_u32( vpmax_u32( both, both ), 0 ) != 0;
+}
+#endif
+
 // Repeat only the cheap outside-plane test, in the same precision and
 // subtraction order as CM_TraceThroughBrush. Expanding the ray's bounds
 // instead could round the wrong way at the epsilon threshold.
@@ -655,6 +703,16 @@ void CM_TraceToLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 		}
 
 #ifdef ALICE_VITA
+#ifdef __ARM_NEON
+		if ( tw->useNodeBounds && b->axialBounds && CM_VitaFarBrush( tw, b ) ) {
+#ifdef ALICE_VITA_VERIFY_TRACES
+			if ( !CM_VitaBrushMiss( tw, b ) )
+				Com_Error( ERR_FATAL, "Vita far brush mismatch" );
+#else
+			continue;
+#endif
+		}
+#endif
 		if ( CM_VitaBrushMiss( tw, b ) ) {
 #ifdef ALICE_VITA_VERIFY_TRACES
 			trace_t before;
@@ -863,6 +921,49 @@ void CM_TraceThroughTree( traceWork_t *tw, int num, float p1f, float p2f, vec3_t
 
 
 #ifdef ALICE_VITA
+// CM_VitaSweepBox encloses both centres plus each absolute extent
+// with more than one unit to spare. An invalid or saturated end is
+// unbounded in that direction. Never skip a non-axial split, or a
+// plane outside the strictly interior range of the short certificate.
+static int CM_VitaSweepLead( const vitaTraceBox_t *q ) {
+	unsigned x = (unsigned)( q->lo[0] + q->hi[0] ) >> 9;
+	unsigned y = (unsigned)( q->lo[1] + q->hi[1] ) >> 9;
+	unsigned z = (unsigned)( q->lo[2] + q->hi[2] ) >> 9;
+	sweepLead_t *slot = &sweepLeads[( x ^ (y * 17u) ^ (z * 67u) ) & 127u];
+	const vitaTraceBox_t *cover = &slot->cover;
+	if ( slot->root &&
+	     q->lo[0] >= cover->lo[0] && q->hi[0] <= cover->hi[0] &&
+	     q->lo[1] >= cover->lo[1] && q->hi[1] <= cover->hi[1] &&
+	     q->lo[2] >= cover->lo[2] && q->hi[2] <= cover->hi[2] )
+		return slot->root;
+
+	vitaTraceBox_t span = { {-32768,-32768,-32768}, {32767,32767,32767} };
+	int n = 0;
+	for ( int i = 0; i < 32 && n >= 0; ++i ) {
+		const cNode_t *p = cm.nodes + n;
+		const cplane_t *plane = p->plane;
+		int axis = plane->type;
+		float dist = plane->dist;
+		if ( axis >= 3 || !(dist >= -32760 && dist <= 32760) ) break;
+		// Integer lo >= dist iff lo >= ceil(dist). The opposite
+		// branch is strict, including at a negative integer plane.
+		int split = (int)dist;
+		split += (float)split < dist;
+		if ( q->lo[axis] >= split ) {
+			if ( span.lo[axis] < split ) span.lo[axis] = split;
+			n = p->children[0];
+		} else if ( q->hi[axis] < split ) {
+			if ( span.hi[axis] >= split ) span.hi[axis] = split - 1;
+			n = p->children[1];
+		} else break;
+	}
+	if ( n ) {
+		slot->cover = span;
+		slot->root = n;
+	}
+	return n;
+}
+
 // Whenever a split sends the full incoming segment to both sides, the
 // scalar walk still interpolates with 0 and 1. In float, a+(b-a) need
 // not equal b. Check both endpoints once, including signs of zero.
@@ -881,7 +982,7 @@ static int CM_VitaUncutEndpoints( const traceWork_t *tw ) {
 // endpoints and [0,1] fractions. Delegate any clipped subtree, including
 // the first uncertain split, to the ordinary recursive walk.
 static void CM_VitaUncutSweep( traceWork_t *tw ) {
-	int num = 0, depth = 0, checked = 0;
+	int num = CM_VitaSweepLead( &tw->query ), depth = 0, checked = 0;
 	int pending[24];
 	for ( ;; ) {
 		while ( num >= 0 ) {
@@ -1104,6 +1205,9 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 			if ( !tw.isPoint && cm.traceBounds ) {
 				CM_VitaSweepBox( &tw, &sphere, &tw.query );
 				tw.useNodeBounds = 1;
+#ifdef __ARM_NEON
+				CM_VitaBrushWindow( &tw );
+#endif
 			}
 #endif
 			int root = 0;

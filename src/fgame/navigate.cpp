@@ -1418,9 +1418,40 @@ PathNode *PathSearch::NearestNode( Vector pos, Entity *ent, qboolean usebbox ) {
 		gi.DPrintf( "NearestNode: Checking %d nodes\n", n );
 	}
 
+#ifdef ALICE_VITA
+	// CheckMove only probes collision here (no doors and no full test).
+	// Try the best possible result first. Strict comparison preserves
+	// equal-distance ties, and the first distance below 16 always wins
+	// even when a later node is closer. A rejection proves nothing about
+	// its neighbours, so resume the original scan except for that node.
+	int tried = -1;
+	if ( n > 1 && !ai_debugpath->integer && sv_traceinfo && sv_drawtrace &&
+	     !sv_traceinfo->integer && !sv_drawtrace->integer ) {
+		PathNode *candidate = NULL;
+		float limit = 999999999;
+		for ( i = 0; i < n; ++i ) {
+			node = cell->GetNode( i );
+			if ( !node ) continue;
+			delta = node->origin - pos;
+			dist = delta * delta;
+			if ( dist < limit ) {
+				candidate = node;
+				tried = i;
+				limit = dist;
+				if ( dist < 16 ) break;
+			}
+		}
+		if ( !candidate || candidate->CheckMove( ent, pos, min, max, qfalse, qfalse ) )
+			return candidate;
+	}
+#endif
+
 	bestnode = NULL;
 	bestdist = 999999999; // greater than ( 8192 * sqr(2) ) ^ 2 -- maximum squared distance
 	for ( i = 0; i < n; i++ ) {
+#ifdef ALICE_VITA
+		if ( i == tried ) continue;
+#endif
 		node = (PathNode *)cell->GetNode( i );
 		if ( !node ) {
 			continue;

@@ -293,14 +293,11 @@ SV_UnlinkEntity
 
 ===============
 */
-void SV_UnlinkEntity( gentity_t *gEnt ) {
-	svEntity_t		*ent;
+static void SV_DetachEntity( gentity_t *gEnt, svEntity_t *ent ) {
 #if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_AREA)
 	svEntity_t		*scan;
 #endif
 	worldSector_t	*ws;
-
-	ent = SV_SvEntityForGentity( gEnt );
 
 	gEnt->linked = qfalse;
 
@@ -339,6 +336,11 @@ void SV_UnlinkEntity( gentity_t *gEnt ) {
 }
 
 
+void SV_UnlinkEntity( gentity_t *gEnt ) {
+	SV_DetachEntity( gEnt, SV_SvEntityForGentity( gEnt ) );
+}
+
+
 /*
 ===============
 SV_LinkEntity
@@ -360,12 +362,16 @@ void SV_LinkEntity( gentity_t *gEnt ) {
 	ent = SV_SvEntityForGentity( gEnt );
 
 #ifdef ALICE_VITA
-	int number = ent - sv.svEntities;
+	int number = gEnt->s.number; // validated above
 	areaBox_t *published = &areaBoxes[number];
-	int relink = sv.state == SS_GAME && ent->worldSector && published->incoming;
+	worldSector_t *prior = ent->worldSector;
+	// Delay detachment only over the local, callback-free solid and
+	// bounds calculations. The old area box remains authoritative.
+	int relink = sv.state == SS_GAME && prior && published->incoming && gEnt->inuse;
+	if ( !relink )
 #endif
 	if ( ent->worldSector ) {
-		SV_UnlinkEntity( gEnt );	// unlink from old position
+		SV_DetachEntity( gEnt, ent );
 	}
 
 	if ( !gEnt->inuse ) {
@@ -420,13 +426,27 @@ void SV_LinkEntity( gentity_t *gEnt ) {
 	gEnt->absmax[2] += 1;
 
 #ifdef ALICE_VITA
-	// The sector list must still be updated even for identical bounds.
-	// Only the ordered leaf classification is reusable. The game may
-	// have overwritten gEnt->areanum with the area of its parent.
-	if ( relink && CM_ReuseLinkPath( number, gEnt->absmin, gEnt->absmax,
-	                                 published->absmin, published->absmax ) ) {
-		gEnt->areanum = ent->areanum;
-		goto linkSector;
+	if ( relink ) {
+		int reuse = CM_ReuseLinkPath( number, gEnt->absmin, gEnt->absmax,
+		                              published->absmin, published->absmax );
+		if ( reuse == 2 ) {
+			// Bit-identical box on the same map. Detach and prepend in
+			// the original order unless we already occupy the head.
+			gEnt->areanum = ent->areanum;
+			gEnt->linkcount++;
+			if ( prior->boxes == published ) {
+				gEnt->linked = qtrue;
+				return;
+			}
+			SV_DetachEntity( gEnt, ent );
+			node = prior;
+			goto prepend;
+		}
+		SV_DetachEntity( gEnt, ent );
+		if ( reuse ) {
+			gEnt->areanum = ent->areanum;
+			goto linkSector;
+		}
 	}
 #endif
 
@@ -510,11 +530,14 @@ linkSector:
 	}
 
 	// link it in
+#ifdef ALICE_VITA
+	VectorCopy( gEnt->absmin, published->absmin );
+	VectorCopy( gEnt->absmax, published->absmax );
+prepend:
+#endif
 	ent->worldSector = node;
 #ifdef ALICE_VITA
-	areaBox_t *box = &areaBoxes[ent - sv.svEntities];
-	VectorCopy( gEnt->absmin, box->absmin );
-	VectorCopy( gEnt->absmax, box->absmax );
+	areaBox_t *box = published;
 	box->next = node->boxes;
 	if ( box->next ) box->next->incoming = &box->next;
 	box->incoming = &node->boxes;

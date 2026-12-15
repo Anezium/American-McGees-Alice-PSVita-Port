@@ -268,6 +268,14 @@ extern vec3_t bytedirs[NUMVERTEXNORMALS];
 
 float Q_fabs( float f );
 float Q_rsqrt( float f ); // reciprocal square root
+#ifdef ALICE_VITA
+// Same approximation as Q_rsqrt, also inlineable in the six sphere projections.
+static inline float Q_VitaInvSqrt( float f ) {
+	union { float value; unsigned int bits; } x = { f };
+	x.bits = 0x5f3759dfu - ( x.bits >> 1 );
+	return x.value * ( 1.5f - 0.5f * f * x.value * x.value );
+}
+#endif
 
 signed char ClampChar( int i );
 

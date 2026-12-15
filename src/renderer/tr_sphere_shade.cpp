@@ -479,7 +479,11 @@ void R_Sphere_AddSpotLight( spherel_t *thislight, float visible ) {
 	lightline[1] = DotProduct( lightorigin, backEnd.currentEntity->e.axis[1] );
 	lightline[2] = DotProduct( lightorigin, backEnd.currentEntity->e.axis[2] );
 	VectorSubtract( lightline, backEnd.sphereLocalOrigin, newlight );
+#ifdef ALICE_VITA
+	oosqLightDist = Q_VitaInvSqrt( DotProduct( newlight, newlight ) );
+#else
 	oosqLightDist = Q_rsqrt( DotProduct( newlight, newlight ) );
+#endif
 	oosqLightDist *= oosqLightDist;
 	falloff = oosqLightDist * ( thislight->intensity * 30000.0 );
 	if ( falloff < 1 ) {
@@ -537,7 +541,7 @@ static inline float R_Sphere_Axis( const vec3_t v, const vec3_t squares, float r
 	const float distance = (axis == 0 ? changed : squares[0])
 	                     + (axis == 1 ? changed : squares[1])
 	                     + (axis == 2 ? changed : squares[2]);
-	return component * Q_rsqrt( distance );
+	return component * Q_VitaInvSqrt( distance );
 }
 #endif
 
@@ -595,7 +599,11 @@ void R_Sphere_AddLight( spherel_t *thislight, bool lit ) {
 	lightline[1] = DotProduct( lightorigin, backEnd.currentEntity->e.axis[1] );
 	lightline[2] = DotProduct( lightorigin, backEnd.currentEntity->e.axis[2] );
 	VectorSubtract( lightline, backEnd.sphereLocalOrigin, newlight );
+#ifdef ALICE_VITA
+	oosqLightDist = Q_VitaInvSqrt( DotProduct( newlight, newlight ) );
+#else
 	oosqLightDist = Q_rsqrt( DotProduct( newlight, newlight ) );
+#endif
 	oosqLightDist *= oosqLightDist;
 
 	intensity = thislight->intensity;

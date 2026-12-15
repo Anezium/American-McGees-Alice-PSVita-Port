@@ -816,9 +816,7 @@ void AccumulatePosition( vec3_t dstOrigin, vec3_t childOrigin, vec3_t parentOrig
 */
 #ifdef ALICE_VITA
 float Q_rsqrt( float f ) {
-	union { float value; unsigned int bits; } x = { f };
-	x.bits = 0x5f3759dfu - ( x.bits >> 1 );
-	return x.value * ( 1.5f - 0.5f * f * x.value * x.value );
+	return Q_VitaInvSqrt( f );
 }
 #else
 static const float ONE_HALF = 0.5f;

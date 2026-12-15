@@ -3489,6 +3489,77 @@ void ClientGameCommandManager::AnimateTempModel( ctempmodel_t *p, Vector origin,
 	}
 }
 
+static inline void AdvanceTempOrigin( ctempmodel_t *p, float ftime, float time2, float scale ) {
+	int i;
+	// Save oldorigin
+	p->cgd.oldorigin = p->cgd.origin;
+
+	for ( i = 0; i < 3; i++ ) {
+		if ( p->cgd.accelRandType[i] == RANDOM ) {
+			p->cgd.accel[i] = random() * p->cgd.accelBase[i];
+		} else if ( p->cgd.accelRandType[i] == CRANDOM ) {
+			p->cgd.accel[i] = crandom() * p->cgd.accelBase[i];
+		} else {
+			p->cgd.accel[i] = p->cgd.accelBase[i];
+		}
+	}
+
+	// Keep the original order of velocity and acceleration.
+	if ( p->cgd.flags2 & ( T2_MOVE | T2_ACCEL ) ) {
+		p->cgd.origin = p->cgd.origin + ( p->cgd.velocity * ftime * scale ) + ( time2 * p->cgd.accel );
+	}
+}
+
+static inline void AdvanceTempAngles( ctempmodel_t *p, float ftime ) {
+	if ( ( p->cgd.flags & T_RANDOMROLL ) && ( !cg.inDeadTime || !p->cgd.deadtime ) ) {
+		p->cgd.angles[ROLL] = random() * 360;
+	}
+
+	// Update the angles based on angular velocity
+	if ( p->cgd.flags2 & T2_AMOVE )
+		p->cgd.angles = p->cgd.angles + ( ftime * p->cgd.avelocity );
+
+	for ( int i = 0; i < 3; ++i ) {
+#ifdef ALICE_VITA
+		// AngleMod also converts negative zero to positive zero.
+		if ( p->cgd.angles[i] == 0.0f ) {
+			p->cgd.angles[i] = 0.0f;
+			continue;
+		}
+#endif
+		p->cgd.angles[i] = AngleMod( p->cgd.angles[i] );
+	}
+}
+
+static inline void SeedTempPose( ctempmodel_t *p ) {
+	if ( !p->lastEntValid ) {
+		// Make the lastEnt valid, by setting it to p->ent and setting the origin to the tempmodel's oldorigin
+		p->lastEnt = p->ent;
+		VectorCopy( p->cgd.oldorigin, p->lastEnt.origin );
+		p->lastEntValid = qtrue;
+	}
+}
+
+#ifdef ALICE_VITA
+// Most particles are free billboards. Keep the two random operations in
+// order even when their angles are not used by the renderer. The large
+// collision, parent and alignment path is only needed by other particles.
+static __attribute__((noinline)) bool StepFreeBillboard( ctempmodel_t *p, float ftime, float time2, float scale ) {
+	const int special = T_PARENTLINK | T_HARDLINK | T_ALIGN | T_COLLISION | T_WAVE;
+	if ( TempModelUsesAxis( p ) || ( p->cgd.flags & special ) || ( p->cgd.flags2 & T2_SETCENTER ) )
+		return false;
+
+	VectorCopy( p->ent.origin, p->lastEnt.origin );
+	AdvanceTempOrigin( p, ftime, time2, scale );
+	AdvanceTempAngles( p, ftime );
+	if ( p->cgd.flags2 & T2_ACCEL )
+		p->cgd.velocity = p->cgd.velocity + ftime * p->cgd.accel;
+	VectorCopy( p->cgd.origin, p->ent.origin );
+	SeedTempPose( p );
+	return true;
+}
+#endif
+
 qboolean ClientGameCommandManager::TempModelPhysics( ctempmodel_t *p, float ftime, float time2, float scale ) {
 	int     dtime;
 	int     i;
@@ -3506,23 +3577,7 @@ qboolean ClientGameCommandManager::TempModelPhysics( ctempmodel_t *p, float ftim
 	p->cgd.createTime = p->cgd.createTime;
 	dtime = ( cg.time - p->cgd.createTime );
 
-	// Save oldorigin
-	p->cgd.oldorigin = p->cgd.origin;
-
-	for ( i = 0; i < 3; i++ ) {
-		if ( p->cgd.accelRandType[i] == RANDOM ) {
-			p->cgd.accel[i] = random() * p->cgd.accelBase[i];
-		} else if ( p->cgd.accelRandType[i] == CRANDOM ) {
-			p->cgd.accel[i] = crandom() * p->cgd.accelBase[i];
-		} else {
-			p->cgd.accel[i] = p->cgd.accelBase[i];
-		}
-	}
-
-	// Update the orign and the angles based on velocities first
-	if ( p->cgd.flags2 & ( T2_MOVE | T2_ACCEL ) ) {
-		p->cgd.origin = p->cgd.origin + ( p->cgd.velocity * ftime * scale ) + ( time2 * p->cgd.accel );
-	}
+	AdvanceTempOrigin( p, ftime, time2, scale );
 
 	// If linked to the parent or hardlinked, get the parent's origin
 	if ( ( p->cgd.flags & ( T_PARENTLINK | T_HARDLINK ) ) && ( p->cgd.parent != ENTITYNUM_NONE ) ) {
@@ -3565,18 +3620,7 @@ qboolean ClientGameCommandManager::TempModelPhysics( ctempmodel_t *p, float ftim
 		parentAngles = vec_zero;
 	}
 
-	if ( ( p->cgd.flags & T_RANDOMROLL ) && ( !cg.inDeadTime || !p->cgd.deadtime ) ) {
-		p->cgd.angles[ROLL] = random() * 360;
-	}
-
-	// Update the angles based on angular velocity
-	if ( p->cgd.flags2 & T2_AMOVE )
-		p->cgd.angles = p->cgd.angles + ( ftime * p->cgd.avelocity );
-
-	// Mod the angles if needed
-	p->cgd.angles[0] = AngleMod( p->cgd.angles[0] );
-	p->cgd.angles[1] = AngleMod( p->cgd.angles[1] );
-	p->cgd.angles[2] = AngleMod( p->cgd.angles[2] );
+	AdvanceTempAngles( p, ftime );
 
 	// Add in parent angles
 	tempangles = p->cgd.angles + parentAngles;
@@ -3684,12 +3728,7 @@ qboolean ClientGameCommandManager::TempModelPhysics( ctempmodel_t *p, float ftim
 	if ( p->cgd.flags & ( T_PARENTLINK | T_HARDLINK ) )
 		VectorAdd( p->ent.origin, parentOrigin, p->ent.origin );
 
-	if ( !p->lastEntValid ) {
-		// Make the lastEnt valid, by setting it to p->ent and setting the origin to the tempmodel's oldorigin
-		p->lastEnt = p->ent;
-		VectorCopy( p->cgd.oldorigin, p->lastEnt.origin );
-		p->lastEntValid = qtrue;
-	}
+	SeedTempPose( p );
 
 	return qtrue;
 }
@@ -3815,7 +3854,12 @@ void ClientGameCommandManager::AddTempModels( void ) {
 					ftime = mstime / 1000.0f;
 					time2 = ftime * ftime;
 				}
-				ret = TempModelPhysics( p, ftime, time2, scale );
+#ifdef ALICE_VITA
+				if ( StepFreeBillboard( p, ftime, time2, scale ) )
+					ret = qtrue;
+				else
+#endif
+					ret = TempModelPhysics( p, ftime, time2, scale );
 
 				if ( !ret ) {
 					FreeTempModel( p );
@@ -3853,7 +3897,12 @@ void ClientGameCommandManager::AddTempModels( void ) {
 			t = physics_rate / 1000.0f;
 			t2 = t * t;
 
-			ret = TempModelPhysics( p, t, t2, scale );
+#ifdef ALICE_VITA
+			if ( StepFreeBillboard( p, t, t2, scale ) )
+				ret = qtrue;
+			else
+#endif
+				ret = TempModelPhysics( p, t, t2, scale );
 			if ( !ret ) {
 				FreeTempModel( p );
 				continue;

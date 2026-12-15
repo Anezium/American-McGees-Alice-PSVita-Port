@@ -116,6 +116,10 @@ void	SNDDMA_Shutdown( void );
 void	SNDDMA_BeginPainting( void );
 
 void	SNDDMA_Submit( void );
+#ifdef ALICE_VITA
+void VitaConsumeWindow( int pos, int frames );
+void VitaDiscardWindow( void );
+#endif
 
 //====================================================================
 

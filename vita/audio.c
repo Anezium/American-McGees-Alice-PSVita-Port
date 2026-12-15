@@ -103,6 +103,7 @@ static int output( SceSize size, void *arg ) {
 	while ( __atomic_load_n( &running, __ATOMIC_ACQUIRE ) ) {
 		sceKernelLockMutex( lock, 1, NULL );
 		int pos = __atomic_load_n( &cursor, __ATOMIC_RELAXED );
+		VitaConsumeWindow( pos / 2, FRAMES );
 		// Clear consumed samples so a late mixer produces silence, not a loop.
 		memcpy( block, ring + pos, sizeof( block ) );
 		memset( ring + pos, 0, sizeof( block ) );
@@ -154,6 +155,7 @@ qboolean SNDDMA_Init( void ) {
 	if ( lock < 0 )
 		goto failed;
 	memset( ring, 0, sizeof( ring ) );
+	VitaDiscardWindow();
 	dma = (dma_t){ 2, SAMPLES, 1, 16, 48000, (byte *)ring };
 	cursor = fadeDuration = 0;
 	gain = 1.0f;

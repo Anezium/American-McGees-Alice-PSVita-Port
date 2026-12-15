@@ -13,6 +13,40 @@ short*   snd_out;
 
 #ifdef ALICE_VITA
 #include "vita_pcm.h"
+#include "vita_window.h"
+
+static PcmWindow pending;
+
+void VitaDiscardWindow( void ) {
+	pending.done = pending.count = 0;
+}
+
+void VitaConsumeWindow( int pos, int frames ) {
+	PcmConsume( &pending, (int16_t *)dma.buffer, dma.samples / 2, pos, frames );
+}
+
+static int VitaQueueWindow( int start, int end ) {
+	PcmSource sources[PCM_VOICES];
+	unsigned count = 0;
+	if ( s_testsound->integer || s_rawend || dma.channels != 2 || dma.samplebits != 16 ||
+	     dma.samples != 32768 || end <= start || !dma.buffer ) goto immediate;
+	for ( int i = 0; i < MAX_CHANNELS; ++i ) {
+		channel_t *ch = &s_channels[i];
+		const sfx_t *s = ch->sfx;
+		if ( !s || (!ch->leftvol && !ch->rightvol) ) continue;
+		if ( count == PCM_VOICES || s->soundLength <= 0 ) goto immediate;
+		int offset = ch->loopSound ? start % s->soundLength : start - ch->startSample;
+		if ( offset >= s->soundLength ) continue;
+		sources[count++] = (PcmSource){ s->data, offset, s->soundLength, s->width, ch->loopSound,
+		                               ch->leftvol * snd_vol, ch->rightvol * snd_vol };
+	}
+	return PcmReplace( &pending, (int16_t *)dma.buffer, dma.samples / 2,
+	                   SNDDMA_GetDMAPos() / 2, start, end - start, sources, count );
+immediate:
+	PcmFinish( &pending, (int16_t *)dma.buffer, dma.samples / 2, pending.count );
+	return 0;
+}
+
 _Static_assert( sizeof(portable_samplepair_t) == 2 * sizeof(int), "Vita stereo layout" );
 void S_WriteLinearBlastStereo16( void ) {
 	int i = VitaStore16( snd_out, snd_p, snd_linear_count );
@@ -287,6 +321,12 @@ void S_PaintChannels( int endtime ) {
 	VerifyVitaPCM();
 #endif
 	snd_vol = s_volume->value*256;
+#ifdef ALICE_VITA
+	if ( VitaQueueWindow( s_paintedtime, endtime ) ) {
+		s_paintedtime = endtime;
+		return;
+	}
+#endif
 
 //Com_Printf ("%i to %i\n", s_paintedtime, endtime);
 	while ( s_paintedtime < endtime ) {

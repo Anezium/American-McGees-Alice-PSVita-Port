@@ -795,6 +795,9 @@ void S_QUAKE_ClearBuffer( void ) {
 		clear = 0;
 
 	SNDDMA_BeginPainting();
+#ifdef ALICE_VITA
+	VitaDiscardWindow();
+#endif
 	if ( dma.buffer )
 		memset( dma.buffer, clear, dma.samples * dma.samplebits / 8 );
 	SNDDMA_Submit();

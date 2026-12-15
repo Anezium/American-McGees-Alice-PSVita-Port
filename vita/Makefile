@@ -87,6 +87,15 @@ check: $(BUILD)/combined.o $(BUILD)/probe.vpk
 include game.mk
 include gxm.mk
 
+# Linux compiler, with the VitaSDK's GL tokens and no GL or Vita libraries.
+.PHONY: host-renderer-check
+host-renderer-check:
+	@mkdir -p $(BUILD)/host
+	$(HOST_CC) -std=gnu99 -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections \
+	  $(filter-out -DNDEBUG,$(CPPFLAGS)) -idirafter $(VITASDK)/arm-vita-eabi/include \
+	  renderer_test.c -lm -o $(BUILD)/host/renderer_test
+	$(BUILD)/host/renderer_test
+
 # These are native Linux checks, independent of the Vita link and game data.
 HOST_CC ?= cc
 HOST_CXX ?= c++

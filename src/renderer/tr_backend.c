@@ -373,71 +373,50 @@ void GL_State( unsigned long stateBits )
 		}
 	}
 
-	if ( diff & GLS_ATEST_REF_BITS )
+	// Both encodings select one alpha test. Changing just the comparator
+	// (including a reference of zero) must also replace the previous test.
+	if ( diff & ( GLS_ATEST_BITS | GLS_ATEST_FUNC_BITS | GLS_ATEST_REF_BITS ) )
 	{
-		static unsigned int	value;
-		static int			mode;
+		GLenum func = 0;
+		float ref = 0.0f;
 
-		value = ( stateBits >> GLS_ATEST_REF_SHIFT ) & 0xff;
-		mode = ( stateBits >> GLS_ATEST_FUNC_SHIFT ) & 0xf;
-
-		switch ( mode )
-		{
-		case ATEST_FUNC_NONE:
-			qglDisable( GL_ALPHA_TEST );
-			break;
-		case ATEST_FUNC_EQUAL:
-			qglEnable( GL_ALPHA_TEST );
-			qglAlphaFunc( GL_EQUAL, ( float )value / 256.0 );
-			break;
-		case ATEST_FUNC_NOTEQUAL:
-			qglEnable( GL_ALPHA_TEST );
-			qglAlphaFunc( GL_NOTEQUAL, ( float )value / 256.0 );
-			break;
-		case ATEST_FUNC_GREATER:
-			qglEnable( GL_ALPHA_TEST );
-			qglAlphaFunc( GL_GREATER, ( float )value / 256.0 );
-			break;
-		case ATEST_FUNC_LESS:
-			qglEnable( GL_ALPHA_TEST );
-			qglAlphaFunc( GL_LESS, ( float )value / 256.0 );
-			break;
-		case ATEST_FUNC_GEQUAL:
-			qglEnable( GL_ALPHA_TEST );
-			qglAlphaFunc( GL_GEQUAL, ( float )value / 256.0 );
-			break;
-		case ATEST_FUNC_LEQUAL:
-			qglEnable( GL_ALPHA_TEST );
-			qglAlphaFunc( GL_LEQUAL, ( float )value / 256.0 );
-			break;
-		}
-	}
-
-	//
-	// alpha test
-	//
-	if ( diff & GLS_ATEST_BITS )
-	{
 		switch ( stateBits & GLS_ATEST_BITS )
 		{
-		case 0:
-			qglDisable( GL_ALPHA_TEST );
-			break;
 		case GLS_ATEST_GT_0:
-			qglEnable( GL_ALPHA_TEST );
-			qglAlphaFunc( GL_GREATER, 0.0f );
+			func = GL_GREATER;
 			break;
 		case GLS_ATEST_LT_80:
-			qglEnable( GL_ALPHA_TEST );
-			qglAlphaFunc( GL_LESS, 0.5f );
+			func = GL_LESS;
+			ref = 0.5f;
 			break;
 		case GLS_ATEST_GE_80:
-			qglEnable( GL_ALPHA_TEST );
-			qglAlphaFunc( GL_GEQUAL, 0.5f );
+			func = GL_GEQUAL;
+			ref = 0.5f;
+			break;
+		case 0:
+			ref = ( ( stateBits & GLS_ATEST_REF_BITS ) >> GLS_ATEST_REF_SHIFT ) / 256.0f;
+			switch ( ( stateBits & GLS_ATEST_FUNC_BITS ) >> GLS_ATEST_FUNC_SHIFT )
+			{
+			case ATEST_FUNC_NONE:     break;
+			case ATEST_FUNC_EQUAL:    func = GL_EQUAL; break;
+			case ATEST_FUNC_NOTEQUAL: func = GL_NOTEQUAL; break;
+			case ATEST_FUNC_GREATER:  func = GL_GREATER; break;
+			case ATEST_FUNC_LESS:     func = GL_LESS; break;
+			case ATEST_FUNC_GEQUAL:   func = GL_GEQUAL; break;
+			case ATEST_FUNC_LEQUAL:   func = GL_LEQUAL; break;
+			default: assert( 0 ); break;
+			}
 			break;
 		default:
 			assert( 0 );
 			break;
+		}
+
+		if ( func ) {
+			qglEnable( GL_ALPHA_TEST );
+			qglAlphaFunc( func, ref );
+		} else {
+			qglDisable( GL_ALPHA_TEST );
 		}
 	}
 

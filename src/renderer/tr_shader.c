@@ -2084,8 +2084,7 @@ static void CollapseMultitexture( int *stagecounter ) {
 	int stagenum;
 	int abits, bbits;
 	int astate, bstate;
-	int i, j, k;
-	vec4_t constants[2];
+	int i, j;
 	static mtexcollapse_t mtexBlends[] = {
 		{ GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO, MTENV_MODULATE },
 		{ GLS_SRCBLEND_ZERO | GLS_DSTBLEND_SRC_COLOR, MTENV_MODULATE },
@@ -2173,34 +2172,16 @@ static void CollapseMultitexture( int *stagecounter ) {
 		stage->multitextureEnv &= ~MTENV_MASK;
 		stage->multitextureEnv |= mtexBlends[i].multitextureEnv;
 
-		for ( j = 0; j < 2; j++ ) {
-			for ( k = 0; k < 4; k++ ) {
-				constants[j][k] = stage[j].constantColor[k];
-			}
-			for ( k = 0; k < 4; k++ ) {
-				constants[j][k] *= 1.0f / 255.0f;
-			}
-		}
-
-		switch ( stage->multitextureEnv & MTENV_MASK ) {
-		case MTENV_MODULATE:
-			constants[0][0] *= constants[1][0];
-			constants[0][1] *= constants[1][1];
-			constants[0][2] *= constants[1][2];
-			constants[0][3] *= constants[1][3];
-			break;
-		case MTENV_ADD:
-			for ( k = 0; k < 4; k++ ) {
-				constants[0][k] = ( constants[0][k] + constants[1][k] < 1.0f ) ? 1.0f : constants[0][k] + constants[1][k];
-			}
-			break;
-		default:
-			ri.Printf( PRINT_WARNING, "Unknown MT mode collapsing multitexture in '%s'\n", shader.name );
-			break;
-		}
-
+		// All four components belong to the surviving stage. Writing
+		// stage[j] here would also overwrite subsequent, unrelated passes.
 		for ( j = 0; j < 4; j++ ) {
-			stage[j].constantColor[j] = constants[0][j] * 255.0;
+			int a = stage[0].constantColor[j];
+			int b = stage[1].constantColor[j];
+			if ( ( stage->multitextureEnv & MTENV_MASK ) == MTENV_ADD ) {
+				stage->constantColor[j] = (byte)( a + b > 255 ? 255 : a + b );
+			} else {
+				stage->constantColor[j] = (byte)( a * b / 255 );
+			}
 		}
 
 		// make sure that lightmaps are in bundle 1 for 3dfx

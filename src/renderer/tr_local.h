@@ -1226,6 +1226,7 @@ void GL_Cull( int cullType );
 #define GLS_TEXENV_COMBINE4						0x00004000
 #define GLS_FOG									0x00008000
 #define GLS_ATEST_REF_BITS						0x00ff0000
+#define GLS_ATEST_FUNC_BITS						0x0f000000
 #define GLS_ATEST_GT_0							0x10000000
 #define GLS_ATEST_LT_80							0x20000000
 #define GLS_ATEST_GE_80							0x40000000

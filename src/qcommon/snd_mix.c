@@ -12,8 +12,11 @@ int      snd_linear_count;
 short*   snd_out;
 
 #ifdef ALICE_VITA
+#include "vita_pcm.h"
+_Static_assert( sizeof(portable_samplepair_t) == 2 * sizeof(int), "Vita stereo layout" );
 void S_WriteLinearBlastStereo16( void ) {
-	for ( int i = 0; i < snd_linear_count; ++i ) {
+	int i = VitaStore16( snd_out, snd_p, snd_linear_count );
+	for ( ; i < snd_linear_count; ++i ) {
 		int sample = snd_p[i] >> 8;
 		snd_out[i] = sample > 32767 ? 32767 : sample < -32768 ? -32768 : sample;
 	}
@@ -189,6 +192,12 @@ void S_PaintChannelFrom8( channel_t *ch, const sfx_t *sc, int count, int sampleO
 	samples = ( signed char * )sc->data + sampleOffset;
 	samp = &paintbuffer[ bufferOffset ];
 
+#ifdef ALICE_VITA
+	i = VitaMix8( (int *)samp, samples, count, leftvol, rightvol );
+	samples += i;
+	samp += i;
+	count -= i;
+#endif
 	while ( count & 3 ) {
 		data = *samples;
 		samp->left += data * leftvol;
@@ -226,6 +235,12 @@ void S_PaintChannelFrom16( channel_t *ch, const sfx_t *sc, int count, int sample
 	samples = ( short * )sc->data + sampleOffset;
 	samp = &paintbuffer[ bufferOffset ];
 
+#ifdef ALICE_VITA
+	i = VitaMix16( (int *)samp, samples, count, leftvol, rightvol );
+	samples += i;
+	samp += i;
+	count -= i;
+#endif
 	while ( count & 3 ) {
 		data = *samples;
 		samp->left += (data * leftvol)>>8;
@@ -251,6 +266,10 @@ void S_PaintChannelFrom16( channel_t *ch, const sfx_t *sc, int count, int sample
 	}
 }
 
+#ifdef ALICE_VITA_VERIFY_MIX
+#include "../../vita/pcm_verify.h"
+#endif
+
 /*
 ===================
 S_PaintChannels
@@ -264,6 +283,9 @@ void S_PaintChannels( int endtime ) {
 	int		ltime, count;
 	int		sampleOffset;
 
+#ifdef ALICE_VITA_VERIFY_MIX
+	VerifyVitaPCM();
+#endif
 	snd_vol = s_volume->value*256;
 
 //Com_Printf ("%i to %i\n", s_paintedtime, endtime);

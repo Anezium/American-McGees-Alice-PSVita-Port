@@ -361,6 +361,7 @@ to overflow.
 void RB_BeginSurface( shader_t *shader, int fogNum ) {
 #ifdef ALICE_VITA
 	R_VitaFaceBegin();
+	rbVitaSuffix.pending = 0;
 #endif
 	tess.numIndexes = 0;
 	tess.numVertexes = 0;
@@ -425,6 +426,18 @@ static int DirectTexCoords( const textureBundle_t *bundle ) {
 static int R_VitaWhitePass( const shaderStage_t *p ) {
 	return p->rgbGen == CGEN_IDENTITY && !p->adjustColorsForFog &&
 	       ( p->alphaGen == AGEN_IDENTITY || p->alphaGen == AGEN_SKIP );
+}
+
+// Every stage must read the source geometry exclusively in DrawElements.
+// Generated UVs, per-vertex modulation, deformations, projections, fog and
+// debug overlays still need ordinary client arrays.
+int RB_VitaWhiteBaseOnly( void ) {
+	if ( tess.currentStageIteratorFunc == RB_StageIteratorLightmappedMultitextureUnfogged )
+		return 1;
+	const shaderStage_t *p = tess.xstages[0];
+	return !tess.fogNum && tess.numPasses == 1 && p && !tess.xstages[1] &&
+	       R_VitaWhitePass(p) && DirectTexCoords(&p->bundle[0]) == 0 &&
+	       DirectTexCoords(&p->bundle[1]) == 1;
 }
 
 static void R_VitaBasePass( const shaderStage_t *stage ) {

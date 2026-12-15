@@ -414,6 +414,8 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
     int repeat = same && rbVitaStageVertices;
     int faces = rbVitaFaces.pass && src == tess.indexes && count == tess.numIndexes && R_VitaFaceOnly();
     unsigned hi;
+    if (rbVitaSuffix.pending && (!faces || s.portalEnabled))
+        RB_VitaCopyPending();
     if (repeat) hi = rbVitaStageVertices - 1;
     else if (faces && R_VitaFaceUsesLast()) hi = tess.numVertexes - 1;
     else hi = highest_index(src, count);
@@ -436,6 +438,17 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
                  sizeof(tess.xyz[0]) == 16 && s.xyz.data == (byte *)tess.xyz;
     int resident = padded && faces ? face_stream(nv, count, stride,
         color, uv, white, repeat, &v, &idx) : 0;
+    if (rbVitaSuffix.pending) {
+#ifdef ALICE_VITA_VERIFY_STREAM
+        static unsigned fast, slow, moved;
+        if (resident == 2) { ++fast; moved += tess.numVertexes - rbVitaSuffix.initialV; } else ++slow;
+        if (!((fast+slow) % 4096)) ri.Printf(PRINT_ALL, "DEFER: hot=%u cold=%u vertices=%u\n", fast, slow, moved);
+        RB_VitaCopyPending();
+#else
+        if (resident != 2) RB_VitaCopyPending();
+        else rbVitaSuffix.pending = 0;
+#endif
+    }
     if (!resident) stream(nv, count, stride, &v, &idx, repeat);
     if (idx && resident != 2) stream_indices(idx, src, count);
     rbVitaStageVertices = same ? nv : 0;

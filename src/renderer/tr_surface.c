@@ -6,6 +6,7 @@
 #include "tr_vita_grid.h"
 
 vitaFaceBatch_t rbVitaFaces;
+vitaSuffix_t rbVitaSuffix;
 #endif
 
 /*
@@ -840,12 +841,78 @@ static inline void R_VitaFaceQuad( const srfSurfaceFace_t *surf, const unsigned 
 	}
 }
 
+static inline void R_VitaCopyFace( const srfSurfaceFace_t *surf, int nv, int ni, int needsNormal ) {
+	const unsigned *idx = (const unsigned *)((const byte *)surf + surf->ofsIndices);
+	if ( surf->numPoints == 4 && surf->numIndices == 6 ) {
+		R_VitaFaceQuad( surf, idx, nv, ni, needsNormal );
+	} else {
+		R_VitaFaceIndices( tess.indexes + ni, idx, surf->numIndices, nv );
+		R_VitaFaceVertices( surf->numPoints, surf->points[0], needsNormal ? surf->plane.normal : NULL,
+		                    tess.xyz + nv, tess.normal + nv, tess.texCoords + nv,
+		                    tess.vertexColors + nv, NULL, 0 );
+	}
+}
+
+// A miss, a different vertex format or a portal always materializes the
+// deferred suffix in the original order before reading client arrays.
+void RB_VitaCopyPending( void ) {
+	int nv = rbVitaSuffix.initialV, ni = rbVitaSuffix.initialI;
+	const int needsNormal = tess.shader->needsNormal || tess.shader->needsLighting ||
+	                        tr.refdef.num_dlights;
+	for ( int i = rbVitaSuffix.pending; i < rbVitaFaces.count; ++i ) {
+		const srfSurfaceFace_t *surf = (const srfSurfaceFace_t *)rbVitaFaces.faces[i];
+		R_VitaCopyFace( surf, nv, ni, needsNormal );
+		nv += surf->numPoints;
+		ni += surf->numIndices;
+	}
+	rbVitaSuffix.pending = 0;
+}
+
+// Only defer the tail of a complete, single-shader batch. The first face
+// is already in tess. A flush or a mixed sort key uses the normal path.
+static int R_VitaDeferSuffix( const drawSurf_t *draw, int count ) {
+	if ( count < 3 || draw[0].sort != draw[2].sort || !R_VitaFaceOnly() ||
+	     backEnd.viewParms.isPortal || backEnd.projection2D || tess.shader == tr.shadowShader ||
+	     tess.dlightBits || r_showtris->integer || r_shownormals->integer ||
+	     !RB_VitaWhiteBaseOnly() ) return 0;
+	int nv = tess.numVertexes, ni = tess.numIndexes;
+	int first = rbVitaFaces.count, n = 0;
+	unsigned sort = draw[0].sort;
+	for ( ; n < count && draw[n].sort == sort; ++n ) {
+		const srfSurfaceFace_t *face = draw[n].surface;
+		if ( first+n == VITA_FACE_LIMIT || *(const surfaceType_t *)face != SF_FACE ||
+		     !face->vitaProjection || face->dlightBits[backEnd.smpFrame] ||
+		     face->numPoints >= SHADER_MAX_VERTEXES - nv ||
+		     face->numIndices >= SHADER_MAX_INDEXES - ni ) return 0;
+		rbVitaFaces.faces[first+n] = (uintptr_t)face;
+		nv += face->numPoints;
+		ni += face->numIndices;
+	}
+	if ( nv < 24 || !ni ||
+	     !( ((const srfSurfaceFace_t *)draw[n-1].surface)->vitaProjection & VITA_FACE_USES_LAST ) )
+		return 0;
+	// A sprite may override its sort key. Otherwise a different shader
+	// index always ends this batch, before the next surface is read.
+	if ( n < count && ( *(const surfaceType_t *)draw[n].surface == SF_SPRITE ||
+	                     !( (draw[n].sort ^ sort) >> QSORT_SHADERNUM_SHIFT ) ) )
+		return 0;
+	rbVitaSuffix.pending = first;
+	rbVitaSuffix.initialV = tess.numVertexes;
+	rbVitaSuffix.initialI = tess.numIndexes;
+	rbVitaFaces.count = first + n;
+	rbVitaFaces.vertices = tess.numVertexes = nv;
+	rbVitaFaces.indices = tess.numIndexes = ni;
+	return n;
+}
+
 // Extend the already selected face batch across identical sort keys.
 // Stop before any overflow so RB_SurfaceFace performs the normal flush
 // at the same boundary. Per-vertex light IDs are never read by this
 // renderer. The accumulated tess.dlightBits still drives projection.
 int RB_VitaFaceRun( const drawSurf_t *draw, int count ) {
 	if ( count <= 0 || rb_surfaceTable[SF_FACE] != (void (*)(void *))RB_SurfaceFace ) return 0;
+	int deferred = R_VitaDeferSuffix( draw, count );
+	if ( deferred ) return deferred;
 	const unsigned sort = draw[0].sort;
 	int nv = tess.numVertexes, ni = tess.numIndexes;
 	int lit = tess.dlightBits;
@@ -868,7 +935,6 @@ int RB_VitaFaceRun( const drawSurf_t *draw, int count ) {
 			__builtin_prefetch( next->points, 0, 1 );
 			__builtin_prefetch( (const byte *)next + next->ofsIndices, 0, 1 );
 		}
-		const unsigned *idx = (const unsigned *)((const byte *)surf + surf->ofsIndices);
 		if ( (unsigned)faces < VITA_FACE_LIMIT && surf->vitaProjection ) {
 			rbVitaFaces.faces[faces++] = (uintptr_t)surf;
 		} else if ( faces >= 0 ) {
@@ -876,14 +942,7 @@ int RB_VitaFaceRun( const drawSurf_t *draw, int count ) {
 			rbVitaFaces.indices = ni;
 			faces = -1;
 		}
-		if ( surf->numPoints == 4 && surf->numIndices == 6 ) {
-			R_VitaFaceQuad( surf, idx, nv, ni, needsNormal );
-		} else {
-			R_VitaFaceIndices( tess.indexes + ni, idx, surf->numIndices, nv );
-			R_VitaFaceVertices( surf->numPoints, surf->points[0], needsNormal ? surf->plane.normal : NULL,
-			                    tess.xyz + nv, tess.normal + nv, tess.texCoords + nv,
-			                    tess.vertexColors + nv, NULL, 0 );
-		}
+		R_VitaCopyFace( surf, nv, ni, needsNormal );
 		ni += surf->numIndices;
 		nv += surf->numPoints;
 		lit |= surf->dlightBits[backEnd.smpFrame];

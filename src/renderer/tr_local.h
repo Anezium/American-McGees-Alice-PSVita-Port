@@ -1425,6 +1425,10 @@ void RB_CheckOverflow( int verts, int indexes );
 extern void ( *rb_surfaceTable[SF_NUM_SURFACE_TYPES] )( void * );
 #ifdef ALICE_VITA
 int RB_VitaFaceRun( const drawSurf_t *draw, int count );
+typedef struct { int pending, initialV, initialI; } vitaSuffix_t;
+extern vitaSuffix_t rbVitaSuffix;
+int RB_VitaWhiteBaseOnly( void );
+void RB_VitaCopyPending( void );
 #endif
 
 void RB_StageIteratorGeneric( void );

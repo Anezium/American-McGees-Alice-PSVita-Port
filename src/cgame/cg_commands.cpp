@@ -1785,6 +1785,16 @@ qboolean ClientGameCommandManager::TempModelRealtimeEffects( ctempmodel_t *p, fl
 	return qtrue;
 }
 
+// Models, trails and attached emitters can inspect the complete transform.
+// Only a standalone billboard can rely entirely on the camera's basis.
+static inline bool TempModelUsesAxis( const ctempmodel_t *p ) {
+#ifdef ALICE_VITA
+	return p->spriteAxes != 0;
+#else
+	return true;
+#endif
+}
+
 qboolean ClientGameCommandManager::LerpTempModel( refEntity_t *newEnt, ctempmodel_t *p, float frac ) {
 	int i, j;
 
@@ -1829,7 +1839,8 @@ qboolean ClientGameCommandManager::LerpTempModel( refEntity_t *newEnt, ctempmode
 	if ( p->cgd.flags2 & T2_PARALLEL ) {
 		Vector v1 = p->cgd.origin - cg.refdef.vieworg;
 		vectoangles( v1, p->cgd.angles );
-		AnglesToAxis( p->cgd.angles, newEnt->axis );
+		if ( TempModelUsesAxis( p ) )
+			AnglesToAxis( p->cgd.angles, newEnt->axis );
 	} else if ( ( p->cgd.flags & ( T_ALIGN | T_RANDOMROLL | T_PARENTLINK | T_HARDLINK ) ) || ( p->cgd.flags2 & T2_AMOVE ) ) {
 		// Lerp axis
 		for ( i = 0; i < 3; i++ ) {
@@ -3447,7 +3458,9 @@ qboolean ClientGameCommandManager::TempModelPhysics( ctempmodel_t *p, float ftim
 	float   dot;
 
 	VectorCopy( p->ent.origin, p->lastEnt.origin );
-	AxisCopy( p->ent.axis, p->lastEnt.axis );
+	if ( TempModelUsesAxis( p ) ) {
+		AxisCopy( p->ent.axis, p->lastEnt.axis );
+	}
 
 	p->cgd.createTime = p->cgd.createTime;
 	dtime = ( cg.time - p->cgd.createTime );
@@ -3529,7 +3542,10 @@ qboolean ClientGameCommandManager::TempModelPhysics( ctempmodel_t *p, float ftim
 
 	// Convert to axis
 	if ( ( p->cgd.flags & ( T_ALIGN | T_RANDOMROLL | T_PARENTLINK | T_HARDLINK | T_ANGLES ) ) || ( p->cgd.flags2 & T2_AMOVE ) ) {
-		AnglesToAxis( tempangles, p->ent.axis );
+		// Still advance the random stream, angular motion and constraints.
+		// A view-facing sprite uses none of the resulting basis in either pose.
+		if ( TempModelUsesAxis( p ) )
+			AnglesToAxis( tempangles, p->ent.axis );
 	}
 
 	// Only do real collision if necessary
@@ -3723,7 +3739,8 @@ void ClientGameCommandManager::AddTempModels( void ) {
 			mstime = cg.time - p->lastPhysicsTime;
 
 			// Check for physics
-			physics_rate = 1000 / p->cgd.physicsRate; // Physics rate in milliseconds
+			// Default emitter frequency. ARMv7-A calls a helper for integer division.
+			physics_rate = p->cgd.physicsRate == 10 ? 100 : 1000 / p->cgd.physicsRate;
 
 			// Avoid large jumps in time
 			if ( mstime > physics_rate * 2 ) {
@@ -3796,7 +3813,9 @@ void ClientGameCommandManager::AddTempModels( void ) {
 
 		newEnt.scale = p->ent.scale;
 		memcpy( newEnt.shaderRGBA, p->ent.shaderRGBA, 4 );
-		AxisCopy( p->ent.axis, newEnt.axis );
+		if ( TempModelUsesAxis( p ) ) {
+			AxisCopy( p->ent.axis, newEnt.axis );
+		}
 		VectorCopy( p->ent.origin, newEnt.origin );
 
 		// Lerp the tempmodel
@@ -3812,7 +3831,8 @@ void ClientGameCommandManager::AddTempModels( void ) {
 		newEnt.reType = p->ent.reType;
 		newEnt.shaderTime = p->ent.shaderTime;
 
-		AnimateTempModel( p, newEnt.origin, &newEnt );
+		if ( p->cgd.tikihandle >= 0 )
+			AnimateTempModel( p, newEnt.origin, &newEnt );
 
 		newEnt.anim = p->ent.anim;
 		newEnt.frame = p->ent.frame;
@@ -3836,7 +3856,8 @@ void ClientGameCommandManager::AddTempModels( void ) {
 			}
 		}
 
-		OtherTempModelEffects( p, newEnt.origin, &newEnt );
+		if ( p->number != -1 )
+			OtherTempModelEffects( p, newEnt.origin, &newEnt );
 
 		// Add to the ref
 		if ( p->cgd.flags & T_DLIGHT ) {

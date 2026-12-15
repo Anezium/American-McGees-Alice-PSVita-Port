@@ -983,6 +983,35 @@ void G_ExitLevel( void ) {
 	Director.PlayerNotReady();
 }
 
+#ifdef ALICE_VITA
+// This is the no-work case of G_RunEntity. A Think can change every
+// other input, including inuse and movetype, so always dispatch it.
+// Preserve send-once processing, debug drawing and g_timeents outside.
+static inline bool G_VitaIdleEntity( const Entity *ent ) {
+	const gentity_t *state = ent->edict;
+	if ( !state->inuse ) return true;
+	const int flags = ent->flags;
+	if ( flags & (FL_THINK | FL_POSTTHINK) ) return false;
+	if ( state->s.parent != ENTITYNUM_NONE || (flags & (FL_IMMOBILE | FL_PARTIAL_IMMOBILE)) ) return true;
+	return ent->movetype == MOVETYPE_NONE || ent->movetype == MOVETYPE_STATIONARY ||
+	       ent->movetype == MOVETYPE_WALK;
+}
+
+// Hint only. A callback can remove or replace the next entity. The loop
+// still reloads level.next_edict and its live object after each callback.
+static inline void G_VitaHintEntity( gentity_t *next ) {
+	if ( next && next != &active_edicts ) {
+		__builtin_prefetch( &next->next, 0, 1 );
+		__builtin_prefetch( &next->s.parent, 0, 1 );
+		Entity *ent = next->entity;
+		if ( ent ) {
+			__builtin_prefetch( &ent->flags, 0, 1 );
+			__builtin_prefetch( &ent->movetype, 0, 1 );
+		}
+	}
+}
+#endif
+
 /*
 ================
 G_RunFrame
@@ -1065,6 +1094,9 @@ void G_RunFrame( int levelTime, int frameTime ) {
 			assert( edict->entity );
 
 			level.next_edict = edict->next;
+#ifdef ALICE_VITA
+			G_VitaHintEntity( level.next_edict );
+#endif
 
 			// Paranoia - It's a way of life
 			assert( num <= MAX_GENTITIES );
@@ -1083,7 +1115,13 @@ void G_RunFrame( int levelTime, int frameTime ) {
 					if ( g_timeents->value <= ( end - start ) ) {
 						gi.DebugPrintf( "%d: '%s'(%d) : %d\n", level.framenum, ent->targetname.c_str(), ent->entnum, end - start );
 					}
-				} else {
+				}
+#ifdef ALICE_VITA
+				else if ( !G_VitaIdleEntity( ent ) )
+#else
+				else
+#endif
+				{
 					G_RunEntity( ent );
 				}
 

@@ -44,6 +44,7 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/garden2.bsp", "sound/character/cheshire_cat/disappear.wav" },
 		{ "maps/garden3.bsp", "sound/ambience/special/quake2.wav" },
 		{ "maps/centipede1.bsp", "sound/character/antlion/anl_idleroar.wav" },
+		{ "maps/centipede2.bsp", "sound/character/shared/soft_land.wav" },
 		{ "maps/wchess1.bsp", "sound/ambience/special/slow scrape.wav" },
 		{ "maps/funhouse.bsp", "sound/ambience/special/suck_1.wav" },
 		{ "maps/funhouse.bsp", "sound/ambience/special/suck_2.wav" },

@@ -1444,6 +1444,7 @@ void RB_CalcRotateTexCoords( float degsPerSecond, float *st )
 #ifdef ALICE_VITA
 #include "tr_vita_tiki.h"
 #include "tr_vita_skin.h"
+#include "tr_vita_pose.h"
 #endif
 
 void RB_LerpTikiVertexes( tikiSurface_t *surf, tikiSurface_t *oldsurf, tikiFrame_t *frame, tikiFrame_t *oldframe,
@@ -2001,7 +2002,11 @@ void RB_SkelMesh( skelSurface_t *surf ) {
 	int				boneIndex;
 	vec3_t			tempVert, temp;
 #endif
+#ifdef ALICE_VITA
+	int				collapse[VITA_SKEL_COLLAPSE];
+#else
 	int				collapse[4800];
+#endif
 
 	tiki = backEnd.currentEntity->e.tiki;
 	skelmodel = TIKI_GetSkel( tiki->skelIndex );
@@ -2069,8 +2074,11 @@ void RB_SkelMesh( skelSurface_t *surf ) {
 
 		v = (skelVertex_t *) ((byte *)surf + surf->ofsVerts);
 #ifdef ALICE_VITA
-		R_VitaSkinVertices( v, bones, tiki_scale, render_count, tess.xyz + baseVertex,
-		                    tess.normal + baseVertex, tess.texCoords + baseVertex );
+		if ( !R_VitaReadPose( v, bones, tiki_scale, render_count, tess.xyz + baseVertex,
+		                      tess.normal + baseVertex, tess.texCoords + baseVertex ) ) {
+			R_VitaSkinVertices( v, bones, tiki_scale, render_count, tess.xyz + baseVertex,
+			                    tess.normal + baseVertex, tess.texCoords + baseVertex );
+		}
 #endif
 #if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_SKIN)
 		for ( i = 0; i < render_count; i++ ) {

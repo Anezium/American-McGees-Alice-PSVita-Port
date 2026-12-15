@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#pragma once
+#include <psp2/kernel/threadmgr.h>
+#include <stdatomic.h>
+
+// The command's skeleton palette and packed meshes are immutable until
+// RB_RenderDrawSurfList returns. Work on a private destination while
+// the main thread draws the world. A late or oversized request takes
+// the ordinary synchronous path. Neither path waits for the other to
+// produce a particular mesh, and no data crosses a view boundary.
+enum { POSE_LIMIT = 8192, POSE_REQUESTS = 96, VITA_SKEL_COLLAPSE = 4800 };
+typedef struct {
+	const skelVertex_t *vertices;
+	const skelBoneCache_t *bones;
+	float scale;
+	int count, base;
+} vitaRequest_t;
+
+static struct {
+	SceUID worker, gate, done;
+	int initialized, pending;
+	int count;
+	vitaRequest_t jobs[POSE_REQUESTS];
+	atomic_int available;
+	atomic_int published;
+	vec4_t xyz[POSE_LIMIT], normals[POSE_LIMIT];
+	vec2_t uv[POSE_LIMIT][2];
+#ifdef ALICE_VITA_VERIFY_SKIN
+	unsigned runs, total, hits, misses, recovered, covering;
+#endif
+} prep;
+
+static int R_VitaPrepThread( SceSize size, void *unused ) {
+	(void)size; (void)unused;
+	for (;;) {
+		if ( sceKernelWaitSema( prep.gate, 1, NULL ) < 0 ) return -1;
+		int n = atomic_exchange_explicit( &prep.published, 0, memory_order_acquire );
+		if ( n < 0 ) return 0;
+		for ( int i = 0; i < n; ++i ) {
+			const vitaRequest_t *job = &prep.jobs[i];
+			R_VitaSkinVertices( job->vertices, job->bones, job->scale, job->count,
+							   prep.xyz + job->base, prep.normals + job->base, prep.uv + job->base );
+			atomic_store_explicit( &prep.available, i + 1, memory_order_release );
+		}
+		if ( sceKernelSignalSema( prep.done, 1 ) < 0 ) return -1;
+	}
+}
+
+static void R_VitaStartPrep( void ) {
+	if ( prep.initialized ) return;
+	prep.initialized = 1;
+	prep.worker = -1;
+	prep.gate = sceKernelCreateSema( "AlicePoseNew", 0, 0, 1, NULL );
+	prep.done = sceKernelCreateSema( "AlicePoseEnd", 0, 0, 1, NULL );
+	if ( prep.gate >= 0 && prep.done >= 0 )
+		prep.worker = sceKernelCreateThread( "AlicePose", R_VitaPrepThread, 0x10000104, 65536, 0, 0, NULL );
+	if ( prep.worker >= 0 && sceKernelStartThread( prep.worker, 0, NULL ) >= 0 ) return;
+	if ( prep.worker >= 0 ) sceKernelDeleteThread( prep.worker );
+	if ( prep.gate >= 0 ) sceKernelDeleteSema( prep.gate );
+	if ( prep.done >= 0 ) sceKernelDeleteSema( prep.done );
+	prep.worker = -1;
+}
+
+void RB_VitaJoinSkin( void ) {
+	if ( !prep.pending ) return;
+	// A worker failure must not block a level transition indefinitely.
+	unsigned timeout = 10000000;
+	int wait = sceKernelWaitSema( prep.done, 1, &timeout );
+	prep.pending = 0;
+	if ( wait < 0 || atomic_load_explicit( &prep.available, memory_order_acquire ) != prep.count )
+		ri.Error( ERR_FATAL, "Skeletal worker failed to drain" );
+#ifdef ALICE_VITA_VERIFY_SKIN
+	if ( ++prep.runs % 180 == 1 )
+		ri.Printf( PRINT_ALL, "SKIN: batches=%u total=%u hits=%u misses=%u served=%u offered=%u\n", prep.runs,
+			prep.total, prep.hits, prep.misses, prep.recovered, prep.covering );
+#endif
+}
+
+void RB_VitaStopSkin( void ) {
+	if ( !prep.initialized ) return;
+	RB_VitaJoinSkin();
+	if ( prep.worker >= 0 ) {
+		unsigned timeout = 10000000;
+		atomic_store_explicit( &prep.published, -1, memory_order_release );
+		if ( sceKernelSignalSema( prep.gate, 1 ) < 0 || sceKernelWaitThreadEnd( prep.worker, NULL, &timeout ) < 0 )
+			ri.Error( ERR_FATAL, "Bone worker failed to stop" );
+		sceKernelDeleteThread( prep.worker );
+		sceKernelDeleteSema( prep.gate );
+		sceKernelDeleteSema( prep.done );
+	}
+	prep.initialized = 0;
+}
+
+void RB_VitaQueueSkin( const drawSurf_t *surfs, int n ) {
+	RB_VitaJoinSkin();
+	if ( r_showskel->integer || backEnd.refdef.num_entities < 1 ) return;
+	R_VitaStartPrep();
+	if ( prep.worker < 0 ) return;
+	prep.count = 0;
+	int used = 0;
+	for ( int i = 0; i < n && prep.count < POSE_REQUESTS; ++i ) {
+		// The entity field matches R_DecomposeSort.
+		int entity = (surfs[i].sort >> QSORT_ENTITYNUM_SHIFT) & 1023;
+		if ( entity == ENTITYNUM_WORLD || entity >= backEnd.refdef.num_entities ||
+			 *(const surfaceType_t *)surfs[i].surface != SF_SKEL_MESH ) continue;
+		const trRefEntity_t *ent = &backEnd.refdef.entities[entity];
+		const skelSurface_t *surf = surfs[i].surface;
+		if ( !ent->e.tiki || ent->e.bonestart < 0 || ent->e.bonestart >= TIKI_Skel_boneindex ) continue;
+		float lod = backEnd.viewParms.isPortal ? ent->portal_lodpercentage : ent->lodpercentage;
+		int count = lod * surf->numVerts;
+		if ( count < surf->minLod ) count = surf->minLod;
+		if ( count > surf->numVerts || surf->numVerts > VITA_SKEL_COLLAPSE ) count = surf->numVerts;
+		if ( count < 48 || count > POSE_LIMIT - used ) continue;
+		prep.jobs[prep.count++] = (vitaRequest_t) {
+			(const skelVertex_t *)((const byte *)surf + surf->ofsVerts),
+			&TIKI_Skel_Bones[ent->e.bonestart], ent->e.scale * ent->e.tiki->load_scale,
+			count, used
+		};
+		used += count;
+	}
+	if ( used < 256 ) return;
+	// Acquire the next immutable list in the worker. It publishes only a
+	// complete prefix, so the reader never touches a partial mesh.
+	atomic_store_explicit( &prep.available, 0, memory_order_relaxed );
+	atomic_store_explicit( &prep.published, prep.count, memory_order_release );
+	if ( sceKernelSignalSema( prep.gate, 1 ) < 0 ) return;
+	prep.pending = 1;
+#ifdef ALICE_VITA_VERIFY_SKIN
+	prep.covering += used;
+#endif
+}
+
+static int R_VitaReadPose( const skelVertex_t *v, const skelBoneCache_t *b, float scale, int count,
+							vec4_t *xyz, vec4_t *normals, vec2_t (*uv)[2] ) {
+#ifdef ALICE_VITA_VERIFY_SKIN
+	prep.total += count;
+#endif
+	if ( !prep.pending || count < 48 ) return 0;
+	int ready = atomic_load_explicit( &prep.available, memory_order_acquire );
+	for ( int i = 0; i < ready; ++i ) {
+		const vitaRequest_t *job = &prep.jobs[i];
+		if ( job->vertices != v || job->bones != b || job->count != count ||
+			 memcmp(&job->scale, &scale, sizeof(scale)) ) continue;
+		memcpy( xyz, prep.xyz + job->base, count * sizeof(*xyz) );
+		memcpy( normals, prep.normals + job->base, count * sizeof(*normals) );
+		const vec2_t (*src)[2] = prep.uv + job->base;
+		for ( int k = 0; k < count; ++k ) vst1_f32( uv[k][0], vld1_f32(src[k][0]) );
+#ifdef ALICE_VITA_VERIFY_SKIN
+		++prep.hits;
+		prep.recovered += count;
+#endif
+		return 1;
+	}
+#ifdef ALICE_VITA_VERIFY_SKIN
+	++prep.misses;
+#endif
+	return 0;
+}

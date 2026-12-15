@@ -1401,6 +1401,12 @@ typedef struct shaderCommands_s {
 
 extern shaderCommands_t tess;
 
+#ifdef ALICE_VITA
+void RB_VitaQueueSkin( const drawSurf_t *surfs, int n );
+void RB_VitaJoinSkin( void );
+void RB_VitaStopSkin( void );
+#endif
+
 void RB_BeginSurface( shader_t *shader, int fogNum );
 void RB_EndSurface( void );
 void RB_CheckOverflow( int verts, int indexes );

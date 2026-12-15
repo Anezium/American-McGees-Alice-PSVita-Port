@@ -952,6 +952,12 @@ void Com_Error( int code, const char *fmt, ... ) {
 		Sys_Error( "recursive error after: %s", com_errorMessage );
 	}
 	com_errorEntered = qtrue;
+#ifdef ALICE_VITA
+	// A drop may jump over the normal end-of-view barrier. Finish
+	// reading the skeleton before disconnect can clear the hunk.
+	extern void RB_VitaJoinSkin( void );
+	RB_VitaJoinSkin();
+#endif
 
 	va_start (argptr,fmt);
 	_vsnprintf (com_errorMessage,sizeof(com_errorMessage)-1,fmt,argptr);

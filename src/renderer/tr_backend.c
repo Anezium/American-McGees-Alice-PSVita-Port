@@ -847,7 +847,13 @@ const void	*RB_DrawSurfs( const void *data ) {
 	backEnd.refdef = cmd->refdef;
 	backEnd.viewParms = cmd->viewParms;
 
+#ifdef ALICE_VITA
+	RB_VitaQueueSkin( cmd->drawSurfs, cmd->numDrawSurfs );
+#endif
 	RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
+#ifdef ALICE_VITA
+	RB_VitaJoinSkin();
+#endif
 
 	return (const void *)(cmd + 1);
 }

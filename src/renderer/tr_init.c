@@ -1040,6 +1040,9 @@ void RE_Shutdown( qboolean destroyWindow ) {
 
 	if ( tr.registered ) {
 		R_SyncRenderThread();
+#ifdef ALICE_VITA
+		RB_VitaStopSkin();
+#endif
 		R_ShutdownCommandBuffers();
 		R_DeleteTextures();
 		GLimp_Suspend();

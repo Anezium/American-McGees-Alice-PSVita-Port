@@ -537,6 +537,27 @@ void RE_EndRegistration( void ) {
 	}
 
 	R_FreeUnusedImages();
+#ifdef ALICE_VITA
+	// Load pixels only, once the previous map's images are gone. Keep all
+	// model, shader and TIKI registrations in their original gameplay order.
+	// These explicit map stages use mipmaps, picmip, no force32bit and REPEAT.
+	if ( tr.world && !Q_stricmp( tr.world->name, "maps/qlair.bsp" ) ) {
+		static const char *const names[] = {
+			"textures/special/rsmoke_02.tga", // rsmoke2 through rsmoke4
+			"textures/special/rsmoke_03.tga",
+			"textures/special/rsmoke_04.tga",
+			"textures/decals/ice_splotch.tga", // boojum_impact_decal
+			"models/fx/icewall/skin01.tga"     // powerups/iceblock2
+		};
+		// At the image limit R_CreateImage fails even if there are holes.
+		// Leave room for later requests or use ordinary on-demand loading.
+		const int count = (int)( sizeof( names ) / sizeof( names[0] ) );
+		if ( tr.numImages < MAX_DRAWIMAGES - count ) {
+			for ( i = 0; i < count; ++i )
+				R_FindImageFile( names[i], qtrue, qtrue, qfalse, GL_REPEAT );
+		}
+	}
+#endif
 	GLimp_Suspend();
 }
 

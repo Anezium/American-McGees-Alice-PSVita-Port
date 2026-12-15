@@ -44,6 +44,16 @@ SAMPLE(RB_SkelMesh, (void *surface), (surface), skel)
 SAMPLE(RB_TikiMesh, (void *surface), (surface), mesh)
 SAMPLE(RB_EndSurface, (void), (), batch)
 SAMPLE(RB_StageIteratorSky, (void), (), sky)
+SAMPLE(RB_BeginSurface, (shader_t *shader, int fog), (shader, fog), begin)
+SAMPLE(R_Sphere_SetupEntity, (void), (), light)
+SAMPLE(R_TransformDlights, (int n, dlight_t *dl, orientationr_t *basis), (n, dl, basis), transform)
+SAMPLE(R_RotateForEntity, (const trRefEntity_t *e, const viewParms_t *view, orientationr_t *basis), (e, view, basis), orient)
+SAMPLE(R_DrawLensFlares, (void), (), flares)
+SAMPLE(RB_RenderFlares, (void), (), flares)
+SAMPLE(RB_ShadowFinish, (void), (), shadow)
+SAMPLE(GLimp_EndFrame, (void), (), swap)
+SAMPLE(RE_AddRefEntityToScene, (const refEntity_t *ent), (ent), add_entity)
+SAMPLE(RE_AddRefSpriteToScene, (const refEntity_t *ent), (ent), add_sprite)
 SAMPLE(CG_ProcessSnapshots, (void), (), snapshot)
 SAMPLE(CG_PredictPlayerState, (void), (), predict)
 SAMPLE(CG_AddPacketEntities, (void), (), entities)
@@ -61,6 +71,9 @@ static SurfaceFn surface[SF_NUM_SURFACE_TYPES];
         unsigned start = sceKernelGetProcessTimeLow(); \
         surface[name](p); \
         vita_cost.field += sceKernelGetProcessTimeLow() - start; \
+        if (name == SF_SPRITE) ++vita_cost.count_sprite; \
+        if (name == SF_FACE) ++vita_cost.count_face; \
+        if (name == SF_GRID) ++vita_cost.count_grid; \
     }
 TRACE_SURFACE(SF_FACE, face)
 TRACE_SURFACE(SF_GRID, grid)

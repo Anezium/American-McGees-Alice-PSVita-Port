@@ -189,11 +189,16 @@ static int measure_frame( void ) {
 		if ( cost->count )
 			Com_Printf( "DETAIL: i=%u brush=%u tiki=%u skel=%u mesh=%u batch=%u sky=%u draw=%u n=%u "
 			            "snapshot=%u predict=%u entities=%u temp=%u marks=%u beams=%u "
-			            "face=%u grid=%u tris=%u poly=%u sprite=%u pack=%u\n",
+			            "face=%u grid=%u tris=%u poly=%u sprite=%u pack=%u "
+			            "begin=%u light=%u transform=%u orient=%u flares=%u shadow=%u swap=%u "
+			            "added=%u addedsp=%u nsprite=%u nface=%u ngrid=%u\n",
 			            i, cost->brush, cost->tiki, cost->skel, cost->mesh, cost->batch,
 			            cost->sky, cost->draw, cost->count,
 			            cost->snapshot, cost->predict, cost->entities, cost->temp, cost->marks, cost->beams,
-			            cost->face, cost->grid, cost->triangles, cost->poly, cost->sprite, cost->pack );
+			            cost->face, cost->grid, cost->triangles, cost->poly, cost->sprite, cost->pack,
+			            cost->begin, cost->light, cost->transform, cost->orient, cost->flares, cost->shadow,
+			            cost->swap, cost->add_entity, cost->add_sprite,
+			            cost->count_sprite, cost->count_face, cost->count_grid );
 	}
 	return 1;
 }

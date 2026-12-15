@@ -802,6 +802,70 @@ void CM_TraceThroughTree( traceWork_t *tw, int num, float p1f, float p2f, vec3_t
 //======================================================================
 
 
+#ifdef ALICE_VITA
+// Whenever a split sends the full incoming segment to both sides, the
+// scalar walk still interpolates with 0 and 1. In float, a+(b-a) need
+// not equal b. Check both endpoints once, including signs of zero.
+static int CM_VitaUncutEndpoints( const traceWork_t *tw ) {
+	for ( int i = 0; i < 3; ++i ) {
+		float a = tw->start[i], b = tw->end[i];
+		float delta = b - a;
+		if ( !(fabsf(delta) <= 65536.f) ) return 0;
+		float lo = a + 0.f * delta, hi = a + 1.f * delta;
+		if ( memcmp( &lo, &a, sizeof(a) ) || memcmp( &hi, &b, sizeof(b) ) ) return 0;
+	}
+	return 1;
+}
+
+// Root box sweeps only. Pending siblings all have exactly the original
+// endpoints and [0,1] fractions. Delegate any clipped subtree, including
+// the first uncertain split, to the ordinary recursive walk.
+static void CM_VitaUncutSweep( traceWork_t *tw ) {
+	int num = 0, depth = 0, checked = 0;
+	int pending[24];
+	for ( ;; ) {
+		while ( num >= 0 ) {
+			const cNode_t *node = &cm.nodes[num];
+			const cplane_t *plane = node->plane;
+			float a, b, offset;
+			if ( plane->type < 3 ) {
+				int i = plane->type;
+				a = tw->start[i] - plane->dist;
+				b = tw->end[i] - plane->dist;
+				offset = tw->extents[i];
+			} else {
+				if ( CM_VitaSeparate( &tw->query, &cm.traceBounds[num] ) ) goto next;
+				a = DotProduct( plane->normal, tw->start ) - plane->dist;
+				b = DotProduct( plane->normal, tw->end ) - plane->dist;
+				offset = 2048;
+			}
+			if ( a >= offset + 1 && b >= offset + 1 ) {
+				num = node->children[0];
+				continue;
+			}
+			if ( a < -offset - 1 && b < -offset - 1 ) {
+				num = node->children[1];
+				continue;
+			}
+			if ( (a != b && !CM_VitaFullSplit( a, b, offset )) ||
+			     depth == (int)(sizeof(pending) / sizeof(pending[0])) ||
+			     (!checked && !CM_VitaUncutEndpoints( tw )) ) {
+				CM_TraceThroughTree( tw, num, 0, 1, tw->start, tw->end );
+				goto next;
+			}
+			checked = 1;
+			int side = a < b;
+			pending[depth++] = node->children[side ^ 1];
+			num = node->children[side];
+		}
+		CM_TraceToLeaf( tw, &cm.leafs[-1-num] );
+	next:
+		if ( !depth || tw->trace.fraction <= 0 ) return;
+		num = pending[--depth];
+	}
+}
+#endif
+
 /*
 ==================
 CM_BoxTrace
@@ -985,8 +1049,10 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 			int root = 0;
 #ifdef ALICE_VITA
 			root = CM_MotionRoot( &tw );
+			if ( tw.useNodeBounds == 1 ) CM_VitaUncutSweep( &tw );
+			else
 #endif
-			CM_TraceThroughTree( &tw, root, 0, 1, tw.start, tw.end );
+				CM_TraceThroughTree( &tw, root, 0, 1, tw.start, tw.end );
 #ifdef ALICE_VITA_VERIFY_TRACES
 			if ( tw.useNodeBounds ) {
 				trace_t candidate = tw.trace;

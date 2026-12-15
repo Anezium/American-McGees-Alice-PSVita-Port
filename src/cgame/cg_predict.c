@@ -169,6 +169,15 @@ static int CG_MissesBounds( const bodySweep_t *s, const vec3_t origin,
 	return 0;
 }
 
+// Require simultaneous separation for brushes (CM_TransformedBoxTrace),
+// facet sweeps (CM_VitaMissesPatch), and positions. Keep the two distinct
+// float evaluation orders. A larger Pmove window is conservative as well.
+static inline int CG_OutsidePatchAxis( float a, float b, float extent, float lo, float hi ) {
+	if ( !( a >= -131072.f && b <= 131072.f && a <= b ) ) return 0;
+	return ( b < lo - extent - 1 && b < lo - (extent + 1) && b + extent < lo ) ||
+	       ( a > hi + extent + 1 && a > hi + (extent + 1) && a - extent > hi );
+}
+
 // Clip handles for inline BSP models are their model indices. Never use
 // a cached pose. Queries run both before and after entity interpolation.
 static int CG_InlineMiss( int model, int mask, const bodySweep_t *s,
@@ -192,9 +201,18 @@ static int CG_InlineMiss( int model, int mask, const bodySweep_t *s,
 		if ( !isfinite( angles[ROLL] ) ) return 0;
 		axis = 0;
 	} else {
+		if ( cgs.inlineClips[model].valid == 2 ) {
+			for ( int k = 0; k < 3; ++k )
+				if ( CG_OutsidePatchAxis( s->low[k] - origin[k], s->high[k] - origin[k], s->half[k],
+				         cgs.inlineClips[model].mins[k], cgs.inlineClips[model].maxs[k] ) ) return 1;
+			return 0;
+		}
 		return CG_MissesBounds( s, origin, cgs.inlineClips[model].mins, cgs.inlineClips[model].maxs );
 	}
-	int miss = CG_MissesAxis( s, origin, cgs.inlineClips[model].mins, cgs.inlineClips[model].maxs, axis );
+	int miss = cgs.inlineClips[model].valid == 2 ?
+		CG_OutsidePatchAxis( s->low[axis] - origin[axis], s->high[axis] - origin[axis], s->half[axis],
+				cgs.inlineClips[model].mins[axis], cgs.inlineClips[model].maxs[axis] ) :
+		CG_MissesAxis( s, origin, cgs.inlineClips[model].mins, cgs.inlineClips[model].maxs, axis );
 #ifdef ALICE_VITA_VERIFY_TRACES
 	static unsigned probes, removed;
 	removed += miss;

@@ -3,6 +3,8 @@
 #include "cm_local.h"
 #ifdef ALICE_VITA
 #include "cm_vita_tree.h"
+#include "cm_patch.h"
+#include <float.h>
 #endif
 
 // to allow boxes to be treated as brush models, we allocate
@@ -712,11 +714,50 @@ clipHandle_t	CM_InlineModel( int index ) {
 }
 
 #ifdef ALICE_VITA
+// Registration-only bounds for cgame. Mixed leaves need both the
+// *final* facet planes for sweeps and the patch box for position tests.
+// Missing axial planes deliberately leave the relevant side unbounded.
+// This does not enable the separate brush-only shortcut inside CM.
+static int CM_ClientPatchBounds( const cLeaf_t *leaf, vec3_t mins, vec3_t maxs, int *contents ) {
+	if ( !leaf->numLeafSurfaces ) return 0;
+	VectorSet( mins, FLT_MAX, FLT_MAX, FLT_MAX );
+	VectorSet( maxs, -FLT_MAX, -FLT_MAX, -FLT_MAX );
+	*contents = 0;
+	for ( int i = 0; i < leaf->numLeafBrushes; ++i ) {
+		const cbrush_t *brush = cm.brushes + cm.leafbrushes[leaf->firstLeafBrush + i];
+		if ( !brush->axialBounds ) return 0;
+		*contents |= brush->contents;
+		for ( int k = 0; k < 3; ++k ) {
+			float lo = brush->bounds[0][k], hi = brush->bounds[1][k];
+			if ( !( lo >= -65536 && hi <= 65536 && lo <= hi ) ) return 0;
+			if ( lo < mins[k] ) mins[k] = lo;
+			if ( hi > maxs[k] ) maxs[k] = hi;
+		}
+	}
+	for ( int i = 0; i < leaf->numLeafSurfaces; ++i ) {
+		const cPatch_t *patch = cm.surfaces[cm.leafsurfaces[leaf->firstLeafSurface + i]];
+		if ( !patch || !patch->pc || !patch->pc->numFacets ) return 0;
+		*contents |= patch->contents;
+		for ( int k = 0; k < 3; ++k ) {
+			float lo = patch->pc->sweep[0][k], hi = patch->pc->sweep[1][k];
+			float a = patch->pc->bounds[0][k], b = patch->pc->bounds[1][k];
+			if ( !( lo >= -FLT_MAX && hi <= FLT_MAX && lo <= hi &&
+			        a >= -131072.f && b <= 131072.f && a <= b ) ) return 0;
+			if ( a < lo ) lo = a;
+			if ( b > hi ) hi = b;
+			if ( lo < mins[k] ) mins[k] = lo;
+			if ( hi > maxs[k] ) maxs[k] = hi;
+		}
+	}
+	return 2;  // CG_InlineMiss must apply the patch-specific magnitude guard.
+}
+
 // Export the same brush bounds used by CM_TransformedBoxTrace, once
 // during cgame registration. Renderer bounds can omit invisible clips.
 int CM_InlineTraceBounds( int index, vec3_t mins, vec3_t maxs, int *contents ) {
 	const cmodel_t *model = CM_ClipHandleToModel( CM_InlineModel( index ) );
-	if ( !index || !model->traceBounded ) return 0;
+	if ( !index ) return 0;
+	if ( !model->traceBounded ) return CM_ClientPatchBounds( &model->leaf, mins, maxs, contents );
 	VectorCopy( model->traceMin, mins );
 	VectorCopy( model->traceMax, maxs );
 	*contents = 0;

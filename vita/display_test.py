@@ -65,7 +65,7 @@ def main():
     previous = 0
     capture_at = int(os.getenv("CAPTURE_AT", "0"))
     frames = set()
-    timed = os.getenv("BOOT_TRIAL", "").startswith("trace-")
+    timed = os.getenv("BOOT_TRIAL", "").startswith(("trace-", "tour-"))
     try:
         with Popen(sys.argv[2:]) as guest:
             while True:

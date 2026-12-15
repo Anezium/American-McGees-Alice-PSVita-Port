@@ -114,8 +114,8 @@ unsigned gxm_display_time(unsigned submission) {
 // Start the simulation on the display clock. Sample controls *after* waiting.
 // If the last frame already consumed two refreshes, carry on immediately.
 // Loading screens, timedemos and the GL reference keep the engine limiter.
-int gxm_pace(int active) {
-    if (!active || !g.initialized) {
+int gxm_pace(unsigned refreshes) {
+    if (!refreshes || !g.initialized) {
         g.pacing = 0;
         return 0;
     }
@@ -123,13 +123,13 @@ int gxm_pace(int active) {
     uint64_t before = sceKernelGetProcessTimeWide();
 #endif
     unsigned now = sceDisplayGetVcount();
-    unsigned elapsed = g.pacing ? now - g.frame_vcount : 1;
-    if (elapsed < 2 && sceDisplayWaitVblankStartMulti(2 - elapsed) < 0) {
+    unsigned elapsed = g.pacing ? now - g.frame_vcount : refreshes - 1;
+    if (elapsed < refreshes && sceDisplayWaitVblankStartMulti(refreshes - elapsed) < 0) {
         g.pacing = 0;
         return 0;
     }
     g.frame_vcount = sceDisplayGetVcount();
-    g.pacing = 1;
+    g.pacing = refreshes;
 #ifdef ALICE_DEVICE_TEST
     frame_start = sceKernelGetProcessTimeWide();
     idle_us = frame_start - before;
@@ -184,7 +184,7 @@ static void display(const void *payload) {
     int rc = 0;
     unsigned now = sceDisplayGetVcount();
     unsigned age = now - flip->started;
-    if (flip->paced && g.display_paced && age < 2) {
+    if (flip->paced == 2 && g.display_paced == 2 && age < 2) {
         if (g.early < 8) ++g.early;
         if (now == g.display_vcount && (!age || g.early < 8))
             rc = sceDisplayWaitVblankStart();

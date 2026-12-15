@@ -18,10 +18,17 @@
 unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
 extern void Vita_OpenLog( void );
 extern unsigned Vita_PresentCount( void );
+#ifdef ALICE_DEVICE_TEST
+static int target = 30;
+#endif
 
 int Vita_FrameLimit( int fps, int fallback ) {
 #ifdef ALICE_NATIVE_GXM
-	if ( gxm_pace( fps == 30 && cls.state == CA_ACTIVE && cl.snap.valid ) )
+#ifdef ALICE_DEVICE_TEST
+	fps = target;
+#endif
+	int period = fps == 30 ? 2 : (fps == 60 ? 1 : 0);
+	if ( gxm_pace( cls.state == CA_ACTIVE && cl.snap.valid ? period : 0 ) )
 		return 1;
 #endif
 	return fallback;
@@ -54,33 +61,56 @@ static void startup_clocks( void ) {
 
 #ifdef ALICE_DEVICE_TEST
 // Time completed engine frames, not GPU commands or the simulation clock.
-static unsigned intervals[1024], sampleCount;
-static GxmTiming timing[1024];
-static VitaFrameCost costs[1024];
+enum { MAX_SAMPLES = 1280 };
+static unsigned intervals[MAX_SAMPLES], sampleCount;
+static GxmTiming timing[MAX_SAMPLES];
+static VitaFrameCost costs[MAX_SAMPLES];
 static uint64_t activeStart, previous;
 static int exercise, trial;
-static unsigned motionCount;
+static unsigned motionCount, lastPresent, segment;
+static char *pending;
 static struct { unsigned msec; vec3_t pos, view; } motion[26];
+
+// One process can visit several real levels. Drain before each transition,
+// measure each level independently, and take input through the real pad path.
+static void next_segment( char map[MAX_QPATH] ) {
+	char *name = pending;
+	pending = strchr( name, ',' );
+	if ( pending ) *pending++ = '\0';
+	target = 30;
+	if ( !strncmp( name, "60-", 3 ) ) {
+		target = 60;
+		name += 3;
+	}
+	int trace = !strncmp( name, "trace-", 6 );
+	if ( trace ) name += 6;
+	exercise = !strncmp( name, "walk-", 5 );
+	if ( exercise ) name += 5;
+	size_t n = strspn( name, "abcdefghijklmnopqrstuvwxyz0123456789_" );
+	if ( !n || n >= MAX_QPATH - 9 || name[n] || segment >= 48 )
+		Sys_Error( "Invalid benchmark segment" );
+	Q_strncpyz( map, name, MAX_QPATH );
+	Vita_TraceDetails( trace );
+	lastPresent = motionCount = sampleCount = 0;
+	activeStart = previous = 0;
+	++segment;
+}
 
 static void read_scenario( char map[MAX_QPATH] ) {
 	SceUID fd = sceIoOpen( VITA_DATA_DIR "/bench-map", SCE_O_RDONLY, 0 );
 	if ( fd < 0 )
 		return;
-	char request[512] = {0};
+	static char request[1024];
 	int bytes = sceIoRead( fd, request, sizeof( request ) );
 	sceIoClose( fd );
 	if ( bytes <= 0 || bytes >= (int)sizeof( request ) || memchr( request, 0, bytes ) )
 		Sys_Error( "Invalid benchmark request size" );
 	trial = Vita_TrialInit( request, map );
 	if ( trial ) return;
-	int offset = !strncmp( request, "trace-", 6 ) ? 6 : 0;
-	Vita_TraceDetails( offset != 0 );
-	exercise = !strncmp( request + offset, "walk-", 5 );
-	if ( exercise ) offset += 5;
-	if ( bytes <= offset || bytes - offset >= MAX_QPATH - 9 ||
-	     strspn( request + offset, "abcdefghijklmnopqrstuvwxyz0123456789_" ) != bytes - offset )
-		Sys_Error( "Invalid benchmark level name" );
-	Q_strncpyz( map, request + offset, MAX_QPATH );
+	pending = request;
+	if ( !strncmp( request, "tour-", 5 ) ) pending += 5;
+	else if ( strchr( request, ',' ) ) Sys_Error( "Expected a single level" );
+	next_segment( map );
 }
 
 // Feed the regular pad translation and local game commands. Never teleport
@@ -112,7 +142,6 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 }
 
 static int measure_frame( void ) {
-	static unsigned lastPresent;
 	unsigned presented = Vita_PresentCount();
 	uint64_t now = sceKernelGetProcessTimeWide();
 	if ( !activeStart ) {
@@ -197,6 +226,11 @@ static int run_engine( SceSize length, void *arg ) {
 	Com_Init( startup );
 	Sys_Print( "VITA: S_Init\n" );
 	S_Init( qtrue );
+#ifdef ALICE_DEVICE_TEST
+start_segment:
+	if ( segment )
+		Com_Printf( "SEGMENT: id=%u target=%d walk=%d\n", segment, target, exercise );
+#endif
 	if ( map[0] ) {
 		Com_Printf( "VITA: starting map %s\n", map );
 		Cbuf_AddText( va( "map %s\n", map ) );
@@ -259,6 +293,12 @@ static int run_engine( SceSize length, void *arg ) {
 		if ( !presented )
 			Sys_Error( "No display submissions" );
 		Com_Printf( "VITA: %u frames complete, %u presents, %d snapshots\n", frame, presented, snapshots );
+#ifdef ALICE_DEVICE_TEST
+		if ( pending ) {
+			next_segment( map );
+			goto start_segment;
+		}
+#endif
 		S_Shutdown( qtrue );
 		Sys_Quit();
 	}

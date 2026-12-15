@@ -54,6 +54,8 @@ typedef struct worldSector_s {
 	struct worldSector_s	*children[2];
 #ifdef ALICE_VITA
 	areaBox_t *boxes;
+	areaBox_t *suffix;
+	unsigned firstBlock, blockCount;
 #endif
 #if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_AREA)
 	svEntity_t	*entities;
@@ -65,6 +67,72 @@ typedef struct worldSector_s {
 
 worldSector_t	sv_worldSectors[AREA_NODES];
 int			sv_numworldSectors;
+
+#ifdef ALICE_VITA
+// New links are prepended. Consequently any survivors of the list at
+// level start form an ordered suffix. Filter this suffix in runs of 32,
+// never the moving prefix. No edict or game pointer survives a reset.
+typedef struct {
+	unsigned mask[3][9], live;
+	unsigned short ids[32];
+} areaBlock_t;
+static areaBlock_t areaBlocks[(MAX_GENTITIES + 15) / 16];
+static unsigned short areaSlots[MAX_GENTITIES];
+static int areaIndexed;
+
+// Monotone (including across zero), with 8 repeating bins. The ninth
+// means "any", also used for non-finite, inverted or very large queries.
+static unsigned SV_AreaBin( float lo, float hi ) {
+	if ( !(lo >= -32768 && hi <= 32768 && lo <= hi) ) return 8;
+	int a = (int)lo >> 8, b = (int)hi >> 8;
+	return b - a <= 1 ? (unsigned)a & 7u : 8;
+}
+
+static void SV_IndexBox( areaBlock_t *block, int bit, const areaBox_t *box ) {
+	int id = box - areaBoxes;
+	unsigned mask = 1u << bit;
+	block->ids[bit] = id;
+	block->live |= mask;
+	areaSlots[id] = 1 + (block - areaBlocks) * 32 + bit;
+	for ( int k = 0; k < 3; ++k ) {
+		float lo = box->absmin[k], hi = box->absmax[k];
+		int first = 0, last = 7;
+		if ( lo >= -32768 && hi <= 32768 && lo <= hi ) {
+			// A query starting one bin below may reach our first bin.
+			first = ((int)lo >> 8) - 1;
+			last = (int)hi >> 8;
+			if ( last - first > 7 ) last = first + 7;
+		}
+		for ( int b = first; b <= last; ++b )
+			block->mask[k][(unsigned)b & 7u] |= mask;
+		block->mask[k][8] |= mask;
+	}
+}
+
+static void SV_IndexAreas( void ) {
+	unsigned next = 0;
+	for ( int i = 0; i < sv_numworldSectors; ++i ) {
+		worldSector_t *node = &sv_worldSectors[i];
+		areaBox_t *box = node->boxes;
+		int n = 0;
+		while ( box && n < 16 ) { box = box->next; ++n; }
+		if ( n < 16 ) continue;
+
+		// ceil(n / 32) <= n / 16 for n >= 16. Each linked entity
+		// belongs to exactly one sector.
+		node->firstBlock = next;
+		box = node->suffix = node->boxes;
+		while ( box ) {
+			areaBlock_t *block = &areaBlocks[next++];
+			memset( block, 0, sizeof(*block) );
+			for ( int b = 0; box && b < 32; ++b, box = box->next )
+				SV_IndexBox( block, b, box );
+		}
+		node->blockCount = next - node->firstBlock;
+	}
+	areaIndexed = 1;
+}
+#endif
 
 
 /*
@@ -151,6 +219,8 @@ void SV_ClearWorld( void ) {
 	memset( sv_worldSectors, 0, sizeof(sv_worldSectors) );
 #ifdef ALICE_VITA
 	memset( areaBoxes, 0, sizeof(areaBoxes) );
+	memset( areaSlots, 0, sizeof(areaSlots) );
+	areaIndexed = 0;
 #endif
 	sv_numworldSectors = 0;
 
@@ -191,6 +261,13 @@ void SV_UnlinkEntity( gentity_t *gEnt ) {
 
 #ifdef ALICE_VITA
 	areaBox_t *box = &areaBoxes[ent - sv.svEntities];
+	unsigned slot = areaSlots[box - areaBoxes];
+	if ( slot ) {
+		--slot;
+		areaBlocks[slot >> 5].live &= ~(1u << (slot & 31));
+		areaSlots[box - areaBoxes] = 0;
+		if ( box == ws->suffix ) ws->suffix = box->next;
+	}
 	if ( box->incoming ) {
 		*box->incoming = box->next;
 		if ( box->next ) box->next->incoming = box->incoming;
@@ -396,7 +473,56 @@ typedef struct {
 	const float	*maxs;
 	int			*list;
 	int			count, maxcount;
+#ifdef ALICE_VITA
+	unsigned bin[3];
+#endif
 } areaParms_t;
+
+#ifdef ALICE_VITA
+static inline int SV_AreaHit( const areaBox_t *box, const areaParms_t *ap ) {
+	return !( box->absmin[0] > ap->maxs[0] || box->absmin[1] > ap->maxs[1] ||
+	          box->absmin[2] > ap->maxs[2] || box->absmax[0] < ap->mins[0] ||
+	          box->absmax[1] < ap->mins[1] || box->absmax[2] < ap->mins[2] );
+}
+
+static int SV_AreaSuffix( const worldSector_t *node, areaParms_t *ap ) {
+	const areaBlock_t *block = &areaBlocks[node->firstBlock];
+#ifdef ALICE_VITA_VERIFY_AREA
+	const areaBox_t *sequential = node->suffix;
+	static unsigned checked, full, tested;
+#endif
+	for ( unsigned b = 0; b < node->blockCount; ++b, ++block ) {
+		unsigned hits = block->live & block->mask[0][ap->bin[0]] &
+		                block->mask[1][ap->bin[1]] & block->mask[2][ap->bin[2]];
+#ifdef ALICE_VITA_VERIFY_AREA
+		full += __builtin_popcount( block->live );
+		tested += __builtin_popcount( hits );
+#endif
+		while ( hits ) {
+			int id = block->ids[__builtin_ctz( hits )];
+			hits &= hits - 1;
+			if ( !SV_AreaHit( &areaBoxes[id], ap ) ) continue;
+#ifdef ALICE_VITA_VERIFY_AREA
+			while ( sequential && !SV_AreaHit( sequential, ap ) ) sequential = sequential->next;
+			if ( sequential != &areaBoxes[id] ) Com_Error( ERR_FATAL, "Vita filtered area order" );
+			sequential = sequential->next;
+#endif
+			if ( ap->count == ap->maxcount ) {
+				Com_Printf( "SV_AreaEntities: MAXCOUNT\n" );
+				return 0;
+			}
+			ap->list[ap->count++] = id;
+		}
+	}
+#ifdef ALICE_VITA_VERIFY_AREA
+	for ( ; sequential; sequential = sequential->next )
+		if ( SV_AreaHit( sequential, ap ) ) Com_Error( ERR_FATAL, "Vita filtered area missing box" );
+	if ( !( ++checked & 8191u ) )
+		Com_Printf( "SECTOR PROOF: suffixes=%u full=%u tested=%u\n", checked, full, tested );
+#endif
+	return 1;
+}
+#endif
 
 
 /*
@@ -427,7 +553,8 @@ void SV_AreaEntities_r( worldSector_t *node, areaParms_t *ap ) {
 	}
 	if ( ref ) Com_Error( ERR_FATAL, "Missing Vita area link" );
 #endif
-	for ( const areaBox_t *gcheck = node->boxes; gcheck; gcheck = gcheck->next ) {
+	for ( const areaBox_t *gcheck = node->boxes; gcheck != node->suffix; gcheck = gcheck->next ) {
+		if ( !SV_AreaHit( gcheck, ap ) ) continue;
 #else
 	svEntity_t	*check, *next;
 	gentity_t *gcheck;
@@ -436,7 +563,6 @@ void SV_AreaEntities_r( worldSector_t *node, areaParms_t *ap ) {
 		next = check->nextEntityInWorldSector;
 
 		gcheck = SV_GEntityForSvEntity( check );
-#endif
 
 		if ( gcheck->absmin[0] > ap->maxs[0]
 		|| gcheck->absmin[1] > ap->maxs[1]
@@ -447,6 +573,7 @@ void SV_AreaEntities_r( worldSector_t *node, areaParms_t *ap ) {
 			continue;
 		}
 
+#endif
 		if ( ap->count == ap->maxcount ) {
 			Com_Printf ("SV_AreaEntities: MAXCOUNT\n");
 			return;
@@ -459,6 +586,10 @@ void SV_AreaEntities_r( worldSector_t *node, areaParms_t *ap ) {
 #endif
 		ap->count++;
 	}
+
+#ifdef ALICE_VITA
+	if ( node->suffix && !SV_AreaSuffix( node, ap ) ) return;
+#endif
 
 	if (node->axis == -1) {
 		return;		// terminal node
@@ -487,6 +618,10 @@ int SV_AreaEntities( const vec3_t mins, const vec3_t maxs, int *entityList, int 
 	ap.count = 0;
 	ap.maxcount = maxcount;
 
+#ifdef ALICE_VITA
+	if ( !areaIndexed && sv.state == SS_GAME ) SV_IndexAreas();
+	for ( int k = 0; k < 3; ++k ) ap.bin[k] = SV_AreaBin( mins[k], maxs[k] );
+#endif
 	SV_AreaEntities_r( sv_worldSectors, &ap );
 
 	return ap.count;

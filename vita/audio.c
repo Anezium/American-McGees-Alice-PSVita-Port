@@ -192,6 +192,9 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/skool2.bsp", "sound/item/pickup.wav" },
 		{ "maps/skool2.bsp", "sound/character/gnome/elder/vo/go1016.wav" },
 		{ "maps/skool2.bsp", "sound/ambience/special/door_flip.wav" },
+		// The two observatory cues can play together after returning from the gym.
+		{ "maps/skool1.bsp", "sound/character/gnome/elder/vanish.wav" },
+		{ "maps/skool1.bsp", "sound/ambience/special/observatory_lift.wav" },
 	};
 	unsigned start = Sys_Milliseconds(), loaded = 0, bytes = 0;
 	for ( unsigned i = 0; i < sizeof( cues ) / sizeof( cues[0] ); ++i ) {

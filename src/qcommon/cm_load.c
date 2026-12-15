@@ -74,6 +74,19 @@ CMod_LoadSubmodels
 #ifdef ALICE_VITA
 // Only use a bound proven by the six planes the trace clips against.
 // Curved meshes and other plane layouts keep the full trace.
+static int CM_VitaAxialBounds( const cbrush_t *brush ) {
+	if ( brush->numsides < 6 ) return 0;
+	for ( int j = 0; j < 6; ++j ) {
+		const cplane_t *plane = brush->sides[j].plane;
+		int axis = j / 2;
+		if ( plane->signbits != (j & 1 ? 0 : (1 << axis)) ) return 0;
+		for ( int k = 0; k < 3; ++k ) {
+			if ( plane->normal[k] != ( k == axis ? (j & 1 ? 1 : -1) : 0 ) ) return 0;
+		}
+	}
+	return 1;
+}
+
 static void CM_VitaBoundModel( cmodel_t *model ) {
 	const cLeaf_t *leaf = &model->leaf;
 	model->traceBounded = 0;
@@ -83,13 +96,7 @@ static void CM_VitaBoundModel( cmodel_t *model ) {
 	}
 	for ( int i = 0; i < leaf->numLeafBrushes; ++i ) {
 		const cbrush_t *brush = cm.brushes + cm.leafbrushes[leaf->firstLeafBrush + i];
-		if ( brush->numsides < 6 ) return;
-		for ( int j = 0; j < 6; ++j ) {
-			const cplane_t *plane = brush->sides[j].plane;
-			for ( int k = 0; k < 3; ++k ) {
-				if ( plane->normal[k] != ( k == j / 2 ? (j & 1 ? 1 : -1) : 0 ) ) return;
-			}
-		}
+		if ( !brush->axialBounds ) return;
 		for ( int k = 0; k < 3; ++k ) {
 			float lo = brush->bounds[0][k], hi = brush->bounds[1][k];
 			if ( !( lo >= -65536 && hi <= 65536 && lo <= hi ) ) return;
@@ -265,6 +272,9 @@ void CMod_LoadBrushes( gamelump_t *l ) {
 		out->contents = cm.shaders[ out->shaderNum ].contentFlags;
 
 		CM_BoundBrush( out );
+#ifdef ALICE_VITA
+		out->axialBounds = CM_VitaAxialBounds( out );
+#endif
 	}
 
 	for( i = 0; i < cm.numLeafBrushes; i++ ) {
@@ -709,6 +719,9 @@ void CM_InitBoxHull (void)
 	box_planes = &cm.planes[cm.numPlanes];
 
 	box_brush = &cm.brushes[cm.numBrushes];
+#ifdef ALICE_VITA
+	box_brush->axialBounds = 0;
+#endif
 	box_brush->numsides = 6;
 	box_brush->sides = cm.brushsides + cm.numBrushSides;
 	box_brush->contents = CONTENTS_BODY;

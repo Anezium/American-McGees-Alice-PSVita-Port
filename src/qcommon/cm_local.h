@@ -49,6 +49,9 @@ typedef struct {
 	int			numsides;
 	cbrushside_t	*sides;
 	int			checkcount;		// to avoid repeated testings
+#ifdef ALICE_VITA
+	int			axialBounds;	// sides 0..5 describe -X,+X,-Y,+Y,-Z,+Z
+#endif
 } cbrush_t;
 
 typedef struct {

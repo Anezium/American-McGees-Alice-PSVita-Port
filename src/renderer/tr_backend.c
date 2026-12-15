@@ -1,4 +1,7 @@
 #include "tr_local.h"
+#ifdef ALICE_VITA_VERIFY_LIGHTS
+#include <stddef.h>
+#endif
 
 backEndData_t	*backEndData[SMP_FRAMES];
 backEndState_t	backEnd;
@@ -728,7 +731,30 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		}
 
 		if ( backEnd.currentEntity->e.tiki && shader->needsLighting ) {
-			R_Sphere_SetupEntity();
+#ifdef ALICE_VITA
+			// Reuse only sphere lighting within one draw list. The entity
+			// switch clears the function. Grid lighting temporarily changes
+			// sphereOrigin and debug modes emit geometry on each call.
+			if ( backEnd.sphereLightFunc && (backEnd.currentEntity->e.renderfx & (RF_INVISIBLE | RF_EXTRALIGHT)) &&
+			     !r_light_lines->integer && !r_light_sun_line->integer ) {
+#ifdef ALICE_VITA_VERIFY_LIGHTS
+				byte state[offsetof(backEndState_t, streamStartVertex) - offsetof(backEndState_t, sphereAmbient)];
+				vec3_t dir;
+				const byte *lighting = (const byte *)&backEnd + offsetof(backEndState_t, sphereAmbient);
+				memcpy( state, lighting, sizeof(state) );
+				VectorCopy( backEnd.currentEntity->lightDir, dir );
+				R_Sphere_SetupEntity();
+				for ( unsigned p = 0; p < sizeof(state); ++p )
+					if ( state[p] != lighting[p] )
+						ri.Error( ERR_FATAL, "Lighting changed on %d at %u (%u/%u): radius %.3f fx=%x lights=%d shader=%s", entityNum, p, state[p], lighting[p], backEnd.sphereRadius, backEnd.currentEntity->e.renderfx, backEnd.numSphereLights, shader->name );
+				if ( memcmp( dir, backEnd.currentEntity->lightDir, sizeof(dir) ) )
+					ri.Error( ERR_FATAL, "Light direction changed between surfaces for entity %d", entityNum );
+#endif
+			} else
+#endif
+			{
+				R_Sphere_SetupEntity();
+			}
 		}
 
 		if ( *( surfaceType_t * )drawSurf->surface == SF_SPRITE ) {

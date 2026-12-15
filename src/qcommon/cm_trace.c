@@ -13,7 +13,7 @@ typedef struct {
 } worldRay_t;
 static worldRay_t worldRays[1024];
 #ifdef ALICE_VITA_VERIFY_TRACES
-static unsigned verifiedRays, verifiedBounds;
+static unsigned verifiedRays, verifiedBounds, verifiedBrushMisses;
 #endif
 
 void CM_ClearWorldRays( void ) {
@@ -21,6 +21,8 @@ void CM_ClearWorldRays( void ) {
 	if ( verifiedRays || verifiedBounds )
 		Com_Printf( "CM PROOF: rays=%u bounds=%u\n", verifiedRays, verifiedBounds );
 	verifiedRays = verifiedBounds = 0;
+	if ( verifiedBrushMisses ) Com_Printf( "CM PROOF: brushMisses=%u\n", verifiedBrushMisses );
+	verifiedBrushMisses = 0;
 #endif
 	memset( worldRays, 0, sizeof(worldRays) );
 }
@@ -431,6 +433,23 @@ void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 	}
 }
 
+#ifdef ALICE_VITA
+// Repeat only the cheap outside-plane test, in the same precision and
+// subtraction order as CM_TraceThroughBrush. Expanding the ray's bounds
+// instead could round the wrong way at the epsilon threshold. Never use
+// this for capsules or unverified boxes.
+static inline int CM_VitaBrushMiss( const traceWork_t *tw, const cbrush_t *b ) {
+	if ( sphere.use || !b->axialBounds ) return 0;
+	for ( int i = 0; i < 3; ++i ) {
+		float lo = b->bounds[0][i] - tw->size[1][i];
+		float hi = b->bounds[1][i] - tw->size[0][i];
+		if ( lo > tw->start[i] && lo - tw->end[i] >= SURFACE_CLIP_EPSILON ) return 1;
+		if ( hi < tw->start[i] && tw->end[i] - hi >= SURFACE_CLIP_EPSILON ) return 1;
+	}
+	return 0;
+}
+#endif
+
 void CM_TraceToLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 	int			k;
 	int			brushnum;
@@ -451,6 +470,19 @@ void CM_TraceToLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 			continue;
 		}
 
+#ifdef ALICE_VITA
+		if ( CM_VitaBrushMiss( tw, b ) ) {
+#ifdef ALICE_VITA_VERIFY_TRACES
+			trace_t before;
+			memcpy( &before, &tw->trace, sizeof(before) );
+			CM_TraceThroughBrush( tw, b );
+			if ( memcmp( &before, &tw->trace, sizeof(before) ) )
+				Com_Error( ERR_FATAL, "Vita brush bound missed brush %d", brushnum );
+			++verifiedBrushMisses;
+#endif
+			continue;
+		}
+#endif
 		CM_TraceThroughBrush( tw, b );
 		if ( !tw->trace.fraction ) {
 			return;

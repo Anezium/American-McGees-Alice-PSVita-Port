@@ -549,6 +549,14 @@ void CL_InitCGame( void ) {
 	// read these from the card while trying to present its notification.
 	re.RegisterShaderNoMip( "notification_dialog.tga" );
 	re.RegisterShaderNoMip( "ui/quicksavecam/quicksavecam" );
+	// The retry screen switches six static UI slots to these immutable
+	// tiles at once. Keep their images resident via normal 2D handles.
+	// The slot bindings and user thumbnails remain under UI control.
+	for ( int i = 0; i < 6; ++i ) {
+		char tile[] = "ui/load/loadA";
+		tile[sizeof(tile) - 2] += i;
+		re.RegisterShaderNoMip( tile );
+	}
 #endif
 	CL_UpdateLoadingScreen();
 	// we will send a usercmd this frame, which

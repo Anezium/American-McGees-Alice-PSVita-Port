@@ -170,7 +170,7 @@ void __wrap_Com_Frame(void) {
 extern void __real_Sys_Print(const char *msg);
 // Developer-only heartbeats and save progress can block on the card for
 // several milliseconds. Retain them in the report. Keep errors synchronous.
-static char heartbeats[32768];
+static char heartbeats[131072];
 static int progress_line(const char *msg) {
     static const char *const prefixes[] = {
         "GXM: present=", "Saving game...", "SV_ArchiveLevelFile()",

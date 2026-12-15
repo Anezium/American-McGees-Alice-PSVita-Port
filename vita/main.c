@@ -79,8 +79,11 @@ enum { MAX_SAMPLES = 1280 };
 static unsigned intervals[MAX_SAMPLES], sampleCount;
 static GxmTiming timing[MAX_SAMPLES];
 static VitaFrameCost costs[MAX_SAMPLES];
-static uint64_t activeStart, previous;
+static uint64_t activeStart, previous, windowStart;
+static unsigned cutSamples, deadSamples;
 static int exercise, fight, trial, firstServerTime, bridge, reachedClock, forest;
+static int descent;
+static unsigned bend;
 // Straight-line test input walks off the first ledge in some levels.
 // Follow a section of the entry route in both directions. The server
 // still owns movement, collision, damage and camera control.
@@ -102,7 +105,7 @@ static const struct routeLeg *leg;
 static int returning;
 static unsigned motionCount, lastPresent, segment;
 static char *pending;
-static struct { unsigned msec; vec3_t pos, view, actor; int health, boss, cut, actorNum, anim; } motion[41];
+static struct { unsigned msec; vec3_t pos, view, actor; int health, boss, cut, actorNum, anim; } motion[145];
 
 // One process can visit several real levels. Drain before each transition,
 // measure each level independently, and take input through the real pad path.
@@ -128,6 +131,8 @@ static void next_segment( char map[MAX_QPATH] ) {
 		Sys_Error( "No arena route for that map" );
 	bridge = fight && !strcmp(map, "hatter2");
 	forest = exercise && !strcmp(map, "wforest");
+	descent = exercise && !strcmp(map, "garden3");
+	bend = 0;
 	leg = NULL;
 	returning = 0;
 	if ( exercise )
@@ -136,7 +141,8 @@ static void next_segment( char map[MAX_QPATH] ) {
 	reachedClock = 0;
 	Vita_TraceDetails( trace );
 	lastPresent = motionCount = sampleCount = 0;
-	activeStart = previous = 0;
+	activeStart = previous = windowStart = 0;
+	cutSamples = deadSamples = 0;
 	++segment;
 }
 
@@ -198,6 +204,29 @@ static void face_opponent( SceCtrlData *pad ) {
 	// Track the airborne target without swinging the camera on each jump.
 	float pitch = -RAD2DEG(atan2f(actor->netorigin[2] - (bridge ? 0 : 64), range));
 	pad->ry = turn_stick( AngleSubtract(pitch, cl.snap.ps.viewangles[PITCH]) );
+}
+
+// Steer around the downhill turns in the marble chase. These are XY
+// steering goals only. The client handles all turning, sliding and impacts.
+static void run_descent( SceCtrlData *pad ) {
+	static const short path[][2] = {
+		{ -1730, 2070 }, { -1420, 2150 }, { -1110, 2100 }, { -875, 1850 },
+		{ -810, 1570 }, { -890, 1260 }, { -1090, 1040 }, { -1380, 985 },
+		{ -1660, 1010 }, { -1940, 1130 }, { -2140, 1330 }, { -2230, 1590 },
+		{ -2240, 1880 }, { -2110, 2160 }, { -1880, 2340 }, { -1580, 2500 },
+		{ -1220, 2610 }, { -900, 2820 }, { -640, 3060 }, { -380, 3010 },
+		{ -130, 2900 }, { 80, 2710 }, { 490, 2540 }
+	};
+	while ( bend < sizeof(path)/sizeof(path[0]) ) {
+		float x = path[bend][0] - cl.snap.ps.origin[0];
+		float y = path[bend][1] - cl.snap.ps.origin[1];
+		if ( x*x + y*y < 88*88 ) { ++bend; continue; }
+		float turn = AngleSubtract( cl.snap.ps.viewangles[YAW], RAD2DEG(atan2f(y, x)) );
+		pad->lx = stick_byte( 127*sinf(DEG2RAD(turn)) );
+		pad->ly = stick_byte( -127*cosf(DEG2RAD(turn)) );
+		pad->rx = turn_stick( turn );
+		return;
+	}
 }
 
 // Feed the regular pad translation and local game commands. Never teleport
@@ -262,9 +291,19 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 			pad->buttons |= SCE_CTRL_CROSS;
 		return;
 	}
-	unsigned ms = (unsigned)((sceKernelGetProcessTimeWide() - activeStart) / 1000);
-	if ( ms < 5000 )
+	if ( !windowStart ) {
+		// One regular skip request. On unskippable sequences keep
+		// waiting for player control, without opening the pause menu.
+		int elapsed = cl.snap.serverTime - firstServerTime;
+		if ( (cl.snap.ps.stats[STAT_CINEMATIC] & 1) && elapsed >= 1500 && elapsed < 1700 )
+			pad->buttons = SCE_CTRL_TRIANGLE;
 		return;
+	}
+	if ( descent ) {
+		run_descent( pad );
+		return;
+	}
+	unsigned ms = 5000 + (unsigned)((sceKernelGetProcessTimeWide() - windowStart) / 1000);
 	if ( leg ) {
 		if ( cl.snap.ps.stats[STAT_CINEMATIC] & 1 || cl.snap.ps.pm_type == PM_DEAD ) return;
 		float pos = cl.snap.ps.origin[leg->axis];
@@ -337,8 +376,21 @@ static int measure_frame( void ) {
 		}
 		++motionCount;
 	}
-	if ( now - activeStart >= warmup && presented != lastPresent ) {
+	// Some opening sequences last longer than the entire sampling window.
+	// Wait for normal controls before starting the walk or its stopwatch.
+	// A movie or a death that occurs afterwards remains in the results.
+	if ( !windowStart && now - activeStart >= warmup ) {
+		if ( exercise && !fight && (cl.snap.ps.stats[STAT_CINEMATIC] & 1) ) {
+			if ( now - activeStart > 120000000u )
+				Sys_Error( "No player control after the opening cinematic" );
+		} else {
+			windowStart = now;
+		}
+	}
+	if ( windowStart && presented != lastPresent ) {
 		if ( previous ) {
+			if ( cl.snap.ps.stats[STAT_CINEMATIC] & 1 ) ++cutSamples;
+			if ( cl.snap.ps.pm_type == PM_DEAD || cl.snap.ps.stats[STAT_HEALTH] <= 0 ) ++deadSamples;
 			costs[sampleCount] = vita_cost;
 			timing[sampleCount] = gxm_last_timing;
 			intervals[sampleCount++] = (unsigned)( now - previous );
@@ -346,7 +398,7 @@ static int measure_frame( void ) {
 		previous = now;
 	}
 	lastPresent = presented;
-	if ( now - activeStart < warmup + 20000000u && sampleCount < sizeof( intervals ) / sizeof( intervals[0] ) )
+	if ( (!windowStart || now - windowStart < 20000000u) && sampleCount < MAX_SAMPLES )
 		return 0;
 	if ( !sampleCount )
 		Sys_Error( "No active frame intervals" );
@@ -354,6 +406,8 @@ static int measure_frame( void ) {
 		Sys_Error( "Display queue failed" );
 	log_clocks( "end" );
 	Vita_TimeScene( 0 );
+	Com_Printf( "WINDOW: start_ms=%u samples=%u cut=%u dead=%u\n",
+	            (unsigned)((windowStart - activeStart) / 1000), sampleCount, cutSamples, deadSamples );
 	for ( unsigned i = 0; i < motionCount; ++i ) {
 		Com_Printf( "MOTION: ms=%u pos=%.2f,%.2f,%.2f view=%.2f,%.2f health=%d boss=%d cut=%d\n", motion[i].msec,
 		            motion[i].pos[0], motion[i].pos[1], motion[i].pos[2],
@@ -441,7 +495,7 @@ start_segment:
 			Sys_Print( "VITA: first Com_Frame returned\n" );
 		if ( map[0] ) {
 #ifdef ALICE_DEVICE_TEST
-			if ( frame > ( trial ? 24000 : 2400 ) )
+			if ( frame > ( trial ? 24000 : 9600 ) )
 #else
 			if ( frame > 600 )
 #endif

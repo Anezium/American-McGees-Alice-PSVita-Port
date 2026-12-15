@@ -15,6 +15,25 @@ static lip_info_t	lip_infos[MAX_LIP_INFOS];
 static int			num_lip_infos;
 static int			current_lip_info;
 
+#ifdef ALICE_VITA
+// Ambient voices (e.g. card guards) frequently have no lip sidecar.
+// Cache misses separately. Never advance the positive ring, whose rows
+// can still be in use by live speech. Only reuse within this sound load.
+extern int s_registrationSequence;
+typedef struct {
+	char path[MAX_QPATH];
+	int registration;
+} vita_lip_miss_t;
+
+static vita_lip_miss_t *VitaLipSlot( const char *path ) {
+	static vita_lip_miss_t table[128];
+	unsigned hash = 5381;
+	for ( const unsigned char *p = (const unsigned char *)path; *p; ++p )
+		hash = ( hash * 33u ) ^ *p;
+	return &table[hash & 127u];
+}
+#endif
+
 int load_lip_info( const char *name ) {
 	int			index;
 	lip_info_t	*info;
@@ -31,12 +50,22 @@ int load_lip_info( const char *name ) {
 	info = &lip_infos[current_lip_info];
 	index = current_lip_info;
 
-	strncpy( filename, name, strlen( name ) - 4 );
+	memcpy( filename, name, strlen( name ) - 4 );
 	filename[strlen( name ) - 4] = 0;
 	strcat( filename, ".lip" );
 
+#ifdef ALICE_VITA
+	vita_lip_miss_t *miss = VitaLipSlot( filename );
+	if ( miss->registration == s_registrationSequence && !strcmp( miss->path, filename ) )
+		return -1;
+#endif
 	FS_ReadFileEx( filename, ( void ** )&buf, qtrue );
 	if ( !buf ) {
+#ifdef ALICE_VITA
+		// The four-byte extension replaces exactly four bytes of name.
+		strcpy( miss->path, filename );
+		miss->registration = s_registrationSequence;
+#endif
 		return -1;
 	}
 	text = ( const char * )buf;

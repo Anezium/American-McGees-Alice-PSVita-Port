@@ -39,6 +39,43 @@ static inline float32x4_t R_VitaSkinWeight( vitaPose_t pose, const skelWeight_t 
 	return vmulq_lane_f32( vaddq_f32(pose.offset, pos), vget_low_f32(src), 0 );
 }
 
+// Preserve both source paths. TIKI's VectorNormalize calls double sqrt
+// on a rounded float dot product. The skinning loop uses sqrtf.
+static inline float R_VitaNormalLength( float squared, int wide ) {
+	return wide ? (float)sqrt( (double)squared ) : sqrtf( squared );
+}
+
+static inline void R_VitaNormalizeNormals( vec4_t *normals, int count, int wide ) {
+	// Group independent normals so VFP can work on the next length
+	// while a previous square root or division is in flight. Preserve
+	// the component order, rounding and the zero-length identity.
+	int i = 0;
+	for ( ; count - i >= 4; i += 4 ) {
+		float *a = normals[i], *b = normals[i+1];
+		float *c = normals[i+2], *d = normals[i+3];
+		float la = R_VitaNormalLength( DotProduct(a, a), wide );
+		float lb = R_VitaNormalLength( DotProduct(b, b), wide );
+		float lc = R_VitaNormalLength( DotProduct(c, c), wide );
+		float ld = R_VitaNormalLength( DotProduct(d, d), wide );
+		float ra = la ? 1.0f / la : 1.0f;
+		float rb = lb ? 1.0f / lb : 1.0f;
+		float rc = lc ? 1.0f / lc : 1.0f;
+		float rd = ld ? 1.0f / ld : 1.0f;
+		VectorScale( a, ra, a );
+		VectorScale( b, rb, b );
+		VectorScale( c, rc, c );
+		VectorScale( d, rd, d );
+	}
+	for ( ; i < count; ++i ) {
+		float *n = normals[i];
+		float length = R_VitaNormalLength( DotProduct(n, n), wide );
+		if ( length ) {
+			float inverse = 1.0f / length;
+			VectorScale( n, inverse, n );
+		}
+	}
+}
+
 static inline void R_VitaSkinVertices( const skelVertex_t *v, const skelBoneCache_t *bones,
                                       float scale, int count, vec4_t *xyz, vec4_t *normals,
                                       vec2_t (*uv)[2] ) {
@@ -67,32 +104,5 @@ static inline void R_VitaSkinVertices( const skelVertex_t *v, const skelBoneCach
 	}
 	// Do not alternate NEON stores and immediately dependent VFP loads.
 	// Use hardware square root and division, not a reciprocal estimate.
-	// Group independent normals so VFP can work on the next length
-	// while a previous square root or division is in flight. Preserve
-	// the component order, rounding and the zero-length identity.
-	int i = 0;
-	for ( ; count - i >= 4; i += 4 ) {
-		float *a = normals[i], *b = normals[i+1];
-		float *c = normals[i+2], *d = normals[i+3];
-		float la = sqrtf( DotProduct(a, a) );
-		float lb = sqrtf( DotProduct(b, b) );
-		float lc = sqrtf( DotProduct(c, c) );
-		float ld = sqrtf( DotProduct(d, d) );
-		float ra = la ? 1.0f / la : 1.0f;
-		float rb = lb ? 1.0f / lb : 1.0f;
-		float rc = lc ? 1.0f / lc : 1.0f;
-		float rd = ld ? 1.0f / ld : 1.0f;
-		VectorScale( a, ra, a );
-		VectorScale( b, rb, b );
-		VectorScale( c, rc, c );
-		VectorScale( d, rd, d );
-	}
-	for ( ; i < count; ++i ) {
-		float *n = normals[i];
-		float length = sqrtf( DotProduct(n, n) );
-		if ( length ) {
-			float inverse = 1.0f / length;
-			VectorScale( n, inverse, n );
-		}
-	}
+	R_VitaNormalizeNormals( normals, count, 0 );
 }

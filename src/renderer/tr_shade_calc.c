@@ -1443,6 +1443,7 @@ void RB_CalcRotateTexCoords( float degsPerSecond, float *st )
 
 #ifdef ALICE_VITA
 #include "tr_vita_tiki.h"
+#include "tr_vita_skin.h"
 #endif
 
 void RB_LerpTikiVertexes( tikiSurface_t *surf, tikiSurface_t *oldsurf, tikiFrame_t *frame, tikiFrame_t *oldframe,
@@ -1576,10 +1577,61 @@ void RB_LerpTikiVertexes( tikiSurface_t *surf, tikiSurface_t *oldsurf, tikiFrame
 			outNormal[1] = uncompressedOldNormal[1] * oldNormalScale + uncompressedNewNormal[1] * frontlerp;
 			outNormal[2] = uncompressedOldNormal[2] * oldNormalScale + uncompressedNewNormal[2] * frontlerp;
 
+#ifndef ALICE_VITA
 			VectorNormalize (outNormal);
+#endif
 		}
+#ifdef ALICE_VITA
+		vec4_t *normals = tess.normal + tess.numVertexes;
+#ifdef ALICE_VITA_VERIFY_TIKI
+		static unsigned verifiedNormals;
+		for ( int i = 0; i < render_count; i += 4 ) {
+			vec3_t reference[4];
+			int n = render_count - i < 4 ? render_count - i : 4;
+			for ( int j = 0; j < n; ++j ) {
+				VectorCopy( normals[i+j], reference[j] );
+				VectorNormalize( reference[j] );
+			}
+			R_VitaNormalizeNormals( normals + i, n, 1 );
+			for ( int j = 0; j < n; ++j ) {
+				if ( memcmp( reference[j], normals[i+j], sizeof(vec3_t) ) )
+					ri.Error( ERR_FATAL, "TIKI normal mismatch at vertex %d", i+j );
+				if ( !(++verifiedNormals & 65535u) )
+					ri.Printf( PRINT_ALL, "TIKI NORMALS: verified=%u\n", verifiedNormals );
+			}
+		}
+#else
+		R_VitaNormalizeNormals( normals, render_count, 1 );
+#endif
+#endif
 	}
 }
+
+#ifdef ALICE_VITA
+#include <arm_neon.h>
+// These three buffers are disjoint. Leave the second coordinate pair
+// (used by other stages) untouched, as in the original TIKI loop.
+static inline void R_VitaTikiAttributes( int count, const float *source, const byte *rgba,
+                                         vec2_t (*uv)[2], color4ub_t *colors ) {
+	unsigned color;
+	memcpy( &color, rgba, sizeof(color) );
+	uint8x16_t packed = vreinterpretq_u8_u32( vdupq_n_u32( color ) );
+	int i = 0;
+	for ( ; count - i >= 4; i += 4 ) {
+		float32x4_t a = vld1q_f32( source + 2*i );
+		float32x4_t b = vld1q_f32( source + 2*i + 4 );
+		vst1_f32( uv[i][0], vget_low_f32( a ) );
+		vst1_f32( uv[i+1][0], vget_high_f32( a ) );
+		vst1_f32( uv[i+2][0], vget_low_f32( b ) );
+		vst1_f32( uv[i+3][0], vget_high_f32( b ) );
+		vst1q_u8( (byte *)colors + 4*i, packed );
+	}
+	for ( ; i < count; ++i ) {
+		vst1_f32( uv[i][0], vld1_f32( source + 2*i ) );
+		memcpy( colors[i], &color, sizeof(color) );
+	}
+}
+#endif
 
 void RB_TikiMesh( tiki_tess_data_t *tiki_tess ) {
 	int				i;
@@ -1670,11 +1722,26 @@ void RB_TikiMesh( tiki_tess_data_t *tiki_tess ) {
 	}
 
 	texCoords = (float *) ((byte *)surface + surface->ofsSt);
+#ifdef ALICE_VITA
+	R_VitaTikiAttributes( numVerts, texCoords, ent->e.shaderRGBA,
+	                      tess.texCoords + tess.numVertexes, tess.vertexColors + tess.numVertexes );
+#ifdef ALICE_VITA_VERIFY_TIKI
+	static unsigned checkedAttributes;
+	for ( i = 0; i < numVerts; ++i ) {
+		if ( memcmp( tess.texCoords[tess.numVertexes + i][0], texCoords + 2*i, sizeof(vec2_t) ) ||
+		     memcmp( tess.vertexColors[tess.numVertexes + i], ent->e.shaderRGBA, sizeof(color4ub_t) ) )
+			ri.Error( ERR_FATAL, "TIKI attribute mismatch at vertex %d", i );
+		if ( !(++checkedAttributes & 262143u) )
+			ri.Printf( PRINT_ALL, "TIKI ATTRIBUTES: verified=%u\n", checkedAttributes );
+	}
+#endif
+#else
 	for ( i = 0; i < numVerts; i++ ) {
 		tess.texCoords[tess.numVertexes + i][0][0] = texCoords[i*2+0];
 		tess.texCoords[tess.numVertexes + i][0][1] = texCoords[i*2+1];
 		* ( unsigned int * ) &tess.vertexColors[tess.numVertexes + i] = * ( unsigned int * ) ent->e.shaderRGBA;
 	}
+#endif
 
 	tess.vertexColorValid = 1;
 	tess.numVertexes += numVerts;
@@ -1910,7 +1977,6 @@ static void CurvedPNTriangle( int lod, int baseIndex, int indexCount, int baseVe
 
 #ifdef ALICE_VITA
 #include "tr_vita_face.h"
-#include "tr_vita_skin.h"
 #endif
 
 void RB_SkelMesh( skelSurface_t *surf ) {

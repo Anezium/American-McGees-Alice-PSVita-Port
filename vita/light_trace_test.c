@@ -30,14 +30,60 @@ static float coordinate(float lo, float hi) {
     }
 }
 
+static void check_clip_tree(void) {
+    // Both children overlap a brush list. Only the second child sees
+    // the patch. A missing plane, odd ordering or an out-of-range value
+    // must disable the corresponding certificate.
+    cNode_t nodes[2] = { { .children = { -1, 1 } }, { .children = { -2, -3 } } };
+    cLeaf_t leaves[3] = { { .numLeafBrushes = 1 }, { .numLeafSurfaces = 1 },
+                          { .numLeafBrushes = 1 } };
+    cbrush_t brush = { .bounds = { {-10,-20,-30}, {10,20,30} }, .axialBounds = 1 };
+    patchCollide_t shape = { .numFacets = 1, .sweep = { {-8,-4,-1}, {40,4,1} } };
+    cPatch_t patch = { .pc = &shape }, *surface = &patch;
+    int zero = 0;
+    clipMap_t m = { .nodes = nodes, .numNodes = 2, .leafs = leaves, .numLeafs = 3,
+                    .leafbrushes = &zero, .brushes = &brush, .surfaces = &surface,
+                    .leafsurfaces = &zero };
+    vitaTraceBox_t bounds[2], query;
+    traceWork_t tw = { .start = { 36, 0, 0 }, .end = { 48, 0, 0 } };
+    sphere_t capsule = {0};
+    CM_VitaSweepBox(&tw, &capsule, &query);
+    CM_VitaFillTree(&m, bounds);
+    assert(!CM_VitaSeparate(bounds, &query));
+    tw.start[0] = 47;
+    CM_VitaSweepBox(&tw, &capsule, &query);
+    assert(CM_VitaSeparate(bounds, &query));
+    tw.size[0][0] = -9;
+    CM_VitaSweepBox(&tw, &capsule, &query);
+    assert(!CM_VitaSeparate(bounds, &query));
+    tw.size[0][0] = 0;
+    CM_VitaSweepBox(&tw, &capsule, &query);
+    shape.sweep[1][0] = 1e6f;
+    CM_VitaFillTree(&m, bounds);
+    assert(!CM_VitaSeparate(bounds, &query));
+    shape.sweep[1][0] = 40;
+    patch.pc = NULL;
+    CM_VitaFillTree(&m, bounds);
+    assert(!CM_VitaSeparate(bounds, &query));
+    patch.pc = &shape;
+    brush.axialBounds = 0;
+    CM_VitaFillTree(&m, bounds);
+    assert(!CM_VitaSeparate(bounds, &query));
+    brush.axialBounds = 1;
+    nodes[1].children[1] = 0;
+    CM_VitaFillTree(&m, bounds);
+    assert(!CM_VitaSeparate(bounds, &query));
+}
+
 int main(void) {
+    check_clip_tree();
     cplane_t planes[9] = {0};
     cbrushside_t sides[9] = {0};
     cbrush_t brush = {0};
     brush.sides = sides;
     brush.axialBounds = 1;
     unsigned crosses = 0, inside = 0, escapes = 0, clear = 0;
-    unsigned skipped = 0, checked = 0;
+    unsigned skipped = 0, checked = 0, pruned = 0, whole = 0, prunedBoxes = 0;
     for (int j = 0; j < 9; ++j) sides[j].plane = &planes[j];
     for (unsigned n = 0; n < 500000; ++n) {
         traceWork_t tw = {0};
@@ -89,6 +135,24 @@ int main(void) {
         tw.trace.fraction = 1;
         tw.isPoint = qfalse;
         int miss = CM_VitaBrushMiss(&tw, &brush);
+        vitaTraceBox_t bound = { {32767,32767,32767}, {-32768,-32768,-32768} };
+        CM_VitaGrowBox(&bound, brush.bounds[0], brush.bounds[1]);
+        CM_VitaSweepBox(&tw, &sphere, &tw.query);
+        if (CM_VitaSeparate(&bound, &tw.query)) {
+            assert(miss);
+            ++pruned;
+        }
+        float offset = n % 2 ? 2048.f : sphere.radius;
+        float t1 = tw.start[0], t2 = tw.end[0];
+        if (CM_VitaFullSplit(t1, t2, offset) && t1 != t2) {
+            float inv = 1.0 / (t1 - t2);
+            float f = t1 < t2 ? (t1 - offset + SURFACE_CLIP_EPSILON)*inv :
+                                (t1 + offset + SURFACE_CLIP_EPSILON)*inv;
+            float g = t1 < t2 ? (t1 + offset + SURFACE_CLIP_EPSILON)*inv :
+                                (t1 - offset - SURFACE_CLIP_EPSILON)*inv;
+            assert(f >= 1 && g <= 0);
+            ++whole;
+        }
         trace_t before = tw.trace;
         CM_TraceThroughBrush(&tw, &brush);
         if (miss) {
@@ -97,8 +161,29 @@ int main(void) {
         }
         ++checked;
         sphere.use = qfalse;
+        // Independent box widths on the same segments exercise both
+        // asymmetric footprints and paths far outside a small volume.
+        if (!(n & 3)) {
+            for (int k = 0; k < 3; ++k) {
+                tw.size[0][k] = -(float)((n >> k) & 31);
+                tw.size[1][k] = (float)((n >> (k + 5)) & 31);
+                for (int j = 0; j < 8; ++j)
+                    tw.offsets[j][k] = tw.size[(j >> k) & 1][k];
+            }
+            CM_VitaSweepBox(&tw, &sphere, &tw.query);
+            if (CM_VitaSeparate(&bound, &tw.query)) {
+                assert(CM_VitaBrushMiss(&tw, &brush));
+                tw.trace = before;
+                CM_TraceThroughBrush(&tw, &brush);
+                assert(!memcmp(&tw.trace, &before, sizeof(before)));
+                ++prunedBoxes;
+            }
+        }
     }
     assert(skipped > 10000 && skipped < checked);
+    assert(pruned && prunedBoxes && pruned + prunedBoxes > 10000 && whole > 10000);
+    printf("BSP bounds matched, %u capsule and %u box skips, %u full spans\n",
+           pruned, prunedBoxes, whole);
     printf("Capsule trace guards matched, %u of %u skipped\n", skipped, checked);
     assert(crosses && inside && escapes && clear);
     printf("Light traces matched: %u crossed, %u enclosed, %u exiting, %u clear\n",

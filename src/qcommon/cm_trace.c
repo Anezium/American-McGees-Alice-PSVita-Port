@@ -3,6 +3,7 @@
 sphere_t	sphere;		// sphere for oriendted capsule collision
 
 #ifdef ALICE_VITA
+#include "cm_vita_tree.h"
 // A world query only sees the immutable BSP. Client and server entity
 // tests still run afterwards with their current poses. Never reuse an
 // externally oriented cylinder, transformed model or temporary hull.
@@ -30,6 +31,7 @@ static lightRay_t lightRays[1024];
 #ifdef ALICE_VITA_VERIFY_TRACES
 static unsigned verifiedRays, verifiedBounds, verifiedBrushMisses, verifiedLights;
 static unsigned checkedSweeps, verifiedSweeps;
+static unsigned verifiedTrees, skippedNodes, fullSplits;
 #endif
 
 void CM_ClearWorldRays( void ) {
@@ -43,6 +45,9 @@ void CM_ClearWorldRays( void ) {
 	verifiedLights = 0;
 	if ( checkedSweeps ) Com_Printf( "SWEEP PROOF: reused=%u checked=%u\n", verifiedSweeps, checkedSweeps );
 	verifiedSweeps = checkedSweeps = 0;
+	if ( verifiedTrees )
+		Com_Printf( "TREE PROOF: checked=%u pruned=%u full=%u\n", verifiedTrees, skippedNodes, fullSplits );
+	verifiedTrees = skippedNodes = fullSplits = 0;
 #endif
 	memset( worldRays, 0, sizeof(worldRays) );
 	memset( worldSweeps, 0, sizeof(worldSweeps) );
@@ -641,6 +646,14 @@ void CM_TraceThroughTree( traceWork_t *tw, int num, float p1f, float p2f, vec3_t
 		t2 = p2[plane->type] - plane->dist;
 		offset = tw->extents[plane->type];
 	} else {
+#ifdef ALICE_VITA
+		if ( tw->useNodeBounds && CM_VitaSeparate( &tw->query, &cm.traceBounds[num] ) ) {
+#ifdef ALICE_VITA_VERIFY_TRACES
+			++skippedNodes;
+#endif
+			return;
+		}
+#endif
 		t1 = DotProduct (plane->normal, p1) - plane->dist;
 		t2 = DotProduct (plane->normal, p2) - plane->dist;
 		if ( tw->isPoint ) {
@@ -662,6 +675,16 @@ void CM_TraceThroughTree( traceWork_t *tw, int num, float p1f, float p2f, vec3_t
 	}
 
 	// put the crosspoint SURFACE_CLIP_EPSILON pixels on the near side
+#ifdef ALICE_VITA
+	if ( tw->useNodeBounds && CM_VitaFullSplit( t1, t2, offset ) ) {
+		side = t1 < t2;
+		frac = 1;
+		frac2 = 0;
+#ifdef ALICE_VITA_VERIFY_TRACES
+		++fullSplits;
+#endif
+	} else
+#endif
 	if ( t1 < t2 ) {
 		idist = 1.0/(t1-t2);
 		side = 1;
@@ -890,7 +913,26 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 		if ( model ) {
 			CM_TraceToLeaf( &tw, &cmod->leaf );
 		} else {
+#ifdef ALICE_VITA
+			if ( !tw.isPoint && cm.traceBounds ) {
+				CM_VitaSweepBox( &tw, &sphere, &tw.query );
+				tw.useNodeBounds = 1;
+			}
+#endif
 			CM_TraceThroughTree( &tw, 0, 0, 1, tw.start, tw.end );
+#ifdef ALICE_VITA_VERIFY_TRACES
+			if ( tw.useNodeBounds ) {
+				trace_t candidate = tw.trace;
+				tw.useNodeBounds = 0;
+				memset( &tw.trace, 0, sizeof(tw.trace) );
+				tw.trace.fraction = 1;
+				++cm.checkcount;
+				CM_TraceThroughTree( &tw, 0, 0, 1, tw.start, tw.end );
+				if ( memcmp( &candidate, &tw.trace, sizeof(candidate) ) )
+					Com_Error( ERR_FATAL, "Vita BSP traversal diverged" );
+				++verifiedTrees;
+			}
+#endif
 		}
 	}
 

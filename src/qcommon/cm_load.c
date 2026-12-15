@@ -1,6 +1,9 @@
 // cmodel.c -- model loading
 
 #include "cm_local.h"
+#ifdef ALICE_VITA
+#include "cm_vita_tree.h"
+#endif
 
 // to allow boxes to be treated as brush models, we allocate
 // some extra indexes along with those needed by the map
@@ -992,6 +995,10 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	CL_UpdateLoadingScreen();
 	CM_LoadLump( h, &header.lumps[ LUMP_BRUSHES ], &lump );
 	CMod_LoadBrushes( &lump );
+#ifdef ALICE_VITA
+	cm.traceBounds = Hunk_Alloc( cm.numNodes * sizeof( *cm.traceBounds ) );
+	CM_VitaFillTree( &cm, cm.traceBounds );
+#endif
 	CM_FreeLump( &lump );
 	CL_UpdateLoadingScreen();
 	CM_LoadLump( h, &header.lumps[ LUMP_MODELS ], &lump );

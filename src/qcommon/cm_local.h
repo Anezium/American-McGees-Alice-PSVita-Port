@@ -8,6 +8,10 @@
 #define	MAX_SUBMODELS			512
 #define	BOX_MODEL_HANDLE		511
 
+#ifdef ALICE_VITA
+typedef struct { short lo[3], hi[3]; } vitaTraceBox_t;
+#endif
+
 typedef struct {
 	cplane_t	*plane;
 	int			children[2];		// negative numbers are leafs
@@ -82,6 +86,9 @@ typedef struct {
 
 	int			numNodes;
 	cNode_t		*nodes;
+#ifdef ALICE_VITA
+	vitaTraceBox_t	*traceBounds;
+#endif
 
 	int			numLeafs;
 	cLeaf_t		*leafs;
@@ -156,6 +163,8 @@ typedef struct {
 	qboolean	isPoint;	// optimized case
 #ifdef ALICE_VITA
 	int		anyHit;		// static light queries only need fraction < 1
+	int		useNodeBounds;
+	vitaTraceBox_t	query;
 #endif
 	trace_t		trace;		// returned from trace call
 } traceWork_t;

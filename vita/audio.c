@@ -12,6 +12,33 @@ static float gain = 1.0f;
 static int fadeStart, fadeDuration;
 int USE_MILES = 0;
 
+// These script literals bypass the normal CS_SOUNDS preload. The game's
+// own registration path loads the matching lip data and expires both the
+// sound and the handle normally on a map change. No sound is played here.
+void Vita_PreloadCues( const char *map ) {
+	static const struct { const char *map, *path; } cues[] = {
+		{ "maps/gvillage.bsp", "sound/character/shared/soft_land.wav" },
+		{ "maps/gvillage.bsp", "sound/character/white_rabbit/vo/rbt000.wav" },
+		{ "maps/gvillage.bsp", "sound/character/cheshire_cat/appear.wav" },
+		{ "maps/gvillage.bsp", "sound/character/alice/vo/alcz1001.wav" },
+		{ "maps/wchess1.bsp", "sound/ambience/special/slow scrape.wav" },
+		{ "maps/jlair2.bsp", "sound/character/alice/vo/alcz4008.wav" },
+		{ "maps/jlair2.bsp", "sound/character/jabberwock/vo/jbwk002.wav" }
+	};
+	unsigned start = Sys_Milliseconds(), loaded = 0, bytes = 0;
+	for ( unsigned i = 0; i < sizeof( cues ) / sizeof( cues[0] ); ++i ) {
+		if ( Q_stricmp( map, cues[i].map ) ) continue;
+		int handle = S_RegisterSound( cues[i].path );
+		if ( handle ) {
+			++loaded;
+			bytes += s_knownSfx[handle].soundLength * s_knownSfx[handle].width;
+		}
+	}
+	if ( loaded )
+		Com_DPrintf( "VITA: preload map=%s cues=%u bytes=%u ms=%u\n", map, loaded, bytes,
+		             (unsigned)Sys_Milliseconds() - start );
+}
+
 static int output( SceSize size, void *arg ) {
 	short block[FRAMES * 2];
 	while ( __atomic_load_n( &running, __ATOMIC_ACQUIRE ) ) {

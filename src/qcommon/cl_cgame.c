@@ -540,6 +540,12 @@ void CL_InitCGame( void ) {
 	CL_UpdateLoadingScreen();
 	cls.state = CA_LOADING;
 	cge->CG_Init( &cgi, clc.serverMessageSequence, clc.serverCommandSequence );
+#ifdef ALICE_VITA
+	// Register late, scripted cues in the current level's sound cache while
+	// the loading screen is still active, before its first snapshot.
+	extern void Vita_PreloadCues( const char *map );
+	Vita_PreloadCues( cl.mapname );
+#endif
 	CL_UpdateLoadingScreen();
 	// we will send a usercmd this frame, which
 	// will cause the server to send us the first snapshot

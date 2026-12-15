@@ -123,12 +123,32 @@ static void FS_WriteMemoryFile( fileHandleData_t *fh, const void *buffer, int le
 	extend = fh->memoryPos - fh->memoryLength + len;
 	grow = fh->memoryPos - fh->memorySize + len;
 	if ( grow > 0 ) {
+#ifdef ALICE_VITA
+		int newSize = ( grow + fh->memorySize * 2 + 0x1fff ) & ~0xfff;
+		// Avoid recopying the same archive at every power of two.
+		if ( !fh->memorySize && newSize < 2 * 1024 * 1024 && strstr( fh->name, ".sav" ) )
+			newSize = 2 * 1024 * 1024;
+		byte *next = realloc( fh->memoryBuffer, newSize );
+		if ( !next ) {
+			newSize = fh->memoryPos + len;
+			next = realloc( fh->memoryBuffer, newSize );
+		}
+		if ( !next ) Com_Error( ERR_DROP, "Insufficient memory for save buffer" );
+		fh->memoryBuffer = next;
+		fh->memorySize = newSize;
+#else
 		fh->memorySize = ( grow + fh->memorySize * 2 + 0x1fff ) & ~0xfff;
 		fh->memoryBuffer = realloc( fh->memoryBuffer, fh->memorySize );
+#endif
 	}
 	if ( extend > 0 ) {
 		fh->memoryLength += extend;
 	}
+#ifdef ALICE_VITA
+	// Most records are individual ints or floats at unaligned offsets.
+	if ( len == 4 ) memcpy( fh->memoryBuffer + fh->memoryPos, buffer, 4 );
+	else
+#endif
 	memcpy( fh->memoryBuffer + fh->memoryPos, buffer, len );
 	fh->memoryPos += len;
 }

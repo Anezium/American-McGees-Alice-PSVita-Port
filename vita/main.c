@@ -81,7 +81,14 @@ static unsigned intervals[MAX_SAMPLES], sampleCount;
 static GxmTiming timing[MAX_SAMPLES];
 static VitaFrameCost costs[MAX_SAMPLES];
 static uint64_t activeStart, previous, windowStart;
-static unsigned cutSamples, deadSamples;
+static unsigned cutSamples, deadSamples, switchedSamples;
+static char expectedMap[MAX_QPATH];
+// Preserve the entry hitch separately from the control window. No logging
+// in the hot path and no extra fence while the opening is running.
+static struct {
+	unsigned tick, submission, work, server, screen, read, log, cut;
+} opening[7300];
+static unsigned openingCount;
 static int exercise, fight, trial, firstServerTime, bridge, reachedClock, forest;
 static int descent, queen, queenScene;
 static unsigned bend;
@@ -130,6 +137,7 @@ static void next_segment( char map[MAX_QPATH] ) {
 	if ( !n || n >= MAX_QPATH - 9 || name[n] || segment >= 48 )
 		Sys_Error( "Invalid benchmark segment" );
 	Q_strncpyz( map, name, MAX_QPATH );
+	Com_sprintf( expectedMap, sizeof(expectedMap), "maps/%s.bsp", map );
 	if ( fight && strcmp(map, "hatter2") && strcmp(map, "jlair2") )
 		Sys_Error( "No arena route for that map" );
 	bridge = fight && !strcmp(map, "hatter2");
@@ -147,7 +155,7 @@ static void next_segment( char map[MAX_QPATH] ) {
 	Vita_TraceDetails( trace );
 	lastPresent = motionCount = sampleCount = 0;
 	activeStart = previous = windowStart = 0;
-	cutSamples = deadSamples = 0;
+	cutSamples = deadSamples = switchedSamples = openingCount = 0;
 	++segment;
 }
 
@@ -379,6 +387,27 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 		pad->rx = 52;
 }
 
+static void report_opening( void ) {
+	unsigned valid = 0, total = 0, delayed = 0, cut = 0, longest = 0;
+	const unsigned period = target == 60 ? 1 : 2;
+	for ( unsigned i = 1; i < openingCount; ++i ) {
+		unsigned vb = gxm_display_interval( opening[i].submission );
+		if ( !vb ) continue;
+		++valid;
+		total += vb;
+		cut += opening[i].cut;
+		if ( vb > longest ) longest = vb;
+		if ( vb > period ) {
+			++delayed;
+			Com_Printf( "ENTRY: at_us=%u vb=%u work_us=%u sv=%u scr=%u read=%u log=%u cut=%u\n",
+			            opening[i].tick, vb, opening[i].work, opening[i].server, opening[i].screen,
+			            opening[i].read, opening[i].log, opening[i].cut );
+		}
+	}
+	Com_Printf( "OPENING: frames=%u intervals=%u vblanks=%u late=%u longest=%u cut=%u\n",
+	            openingCount, valid, total, delayed, longest, cut );
+}
+
 static int measure_frame( void ) {
 	unsigned presented = Vita_PresentCount();
 	uint64_t now = sceKernelGetProcessTimeWide();
@@ -420,8 +449,23 @@ static int measure_frame( void ) {
 			windowStart = now;
 		}
 	}
+	if ( presented != lastPresent && !previous && openingCount < sizeof(opening)/sizeof(opening[0]) ) {
+		unsigned n = openingCount++;
+		unsigned tick = now - activeStart;
+		unsigned interval = n ? tick - opening[n-1].tick : 0;
+		unsigned wait = gxm_last_timing.idle_us + gxm_last_timing.queue_us;
+		opening[n].tick = tick;
+		opening[n].submission = gxm_last_timing.submission;
+		opening[n].work = interval > wait ? interval - wait : 0;
+		opening[n].server = vita_cost.server;
+		opening[n].screen = vita_cost.screen;
+		opening[n].read = vita_cost.reads;
+		opening[n].log = vita_cost.log;
+		opening[n].cut = cl.snap.ps.stats[STAT_CINEMATIC] & 1;
+	}
 	if ( windowStart && presented != lastPresent ) {
 		if ( previous ) {
+			if ( expectedMap[0] && Q_stricmp( expectedMap, cl.mapname ) ) ++switchedSamples;
 			if ( cl.snap.ps.stats[STAT_CINEMATIC] & 1 ) ++cutSamples;
 			if ( cl.snap.ps.pm_type == PM_DEAD || cl.snap.ps.stats[STAT_HEALTH] <= 0 ) ++deadSamples;
 			costs[sampleCount] = vita_cost;
@@ -439,8 +483,10 @@ static int measure_frame( void ) {
 		Sys_Error( "Display queue failed" );
 	log_clocks( "end" );
 	Vita_TimeScene( 0 );
-	Com_Printf( "WINDOW: start_ms=%u samples=%u cut=%u dead=%u\n",
-	            (unsigned)((windowStart - activeStart) / 1000), sampleCount, cutSamples, deadSamples );
+	report_opening();
+	Com_Printf( "WINDOW: start_ms=%u samples=%u cut=%u dead=%u switched=%u\n",
+	            (unsigned)((windowStart - activeStart) / 1000), sampleCount,
+	            cutSamples, deadSamples, switchedSamples );
 	for ( unsigned i = 0; i < motionCount; ++i ) {
 		Com_Printf( "MOTION: ms=%u pos=%.2f,%.2f,%.2f view=%.2f,%.2f health=%d boss=%d cut=%d\n", motion[i].msec,
 		            motion[i].pos[0], motion[i].pos[1], motion[i].pos[2],

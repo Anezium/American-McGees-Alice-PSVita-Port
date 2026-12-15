@@ -105,7 +105,9 @@ static struct {
 static atomic_int display_error;
 static atomic_uint display_anchor;
 #ifdef ALICE_DEVICE_TEST
-enum { DISPLAY_HISTORY = 2048 };
+// Keep the full two-minute opening and the 20 s walk at 60 Hz. The
+// benchmark reads these only after the last callback in each segment.
+enum { DISPLAY_HISTORY = 9216 };
 static struct { unsigned submission, vcount, elapsed; } displayed[DISPLAY_HISTORY];
 static uint64_t scene_start, frame_start;
 static unsigned wait_us, idle_us;

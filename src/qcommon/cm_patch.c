@@ -1140,6 +1140,7 @@ CM_TracePointThroughPatchCollide
   special case for point traces because the patch collide "brushes" have no volume
 ====================
 */
+#if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_PATCHES)
 void CM_TracePointThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *pc ) {
 	qboolean frontFacing[MAX_PATCH_PLANES];
 	float intersection[MAX_PATCH_PLANES];
@@ -1228,6 +1229,56 @@ void CM_TracePointThroughPatchCollide( traceWork_t *tw, const struct patchCollid
 	}
 }
 
+#endif
+
+#ifdef ALICE_VITA
+static inline float CM_VitaIntersection( float d1, float d2 ) {
+	if ( d1 == d2 ) return 99999;
+	float t = d1 / ( d1 - d2 );
+	return t <= 0 ? 99999 : t;
+}
+
+// Most points miss the surface planes. Only project a bevel when its
+// facet can still win, preserving the original division and tie rules.
+// In particular, a zero crossing is *not* an intersection at t = 0.
+static void CM_VitaPointPatch( traceWork_t *tw, const patchCollide_t *pc ) {
+	static cvar_t *cv;
+	for ( int i = 0; i < pc->numFacets; ++i ) {
+		const facet_t *facet = &pc->facets[i];
+		const patchPlane_t *surface = &pc->planes[facet->surfacePlane];
+		const float *s = surface->plane;
+		float offset = DotProduct( tw->offsets[surface->signbits], s );
+		float d1 = DotProduct( tw->start, s ) - s[3] + offset;
+		if ( d1 <= 0 ) continue;
+		float d2 = DotProduct( tw->end, s ) - s[3] + offset;
+		float intersect = CM_VitaIntersection( d1, d2 );
+		if ( intersect > tw->trace.fraction ) continue;
+
+		int j;
+		for ( j = 0; j < facet->numBorders; ++j ) {
+			const patchPlane_t *border = &pc->planes[facet->borderPlanes[j]];
+			const float *b = border->plane;
+			float adjust = DotProduct( tw->offsets[border->signbits], b );
+			float d3 = DotProduct( tw->start, b ) - b[3] + adjust;
+			float d4 = DotProduct( tw->end, b ) - b[3] + adjust;
+			float t = CM_VitaIntersection( d3, d4 );
+			if ( ( !( d3 <= 0 ) ^ facet->borderInward[j] ) ? t > intersect : t < intersect ) break;
+		}
+		if ( j != facet->numBorders ) continue;
+
+		if ( !cv ) cv = Cvar_Get( "r_debugSurfaceUpdate", "1", 0 );
+		if ( cv->integer ) {
+			debugPatchCollide = pc;
+			debugFacet = facet;
+		}
+		tw->trace.fraction = ( d1 - SURFACE_CLIP_EPSILON ) / ( d1 - d2 );
+		if ( tw->trace.fraction < 0 ) tw->trace.fraction = 0;
+		VectorCopy( s, tw->trace.plane.normal );
+		tw->trace.plane.dist = s[3];
+	}
+}
+#endif
+
 /*
 ====================
 CM_CheckFacetPlane
@@ -1284,11 +1335,30 @@ void CM_TraceThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *
 	float offset, enterFrac, leaveFrac;
 	patchPlane_t *planes;
 	facet_t	*facet;
-	float plane[4], bestplane[4];
+	float plane[4], bestplane[4] = { 0 };
 	static cvar_t *cv;
 
 	if (tw->isPoint) {
+#ifdef ALICE_VITA
+#ifdef ALICE_VITA_VERIFY_PATCHES
+		traceWork_t reference = *tw;
+		const patchCollide_t *beforePatch = debugPatchCollide;
+		const facet_t *beforeFacet = debugFacet;
+#endif
+		CM_VitaPointPatch( tw, pc );
+#ifdef ALICE_VITA_VERIFY_PATCHES
+		const patchCollide_t *resultPatch = debugPatchCollide;
+		const facet_t *resultFacet = debugFacet;
+		debugPatchCollide = beforePatch;
+		debugFacet = beforeFacet;
+		CM_TracePointThroughPatchCollide( &reference, pc );
+		if ( memcmp( &tw->trace, &reference.trace, sizeof( tw->trace ) ) ||
+		     debugPatchCollide != resultPatch || debugFacet != resultFacet )
+			Com_Error( ERR_DROP, "Vita point patch mismatch" );
+#endif
+#else
 		CM_TracePointThroughPatchCollide( tw, pc );
+#endif
 		return;
 	}
 

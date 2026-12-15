@@ -117,3 +117,6 @@ host-check:
 	$(HOST_CC) $(HOST_FLAGS) -std=gnu99 -I../src -I../src/qcommon -ffunction-sections \
 	  -fdata-sections -Wl,--gc-sections light_trace_test.c -lm -o $(BUILD)/host/light_trace_test
 	$(BUILD)/host/light_trace_test
+	$(HOST_CC) $(HOST_FLAGS) -std=gnu99 -I../src -I../src/qcommon -ffunction-sections \
+	  -fdata-sections -Wl,--gc-sections patch_trace_test.c -lm -o $(BUILD)/host/patch_trace_test
+	$(BUILD)/host/patch_trace_test

@@ -204,7 +204,39 @@ Build a client snapshot structure
 typedef struct {
 	int		numSnapshotEntities;
 	int		snapshotEntities[MAX_SNAPSHOT_ENTITIES];
+#ifdef ALICE_VITA
+	unsigned skyCandidates[(MAX_GENTITIES + 31) / 32];
+#endif
 } snapshotEntityNumbers_t;
+
+#ifdef ALICE_VITA
+// Same byte stride as SV_GentityNum. The game owns a variable-sized
+// record, so keep the published stride even for consecutive IDs.
+static inline gentity_t *SV_SnapshotEntity( int e ) {
+	return (gentity_t *)((byte *)sv.gentities + sv.gentitySize * e);
+}
+
+// Only the final sky walk runs after the complete eye walk. Its callers
+// cannot relink or change inuse/NOCLIENT during snapshot construction.
+// Recheck the live parent, flags, area, PVS and already-sent rules even
+// for a candidate that was rejected in the eye or a recursive portal.
+static inline int SV_NextSkyCandidate( const unsigned *bits, int e, int count ) {
+	while ( e < count ) {
+		unsigned hits = bits[e >> 5] & (~0u << (e & 31));
+		if ( hits ) return (e & ~31) + __builtin_ctz( hits );
+		e = (e & ~31) + 32;
+	}
+	return count;
+}
+
+static int SV_InSnapshotOrder( const int *ids, int count ) {
+	for ( int i = 1; i < count; ++i ) {
+		// Send duplicates through the original diagnostic comparator.
+		if ( ids[i - 1] >= ids[i] ) return 0;
+	}
+	return 1;
+}
+#endif
 
 /*
 =======================
@@ -303,7 +335,19 @@ static void SV_AddEntitiesVisibleFromPoint( vec3_t origin, clientSnapshot_t *fra
 	}
 
 	for ( e = 0 ; e < sv.num_entities ; e++ ) {
+#ifdef ALICE_VITA
+		if ( sky && sv.num_entities <= MAX_GENTITIES ) {
+			e = SV_NextSkyCandidate( eNums->skyCandidates, e, sv.num_entities );
+			if ( e >= sv.num_entities ) break;
+		} else if ( e < sv.num_entities - 3 ) {
+			gentity_t *ahead = SV_SnapshotEntity( e + 3 );
+			__builtin_prefetch( &ahead->inuse, 0, 1 );
+			__builtin_prefetch( &ahead->s.number, 0, 1 );
+		}
+		ent = SV_SnapshotEntity( e );
+#else
 		ent = SV_GentityNum(e);
+#endif
 
 		if ( !ent->inuse ) {
 			continue;
@@ -326,6 +370,10 @@ static void SV_AddEntitiesVisibleFromPoint( vec3_t origin, clientSnapshot_t *fra
 			continue;
 		}
 
+#ifdef ALICE_VITA
+		if ( !portal && !sky && sv.skyportal && e < MAX_GENTITIES )
+			eNums->skyCandidates[e >> 5] |= 1u << (e & 31);
+#endif
 		if ( ent->s.parent != ENTITYNUM_NONE ) {
 			parent = SV_GentityNum( ent->s.parent );
 		} else if ( ent->s.bindparent != ENTITYNUM_NONE ) {
@@ -346,7 +394,13 @@ static void SV_AddEntitiesVisibleFromPoint( vec3_t origin, clientSnapshot_t *fra
 			}
 		}
 
+#ifdef ALICE_VITA
+		// The loop repaired ent->s.number above. Retain the checked
+		// helper for out-of-range values and all parent lookups.
+		svEnt = (unsigned)e < MAX_GENTITIES ? &sv.svEntities[e] : SV_SvEntityForGentity( ent );
+#else
 		svEnt = SV_SvEntityForGentity( ent );
+#endif
 
 		if ( ent->s.renderfx & RF_SKYORIGIN ) {
 			if ( sv.skyportal && !sky && !portal ) {
@@ -494,6 +548,9 @@ static void SV_BuildClientSnapshot( client_t *client ) {
 
 	// clear everything in this snapshot
 	entityNumbers.numSnapshotEntities = 0;
+#ifdef ALICE_VITA
+	if ( sv.skyportal ) memset( entityNumbers.skyCandidates, 0, sizeof(entityNumbers.skyCandidates) );
+#endif
 	memset( frame->areabits, 0, sizeof( frame->areabits ) );
 
 	if ( !client->gentity || client->state == CS_ZOMBIE ) {
@@ -524,8 +581,11 @@ static void SV_BuildClientSnapshot( client_t *client ) {
 	// in the list which will need to be resorted for the delta compression
 	// to work correctly.  This also catches the error condition
 	// of an entity being included twice.
-	qsort( entityNumbers.snapshotEntities, entityNumbers.numSnapshotEntities,
-		sizeof( entityNumbers.snapshotEntities[0] ), SV_QsortEntityNumbers );
+#ifdef ALICE_VITA
+	if ( !SV_InSnapshotOrder( entityNumbers.snapshotEntities, entityNumbers.numSnapshotEntities ) )
+#endif
+		qsort( entityNumbers.snapshotEntities, entityNumbers.numSnapshotEntities,
+			sizeof( entityNumbers.snapshotEntities[0] ), SV_QsortEntityNumbers );
 
 	// now that all viewpoint's areabits have been OR'd together, invert
 	// all of them to make it a mask vector, which is what the renderer wants
@@ -536,9 +596,18 @@ static void SV_BuildClientSnapshot( client_t *client ) {
 	// copy the entity states out
 	frame->num_entities = 0;
 	frame->first_entity = svs.nextSnapshotEntities;
+#ifdef ALICE_VITA
+	int slot = entityNumbers.numSnapshotEntities ? svs.nextSnapshotEntities % svs.numSnapshotEntities : 0;
+#endif
 	for ( i = 0 ; i < entityNumbers.numSnapshotEntities ; i++ ) {
+#ifdef ALICE_VITA
+		ent = SV_SnapshotEntity( entityNumbers.snapshotEntities[i] );
+		state = &svs.snapshotEntities[slot];
+		if ( ++slot == svs.numSnapshotEntities ) slot = 0;
+#else
 		ent = SV_GentityNum(entityNumbers.snapshotEntities[i]);
 		state = &svs.snapshotEntities[svs.nextSnapshotEntities % svs.numSnapshotEntities];
+#endif
 		*state = ent->s;
 		svs.nextSnapshotEntities++;
 		frame->num_entities++;

@@ -809,6 +809,10 @@ void RB_CalcAlphaFogBlend( unsigned char *colors ) {
 	}
 }
 
+#ifdef ALICE_VITA
+#include "tr_vita_farplane.h"
+#endif
+
 void RB_CalcAlphaFogFarPlaneDensities( void )
 {
 	int		i;
@@ -822,8 +826,13 @@ void RB_CalcAlphaFogFarPlaneDensities( void )
 	ooend = tr.viewParms.farplane_invDistance;
 	tess.numFarplaneFoggedVertexes = 0;
 
-	xyz = tess.xyz[0];
-	for ( i = 0; i < tess.numVertexes; i++, xyz += 4 ) {
+	i = 0;
+#ifdef ALICE_VITA
+	i = R_VitaFarplane( tess.numVertexes, ooend, backEnd.or.viewOrigin, tess.xyz,
+	                   tess.alphaFogDensities, &tess.numFarplaneFoggedVertexes );
+#endif
+	xyz = (float *)( tess.xyz + i );
+	for ( ; i < tess.numVertexes; i++, xyz += 4 ) {
 		VectorSubtract( xyz, backEnd.or.viewOrigin, diff );
 		dist = DotProduct( diff, diff );
 		a = dist * Q_rsqrt( dist ) * ooend;

@@ -540,7 +540,7 @@ ProjectDlightTexture
 Perform dynamic lighting with another rendering pass
 ===================
 */
-static void ProjectDlightTexture( void ) {
+static void ProjectDlightTexture( qboolean farplaneReady ) {
 	int    i, l;
 	vec3_t origin;
 	vec3_t normal;
@@ -555,7 +555,7 @@ static void ProjectDlightTexture( void ) {
 		return;
 	}
 
-	if ( tess.fogNum == GLFOG_FOGNUM ) {
+	if ( tess.fogNum == GLFOG_FOGNUM && !farplaneReady ) {
 		RB_CalcAlphaFogDensities();
 	}
 
@@ -1053,16 +1053,22 @@ static void ComputeTexCoords( shaderStage_t *pStage ) {
 	}
 }
 
-static void ComputeFog( void ) {
+static qboolean ComputeFog( void ) {
 	if ( tess.fogNum ) {
 		if ( tess.fogNum == GLFOG_FOGNUM ) {
 			if ( tess.shader->fogPassFlags & FOGPASS_GLFOG_ALPHA ) {
 				RB_CalcAlphaFogDensities();
+#ifdef ALICE_VITA
+				// The stage loop changes colors and UVs only. Lighting
+				// projections in this batch can reuse the same distances.
+				return qtrue;
+#endif
 			}
 		} else if ( tess.shader->fogPassFlags & FOGPASS_FOG_ALPHA ) {
 			RB_CalcAlphaFogDensities();
 		}
 	}
+	return qfalse;
 }
 
 #ifdef ALICE_VITA
@@ -1167,7 +1173,7 @@ void RB_StageIteratorGeneric( void ) {
 
 	RB_DeformTessGeometry();
 
-	ComputeFog();
+	qboolean farplaneReady = ComputeFog();
 
 	//
 	// log this call
@@ -1235,7 +1241,7 @@ void RB_StageIteratorGeneric( void ) {
 	// now do any dynamic lighting needed
 	//
 	if ( tess.dlightBits && !tess.noDlights && tess.shader->sort <= SS_OPAQUE ) {
-		ProjectDlightTexture();
+		ProjectDlightTexture( farplaneReady );
 	}
 
 	//
@@ -1333,7 +1339,7 @@ void RB_StageIteratorVertexLitTextureUnfogged( void ) {
 	// now do any dynamic lighting needed
 	//
 	if ( tess.dlightBits && !tess.noDlights && tess.shader->sort <= SS_OPAQUE ) {
-		ProjectDlightTexture();
+		ProjectDlightTexture( qfalse );
 	}
 
 	//
@@ -1429,7 +1435,7 @@ void RB_StageIteratorLightmappedMultitextureUnfogged( void ) {
 	// now do any dynamic lighting needed
 	//
 	if ( tess.dlightBits && !tess.noDlights && tess.shader->sort <= SS_OPAQUE ) {
-		ProjectDlightTexture();
+		ProjectDlightTexture( qfalse );
 	}
 
 	//

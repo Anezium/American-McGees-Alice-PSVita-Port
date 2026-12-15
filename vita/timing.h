@@ -9,6 +9,7 @@ typedef struct {
     unsigned scene, brush, tiki, skel, mesh, batch, sky, draw, count;
     unsigned snapshot, predict, entities, temp, marks, beams;
     unsigned cg_trace, cg_traces, cg_contents, cg_points;
+    unsigned modelanim, emitter, splash, update, rope, fragments, mark_calls;
     unsigned face, grid, triangles, poly, sprite, pack;
     unsigned begin, light, transform, orient, flares, shadow, swap;
     unsigned add_entity, add_sprite, count_sprite, count_face, count_grid;

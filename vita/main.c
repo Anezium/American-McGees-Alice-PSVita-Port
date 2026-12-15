@@ -282,7 +282,8 @@ static int measure_frame( void ) {
 			            "face=%u grid=%u tris=%u poly=%u sprite=%u pack=%u "
 			            "begin=%u light=%u transform=%u orient=%u flares=%u shadow=%u swap=%u "
 			            "added=%u addedsp=%u nsprite=%u nface=%u ngrid=%u "
-			            "cgtrace=%u ntrace=%u cgcontents=%u npoints=%u\n",
+			            "cgtrace=%u ntrace=%u cgcontents=%u npoints=%u "
+			            "anim=%u emitter=%u splash=%u update=%u rope=%u frag=%u nfrag=%u\n",
 			            i, cost->brush, cost->tiki, cost->skel, cost->mesh, cost->batch,
 			            cost->sky, cost->draw, cost->count,
 			            cost->snapshot, cost->predict, cost->entities, cost->temp, cost->marks, cost->beams,
@@ -290,7 +291,9 @@ static int measure_frame( void ) {
 			            cost->begin, cost->light, cost->transform, cost->orient, cost->flares, cost->shadow,
 			            cost->swap, cost->add_entity, cost->add_sprite,
 			            cost->count_sprite, cost->count_face, cost->count_grid,
-			            cost->cg_trace, cost->cg_traces, cost->cg_contents, cost->cg_points );
+			            cost->cg_trace, cost->cg_traces, cost->cg_contents, cost->cg_points,
+			            cost->modelanim, cost->emitter, cost->splash, cost->update,
+			            cost->rope, cost->fragments, cost->mark_calls );
 	}
 	return 1;
 }

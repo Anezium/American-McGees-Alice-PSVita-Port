@@ -60,6 +60,25 @@ SAMPLE(CG_AddPacketEntities, (void), (), entities)
 SAMPLE(CG_AddTempModels, (void), (), temp)
 SAMPLE(CG_AddMarks, (void), (), marks)
 SAMPLE(CG_AddBeams, (void), (), beams)
+SAMPLE(CG_ModelAnim, (void *cent), (cent), modelanim)
+SAMPLE(CG_Splash, (void *cent), (cent), splash)
+SAMPLE(CG_Emitter, (void *cent), (cent), emitter)
+SAMPLE(CG_Rope, (void *cent), (cent), rope)
+SAMPLE(CG_UpdateEntity, (int handle, refEntity_t *model, void *cent), (handle, model, cent), update)
+
+#define MARK_ARGS (int count, const vec3_t *p, const vec3_t projection, int cap, \
+                   vec3_t out, int max, markFragment_t *fragments)
+extern int __real_R_MarkFragments MARK_ARGS;
+int __wrap_R_MarkFragments MARK_ARGS {
+    unsigned t = sample ? sceKernelGetProcessTimeLow() : 0;
+    int n = __real_R_MarkFragments(count, p, projection, cap, out, max, fragments);
+    if (sample) {
+        ++vita_cost.mark_calls;
+        vita_cost.fragments += sceKernelGetProcessTimeLow() - t;
+    }
+    return n;
+}
+#undef MARK_ARGS
 
 // Inclusive submeasurements of traces from other cgame units, e.g.
 // emitters. Internal calls in cg_predict.c do not cross a link boundary.

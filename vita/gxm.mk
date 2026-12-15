@@ -57,7 +57,8 @@ $(BUILD)/hardware/runtime.o: runtime.c gxm.mk
 # Wrap calls before the relocatable link resolves them inside the static
 # client module. The ordinary cgame.o still exports only GetCGameAPI.
 cg_trace := CG_ProcessSnapshots CG_PredictPlayerState CG_AddPacketEntities \
-  CG_AddTempModels CG_AddMarks CG_AddBeams CG_Trace CG_PointContents
+  CG_AddTempModels CG_AddMarks CG_AddBeams CG_Trace CG_PointContents \
+  CG_ModelAnim CG_Emitter CG_Splash CG_UpdateEntity CG_Rope
 $(BUILD)/hardware/cgame.o: $(cg) gxm.mk ../vs2026/cgamex86.vcxproj
 	@mkdir -p $(@D)
 	$(LD) -r --force-group-allocation $(addprefix --wrap=,$(cg_trace)) -o $@.tmp $(cg)
@@ -68,7 +69,7 @@ timed := $(cg_trace) gxm_stream Com_Frame SV_Frame CL_Frame SCR_UpdateScreen RB_
   RB_SkelMesh RB_TikiMesh RB_EndSurface RB_StageIteratorSky gxm_draw \
   RB_BeginSurface R_Sphere_SetupEntity R_TransformDlights R_RotateForEntity \
   R_DrawLensFlares RB_RenderFlares RB_ShadowFinish GLimp_EndFrame \
-  RE_AddRefEntityToScene RE_AddRefSpriteToScene
+  RE_AddRefEntityToScene RE_AddRefSpriteToScene R_MarkFragments
 # Keep the engine translation units separate until the final link so ld can
 # intercept calls across units. The public VPK never links timing.o.
 $(BUILD)/hardware/game.elf: $(BUILD)/hardware/main.o $(BUILD)/hardware/device.o $(BUILD)/hardware/runtime.o \

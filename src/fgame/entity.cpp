@@ -2021,6 +2021,26 @@ qboolean Entity::GetTag( const char *name, orientation_t *orient ) {
 void Entity::GetTag( int tagnum, Vector *pos, Vector *forward, Vector *left, Vector *up ) {
 	orientation_t or;
 
+#ifdef ALICE_VITA
+	// Relinking a child needs the attachment position only. Finish
+	// every read before writing pos, which may alias parent storage.
+	if ( pos && !forward && !left && !up ) {
+		vec3_t world;
+		GetRawTag( tagnum, &or );
+		VectorCopy( origin, world );
+		for ( int i = 0; i < 3; ++i ) {
+			VectorMA( world, or.origin[i], orientation[i], world );
+		}
+#ifdef ALICE_VITA_VERIFY_POINTS
+		orientation_t reference;
+		GetTag( tagnum, &reference );
+		if ( memcmp( world, reference.origin, sizeof( world ) ) )
+			gi.Error( ERR_DROP, "Parent tag %d position mismatch", tagnum );
+#endif
+		*pos = Vector( world );
+		return;
+	}
+#endif
 	GetTag( tagnum, &or );
 
 	if ( pos ) {

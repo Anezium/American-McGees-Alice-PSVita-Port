@@ -158,9 +158,13 @@ static int measure_frame( void ) {
 		            cost->backend, cost->audio, cost->log, cost->view, cost->world, cost->scene,
 		            cost->reads, cost->longest, cost->file );
 		if ( cost->count )
-			Com_Printf( "DETAIL: i=%u brush=%u tiki=%u skel=%u mesh=%u batch=%u sky=%u draw=%u n=%u\n",
+			Com_Printf( "DETAIL: i=%u brush=%u tiki=%u skel=%u mesh=%u batch=%u sky=%u draw=%u n=%u "
+			            "snapshot=%u predict=%u entities=%u temp=%u marks=%u beams=%u "
+			            "face=%u grid=%u tris=%u poly=%u sprite=%u pack=%u\n",
 			            i, cost->brush, cost->tiki, cost->skel, cost->mesh, cost->batch,
-			            cost->sky, cost->draw, cost->count );
+			            cost->sky, cost->draw, cost->count,
+			            cost->snapshot, cost->predict, cost->entities, cost->temp, cost->marks, cost->beams,
+			            cost->face, cost->grid, cost->triangles, cost->poly, cost->sprite, cost->pack );
 	}
 	return 1;
 }

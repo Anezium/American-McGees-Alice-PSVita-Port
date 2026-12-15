@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
-#include "q_shared.h"
-#include "qcommon.h"
+#include "tr_local.h"
 #include "timing.h"
 #include "gxm/device.h"
 
@@ -45,10 +44,42 @@ SAMPLE(RB_SkelMesh, (void *surface), (surface), skel)
 SAMPLE(RB_TikiMesh, (void *surface), (surface), mesh)
 SAMPLE(RB_EndSurface, (void), (), batch)
 SAMPLE(RB_StageIteratorSky, (void), (), sky)
+SAMPLE(CG_ProcessSnapshots, (void), (), snapshot)
+SAMPLE(CG_PredictPlayerState, (void), (), predict)
+SAMPLE(CG_AddPacketEntities, (void), (), entities)
+SAMPLE(CG_AddTempModels, (void), (), temp)
+SAMPLE(CG_AddMarks, (void), (), marks)
+SAMPLE(CG_AddBeams, (void), (), beams)
+
+// The backend uses a function table, so direct linker wraps miss these.
+// Only change the dispatch during sampled frames of the single-threaded
+// private renderer. Surface times include any overflow batch they flush.
+typedef void (*SurfaceFn)(void *);
+static SurfaceFn surface[SF_NUM_SURFACE_TYPES];
+#define TRACE_SURFACE(name, field) \
+    static void trace_##name(void *p) { \
+        unsigned start = sceKernelGetProcessTimeLow(); \
+        surface[name](p); \
+        vita_cost.field += sceKernelGetProcessTimeLow() - start; \
+    }
+TRACE_SURFACE(SF_FACE, face)
+TRACE_SURFACE(SF_GRID, grid)
+TRACE_SURFACE(SF_TRIANGLES, triangles)
+TRACE_SURFACE(SF_POLY, poly)
+TRACE_SURFACE(SF_SPRITE, sprite)
+
+static unsigned stream_start;
+extern int __real_gxm_stream(unsigned, unsigned, Vertex **, uint16_t **);
+int __wrap_gxm_stream(unsigned nv, unsigned ni, Vertex **v, uint16_t **idx) {
+    if (sample) stream_start = sceKernelGetProcessTimeLow();
+    return __real_gxm_stream(nv, ni, v, idx);
+}
 extern int __real_gxm_draw(const Draw *draw);
 int __wrap_gxm_draw(const Draw *draw) {
     if (!sample) return __real_gxm_draw(draw);
     unsigned start = sceKernelGetProcessTimeLow();
+    if (stream_start) vita_cost.pack += start - stream_start;
+    stream_start = 0;
     int result = __real_gxm_draw(draw);
     vita_cost.draw += sceKernelGetProcessTimeLow() - start;
     vita_cost.count++;
@@ -62,7 +93,17 @@ void __wrap_Com_Frame(void) {
     __atomic_store_n(&engine, sceKernelGetThreadId(), __ATOMIC_RELAXED);
     memset(&vita_cost, 0, sizeof(vita_cost));
     sample = details && ++frame % 23 == 0;
+    if (sample) {
+        stream_start = 0;
+        memcpy(surface, rb_surfaceTable, sizeof(surface));
+        rb_surfaceTable[SF_FACE] = trace_SF_FACE;
+        rb_surfaceTable[SF_GRID] = trace_SF_GRID;
+        rb_surfaceTable[SF_TRIANGLES] = trace_SF_TRIANGLES;
+        rb_surfaceTable[SF_POLY] = trace_SF_POLY;
+        rb_surfaceTable[SF_SPRITE] = trace_SF_SPRITE;
+    }
     __real_Com_Frame();
+    if (sample) memcpy(rb_surfaceTable, surface, sizeof(surface));
     sample = 0;
     __atomic_store_n(&engine, -1, __ATOMIC_RELAXED);
 }

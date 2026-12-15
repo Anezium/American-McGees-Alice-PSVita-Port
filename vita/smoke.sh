@@ -49,7 +49,7 @@ if [[ $package != probe ]]; then
     cp -r "$ALICE_BASE/INT/." "$data/base/INT/"
     [[ ${BOOT_MAP:-} =~ ^[a-z0-9_]{0,48}$ ]] || { echo 'Invalid map name'; exit 2; }
     if [[ -n ${BOOT_TRIAL:-} ]]; then
-        [[ $package == gxm && -z ${BOOT_MAP:-} && $BOOT_TRIAL =~ ^(save-hatter1|route-[a-z0-9_]+(,[a-z0-9_]+)*)$ ]] ||
+        [[ $package == gxm && -z ${BOOT_MAP:-} && $BOOT_TRIAL =~ ^(save-hatter1|route-[a-z0-9_]+(,[a-z0-9_]+)*|trace-(walk-)?[a-z0-9_]+)$ ]] ||
             { echo 'Invalid qualification scenario'; exit 2; }
         cp "$out/hardware/eboot.bin" "$app/eboot.bin"
         printf '%s' "$BOOT_TRIAL" > "$data/bench-map"
@@ -90,7 +90,10 @@ if [[ $package != probe ]]; then
     expected=0
     if [[ -n ${BOOT_MAP:-}${BOOT_TRIAL:-} ]]; then
         expected=$(grep -c '^VITA: active snapshot ' "$log" || true)
-        if [[ -n ${BOOT_TRIAL:-} ]]; then
+        if [[ ${BOOT_TRIAL:-} == trace-* ]]; then
+            # Timed runs only print one snapshot before buffering I/O.
+            if (( expected < 1 )); then rc=1; fi
+        elif [[ -n ${BOOT_TRIAL:-} ]]; then
             if (( expected < 4 )); then rc=1; fi
         elif (( expected < 30 )); then rc=1; fi
         grep '^Xvfb:' console.log | tail -4 || true
@@ -105,7 +108,10 @@ if [[ $package != probe ]]; then
         fi
     fi
     if [[ $package == gxm ]] && ! grep -Fq 'VITA: native GXM ready' "$log"; then rc=1; fi
-    if [[ -n ${BOOT_TRIAL:-} ]]; then
+    if [[ ${BOOT_TRIAL:-} == trace-* ]]; then
+        grep -Eq '^DETAIL: .* n=[1-9]' "$log" && grep -Fq 'VITA EXIT' "$log" || rc=1
+        grep -Eq '^VITA: [0-9]+ frames complete, [1-9][0-9]* presents, [1-9][0-9]{2,} snapshots' "$log" || rc=1
+    elif [[ -n ${BOOT_TRIAL:-} ]]; then
         grep -Eq '^TRIAL: (save-load|route) PASS ' "$log" && grep -Fq 'VITA EXIT' "$log" || rc=1
         grep '^TRIAL:' "$log" || true
     elif ! grep -Eq "VITA: [0-9]+ frames complete, [1-9][0-9]* presents, $expected snapshots" "$log"; then

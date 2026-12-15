@@ -7,6 +7,8 @@ typedef struct {
     unsigned server, client, screen, backend, audio, log, reads, longest;
     unsigned view, world;
     unsigned scene, brush, tiki, skel, mesh, batch, sky, draw, count;
+    unsigned snapshot, predict, entities, temp, marks, beams;
+    unsigned face, grid, triangles, poly, sprite, pack;
     char file[96];
 } VitaFrameCost;
 

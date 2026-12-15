@@ -65,6 +65,7 @@ def main():
     previous = 0
     capture_at = int(os.getenv("CAPTURE_AT", "0"))
     frames = set()
+    timed = os.getenv("BOOT_TRIAL", "").startswith("trace-")
     try:
         with Popen(sys.argv[2:]) as guest:
             while True:
@@ -77,7 +78,7 @@ def main():
                     if not log.is_file():
                         continue
                     n = log.read_bytes().count(b"VITA: active snapshot ")
-                    if n >= 4 and n != previous:
+                    if (n >= 4 and n != previous) or (timed and n and len(frames) < 2):
                         previous = n
                         colors, digest = sample(display, root)
                         if colors >= 8:

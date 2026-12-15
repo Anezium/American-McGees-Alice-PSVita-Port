@@ -785,6 +785,9 @@ void RB_RenderSpriteSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, int prepa
 	int				i;
 	drawSurf_t		*drawSurf;
 	float			originalTime;
+#ifdef ALICE_VITA
+	int spriteMatrixLoaded = 0;
+#endif
 
 	// save original time for entity shader offsets
 	originalTime = backEnd.refdef.floatTime;
@@ -809,15 +812,31 @@ void RB_RenderSpriteSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, int prepa
 			RB_BeginSurface( shader, fogNum );
 			oldShader = shader;
 			oldFogNum = fogNum;
+#ifdef ALICE_VITA
+			spriteMatrixLoaded = 0;
+#endif
 		}
 
 		backEnd.refdef.floatTime = originalTime;
-		qglLoadMatrixf( backEnd.or.modelMatrix );
+#ifdef ALICE_VITA
+		if ( !spriteMatrixLoaded )
+#endif
+			qglLoadMatrixf( backEnd.or.modelMatrix );
 		backEnd.refdef.floatTime = originalTime - ( ( refSprite_t * )drawSurf->surface )->shaderTime;
 
 		// add the triangles for this surface
 #ifdef ALICE_VITA
-		if ( i < prepared && RB_VitaEmitSprite( drawSurf->surface, i ) ) continue;
+		// Prepared quads only append to tess. An overflow can end the
+		// batch, so never carry a matrix across that or a fallback draw.
+		if ( i < prepared ) {
+			int fits = tess.numVertexes + 4 < SHADER_MAX_VERTEXES &&
+			           tess.numIndexes + 6 < SHADER_MAX_INDEXES;
+			if ( RB_VitaEmitSprite( drawSurf->surface, i ) ) {
+				spriteMatrixLoaded = fits;
+				continue;
+			}
+		}
+		spriteMatrixLoaded = 0;
 #endif
 		rb_surfaceTable[ *( surfaceType_t * )drawSurf->surface ]( drawSurf->surface );
 	}

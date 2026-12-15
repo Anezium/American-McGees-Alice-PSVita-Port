@@ -85,7 +85,11 @@ static void R_SpritePoints( const refSprite_t *spr, float org_x, float org_y, fl
 }
 
 static void RB_EmitSprite( refSprite_t *spr, vec3_t points[4] ) {
+#ifdef ALICE_VITA
+	RB_CHECKOVERFLOW( 4, 6 );
+#else
 	RB_CheckOverflow( 4, 6 );
+#endif
 
 	*( int * )tess.vertexColors[ tess.numVertexes ] =
 		*( int * )tess.vertexColors[ tess.numVertexes + 1 ] =

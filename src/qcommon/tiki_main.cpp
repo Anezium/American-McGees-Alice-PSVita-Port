@@ -4506,6 +4506,78 @@ void TIKI_Frame_Delta_V2( int handle, int animnum, int framenum, vec3_t delta ) 
 	}
 }
 
+#ifdef ALICE_VITA
+// These files are first read during the altar and the Duchess cutscene.
+// Keep only their raw bytes. Registering even a data-only TIKI early can
+// shift TIKI indices on the next map if the player leaves before the event.
+extern "C" qboolean FS_VitaPacked( fileHandle_t file );
+static struct {
+	const char *path;
+	byte *data;
+	int length;
+} lateFiles[] = {
+	{ "models/altar_flash.cik", NULL, 0 },
+	{ "models/w_me_super.cik", NULL, 0 },
+	{ "models/weapons/metaessence/me_super_grow.tan", NULL, 0 },
+	{ "models/weapons/metaessence/me_super_idle.tan", NULL, 0 },
+	{ "models/weapons/metaessence/me_super_morph.tan", NULL, 0 }
+};
+
+extern "C" void TIKI_VitaLateData( qboolean load ) {
+	int budget = 144 * 1024;
+	for ( unsigned i = 0; i < sizeof( lateFiles ) / sizeof( lateFiles[0] ); ++i ) {
+		free( lateFiles[i].data );
+		lateFiles[i].data = NULL;
+		if ( !load )
+			continue;
+		fileHandle_t f;
+		int n = FS_FOpenFileRead( lateFiles[i].path, &f, qfalse, qtrue );
+		if ( !f )
+			continue;
+		// Respect loose files, including edits made during development.
+		if ( n > 0 && n <= budget && FS_VitaPacked( f ) ) {
+			byte *data = (byte *)malloc( n );
+			if ( data && FS_Read( data, n, f ) == n ) {
+				lateFiles[i].data = data;
+				lateFiles[i].length = n;
+				budget -= n;
+			} else {
+				free( data );
+			}
+		}
+		FS_FCloseFile( f );
+	}
+}
+
+// Return a normal TAG_TIKI allocation so the regular decoder still owns
+// validation, conversion, lifetime and the order in which handles appear.
+static void *TIKI_TakeLateData( const char *path, int *length, qboolean cik ) {
+	for ( unsigned i = 0; i < sizeof( lateFiles ) / sizeof( lateFiles[0] ); ++i ) {
+		byte *data = lateFiles[i].data;
+		if ( !data || strcmp( path, lateFiles[i].path ) || cacheactive )
+			continue;
+		int n = lateFiles[i].length;
+		int skip = 0;
+		if ( cik ) {
+			int version;
+			if ( n < (int)( sizeof( version ) + sizeof( dtiki_t ) ) )
+				return NULL;
+			memcpy( &version, data, sizeof( version ) );
+			if ( LittleLong( version ) != 1 )
+				return NULL;
+			skip = sizeof( version );
+		}
+		*length = n - skip;
+		void *buf = Z_TagMalloc( *length, TAG_TIKI );
+		memcpy( buf, data + skip, *length );
+		free( data );
+		lateFiles[i].data = NULL;
+		return buf;
+	}
+	return NULL;
+}
+#endif
+
 qboolean TIKI_LoadAnim( const char *path, tancache_t *cache ) {
 	skelAnimHeader_t *pheader;
 	fileHandle_t      file;
@@ -4513,15 +4585,21 @@ qboolean TIKI_LoadAnim( const char *path, tancache_t *cache ) {
 	int               ident;
 	int               version;
 
-	size = FS_FOpenFileRead( path, &file, qfalse, qtrue );
-	if ( !file ) {
-		TIKI_Error( "TIKI_LoadAnim: Could not load %s\n", path );
-		return qfalse;
-	}
+#ifdef ALICE_VITA
+	pheader = (skelAnimHeader_t *)TIKI_TakeLateData( path, &size, qfalse );
+	if ( !pheader )
+#endif
+	{
+		size = FS_FOpenFileRead( path, &file, qfalse, qtrue );
+		if ( !file ) {
+			TIKI_Error( "TIKI_LoadAnim: Could not load %s\n", path );
+			return qfalse;
+		}
 
-	pheader = (skelAnimHeader_t *)Z_TagMalloc( size, TAG_TIKI );
-	FS_Read( pheader, size, file );
-	FS_FCloseFile( file );
+		pheader = (skelAnimHeader_t *)Z_TagMalloc( size, TAG_TIKI );
+		FS_Read( pheader, size, file );
+		FS_FCloseFile( file );
+	}
 
 	memset( cache, 0, sizeof( tancache_t ) );
 	strncpy( cache->name, path, sizeof( cache->name ) - 1 );
@@ -4938,23 +5016,29 @@ qboolean TIKI_LoadCachedTIKIfile( const char *path, dtiki_t **ptiki, int *size )
 
 	COM_StripExtension( path, filename );
 	strcat( filename, ".cik" );
-	length = FS_FOpenFileRead( filename, &file, qfalse, qtrue );
-	if ( !file ) {
-		return qfalse;
-	}
+#ifdef ALICE_VITA
+	tiki = (dtiki_t *)TIKI_TakeLateData( filename, &length, qtrue );
+	if ( !tiki )
+#endif
+	{
+		length = FS_FOpenFileRead( filename, &file, qfalse, qtrue );
+		if ( !file ) {
+			return qfalse;
+		}
 
-	FS_Read( &version, sizeof( version ), file );
-	version = LittleLong( version );
-	if ( version != 1 || length < (int)( sizeof( version ) + sizeof( dtiki_t ) ) ) {
-		TIKI_Error( "TIKI_LoadCachedTIKI %s is too old, skipping\n", path );
+		FS_Read( &version, sizeof( version ), file );
+		version = LittleLong( version );
+		if ( version != 1 || length < (int)( sizeof( version ) + sizeof( dtiki_t ) ) ) {
+			TIKI_Error( "TIKI_LoadCachedTIKI %s is too old, skipping\n", path );
+			FS_FCloseFile( file );
+			return qfalse;
+		}
+
+		length -= sizeof( version );
+		tiki = (dtiki_t *)Z_TagMalloc( length, TAG_TIKI );
+		FS_Read( tiki, length, file );
 		FS_FCloseFile( file );
-		return qfalse;
 	}
-
-	length -= sizeof( version );
-	tiki = (dtiki_t *)Z_TagMalloc( length, TAG_TIKI );
-	FS_Read( tiki, length, file );
-	FS_FCloseFile( file );
 
 	if ( bigendian ) {
 		TIKI_SwapCachedTIKI( tiki );

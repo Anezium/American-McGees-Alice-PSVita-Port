@@ -183,6 +183,12 @@ qboolean FS_Initialized() {
 	return (fs_searchpaths != NULL);
 }
 
+#ifdef ALICE_VITA
+qboolean FS_VitaPacked( fileHandle_t file ) {
+	return (qboolean)( file > 0 && file < MAX_FILE_HANDLES && fsh[file].zipFile );
+}
+#endif
+
 /*
 =================
 FS_LoadStack

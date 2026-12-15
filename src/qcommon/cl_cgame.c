@@ -372,7 +372,13 @@ CL_ShutdonwCGame
 
 ====================
 */
+#ifdef ALICE_VITA
+extern void TIKI_VitaLateData( qboolean load );
+#endif
 void CL_ShutdownCGame( void ) {
+#ifdef ALICE_VITA
+	TIKI_VitaLateData( qfalse );
+#endif
 	cls.cgameStarted = qfalse;
 	if ( cge ) {
 		cge->CG_Shutdown();
@@ -650,6 +656,8 @@ void CL_InitCGame( void ) {
 		tile[sizeof(tile) - 2] += i;
 		re.RegisterShaderNoMip( tile );
 	}
+	if ( !Q_stricmp( cl.mapname, "maps/potears3.bsp" ) )
+		TIKI_VitaLateData( qtrue );
 #endif
 	CL_UpdateLoadingScreen();
 	// we will send a usercmd this frame, which

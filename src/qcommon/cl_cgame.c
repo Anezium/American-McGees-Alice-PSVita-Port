@@ -567,6 +567,23 @@ void CL_InitCGame( void ) {
 	// executing emitter commands or changing the player's inventory.
 	re.RegisterModel( "models/hud_foldout_knife.tik" );
 	re.RegisterModel( "blood1_decal.spr" );
+	// A restored level can skip the original level cache list. Warm the
+	// first impact here, without touching the server's model indices or
+	// running the emitter. The actual hit still spawns the normal effects.
+	if ( !Q_stricmp( cl.mapname, "maps/fortress2.bsp" ) ||
+	     !Q_stricmp( cl.mapname, "maps/skool1.bsp" ) ) {
+		re.RegisterModel( "models/blood_spray.tik" );
+		re.RegisterModel( "blood_drip.spr" );
+		re.RegisterModel( "blood_drip2.spr" );
+		re.RegisterModel( "blood_spray.spr" );
+		re.RegisterModel( "blood_spray2.spr" );
+		re.RegisterModel( "meta_ring.spr" );
+		re.RegisterModel( "blood2_decal.spr" );
+		re.RegisterModel( "blood3_decal.spr" );
+		re.RegisterModel( "blood4_decal.spr" );
+		re.RegisterModel( "blood5_decal.spr" );
+		re.RegisterModel( "blood6_decal.spr" );
+	}
 	// An enemy drop can introduce a model after the configstrings were
 	// registered. Reuse its resources without running its pickup commands.
 	re.RegisterModel( "models/w_me_small.tik" );

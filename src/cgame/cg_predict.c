@@ -157,6 +157,60 @@ static int CG_InlineContents( const vec3_t point, int model, const entityState_t
 	}
 	return cgi.CM_TransformedPointContents( point, model, ent->origin, ent->angles ) & mask;
 }
+
+static inline void CG_PackedBounds( int i, int solid ) {
+	if ( !cg_boxes[i].valid || cg_boxes[i].packed != solid ) {
+		IntegerToBoundingBox( solid, cg_boxes[i].mins, cg_boxes[i].maxs );
+		cg_boxes[i].packed = solid;
+		cg_boxes[i].valid = 1;
+	}
+}
+
+// A single Pmove can test the same surroundings many times, e.g. for
+// step and floor probes. Keep all solids that might intersect any sweep
+// in a larger volume. Never filter by skipNumber: a retry can change it.
+typedef struct {
+	bodySweep_t outer;
+	int mask, count;
+	int indices[MAX_ENTITIES_IN_SNAPSHOT];
+} moveWindow_t;
+static moveWindow_t cg_moveWindow;
+// Private to this TU. CG_Trace still handles world contact and all other
+// callers retain the full list, including CLIP_BMODELS_ONLY.
+enum { CG_CLIP_PMOVE = CLIP_ENTITIES | 4 };
+
+static int CG_MoveCovered( const bodySweep_t *outer, const bodySweep_t *s ) {
+	for ( int i = 0; i < 3; ++i ) {
+		// In CG_MissesAxis the left side is monotone in low/high, the
+		// right side in half. Do not combine bounds or reorder arithmetic.
+		if ( !( s->low[i] >= outer->low[i] && s->high[i] <= outer->high[i] &&
+		        s->half[i] <= outer->half[i] ) ) return 0;
+	}
+	return 1;
+}
+
+static void CG_MoveCandidates( moveWindow_t *w, const bodySweep_t *s, int mask ) {
+	// Padding affects only how often we fall back to the full list.
+	for ( int i = 0; i < 3; ++i ) {
+		w->outer.low[i] = s->low[i] - 48;
+		w->outer.high[i] = s->high[i] + 48;
+		w->outer.half[i] = s->half[i] < 48 ? 48 : s->half[i];
+	}
+	w->mask = mask;
+	w->count = 0;
+	for ( int i = 0; i < cg_numSolidEntities; ++i ) {
+		const centity_t *cent = cg_solidEntities[i];
+		const entityState_t *ent = &cent->currentState;
+		if ( ent->solid == SOLID_BMODEL ) {
+			if ( CG_InlineMiss( ent->modelindex, mask, &w->outer,
+			                    cent->lerpOrigin, cent->lerpAngles ) ) continue;
+		} else {
+			CG_PackedBounds( i, ent->solid );
+			if ( CG_MissesBounds( &w->outer, cent->lerpOrigin, cg_boxes[i].mins, cg_boxes[i].maxs ) ) continue;
+		}
+		w->indices[w->count++] = i;
+	}
+}
 #endif
 
 /*
@@ -179,7 +233,25 @@ static void CG_ClipMoveToEntities( const vec3_t start, const vec3_t mins, const 
 	vec3_t         origin, angles;
 	centity_t     *cent;
 
+#ifdef ALICE_VITA
+	int count = cg_numSolidEntities;
+	const int *indices = NULL;
+	if ( cliptoentities == CG_CLIP_PMOVE && count >= 4 ) {
+		moveWindow_t *w = &cg_moveWindow;
+		prepared = CG_BodySweep( &sweep, start, end, mins, maxs, cylinder );
+		if ( prepared ) {
+			if ( w->count < 0 ) CG_MoveCandidates( w, &sweep, mask );
+			if ( mask == w->mask && CG_MoveCovered( &w->outer, &sweep ) ) {
+				count = w->count;
+				indices = w->indices;
+			}
+		}
+	}
+	for ( int j = 0; j < count; ++j ) {
+		i = indices ? indices[j] : j;
+#else
 	for ( i = 0; i < cg_numSolidEntities; i++ ) {
+#endif
 		cent = cg_solidEntities[i];
 		ent = &cent->currentState;
 
@@ -213,11 +285,7 @@ static void CG_ClipMoveToEntities( const vec3_t start, const vec3_t mins, const 
 			if ( cliptoentities & CLIP_BMODELS_ONLY )
 				continue;
 #ifdef ALICE_VITA
-			if ( !cg_boxes[i].valid || cg_boxes[i].packed != ent->solid ) {
-				IntegerToBoundingBox( ent->solid, cg_boxes[i].mins, cg_boxes[i].maxs );
-				cg_boxes[i].packed = ent->solid;
-				cg_boxes[i].valid = 1;
-			}
+			CG_PackedBounds( i, ent->solid );
 			if ( prepared < 0 ) prepared = CG_BodySweep( &sweep, start, end, mins, maxs, cylinder );
 			if ( prepared && CG_MissesBounds( &sweep, cent->lerpOrigin, cg_boxes[i].mins, cg_boxes[i].maxs ) ) {
 #ifdef ALICE_VITA_VERIFY_TRACES
@@ -298,7 +366,11 @@ CG_PlayerTrace
 ================
 */
 void CG_PlayerTrace( trace_t *result, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int skipNumber, int mask, qboolean cylinder ) {
+#ifdef ALICE_VITA
+	CG_Trace( result, start, mins, maxs, end, skipNumber, mask, cylinder, CG_CLIP_PMOVE, "PlayerTrace" );
+#else
 	CG_Trace( result, start, mins, maxs, end, skipNumber, mask, cylinder, CLIP_ENTITIES, "PlayerTrace" );
+#endif
 }
 
 /*
@@ -693,6 +765,11 @@ void CG_PredictPlayerState( void ) {
 			cg_pmove.cmd.rightmove = 0;
 		}
 
+#ifdef ALICE_VITA
+		// Only the callbacks within one Pmove see identical solid poses.
+		// CG_AdjustPositionForMover may rewrite lerpOrigin between commands.
+		cg_moveWindow.count = -1;
+#endif
 		Pmove( &cg_pmove );
 
 		moved = qtrue;

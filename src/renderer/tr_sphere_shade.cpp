@@ -197,11 +197,7 @@ bool R_Sphere_CalculateSphereOrigin( void ) {
 								  backEnd.sphereLocalOrigin, &backEnd.sphereRadius );
 }
 
-#ifdef ALICE_VITA
-#include "tr_vita_ray.h"
-#endif
-
-bool R_Sphere_SetupGlobals( void ) {
+static void R_Sphere_FindLeaves( const vec3_t center, float radius, mnode_t **leaves ) {
 	vec3_t leafOffsets[9] = {
 		{ 0, 0, 0 },
 		{ 0, 0, 1 },
@@ -219,6 +215,34 @@ bool R_Sphere_SetupGlobals( void ) {
 	int      i;
 	int      j;
 
+	numLeafs = 0;
+	memset( leaves, 0, 4 * sizeof( mnode_t * ) );
+
+	for ( i = 0; i < 9 && numLeafs < 4; i++ ) {
+		VectorMA( center, radius, leafOffsets[i], origin );
+		leaf = R_PointInLeaf( origin );
+		if ( leaf->area == -1 ) {
+			continue;
+		}
+
+		for ( j = 0; j < 4; j++ ) {
+			if ( leaves[j] == leaf ) {
+				break;
+			}
+		}
+
+		if ( j == 4 ) {
+			leaves[numLeafs++] = leaf;
+		}
+	}
+}
+
+#ifdef ALICE_VITA
+#include "tr_vita_ray.h"
+#endif
+
+bool R_Sphere_SetupGlobals( void ) {
+	int i;
 	if ( ( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) || ( backEnd.currentEntity && ( backEnd.currentEntity->e.renderfx & RF_FULLBRIGHT ) ) ) {
 		for ( i = 0; i < 6; i++ ) {
 			VectorSet( backEnd.sphereAmbient[i], tr.identityLightByte, tr.identityLightByte, tr.identityLightByte );
@@ -232,26 +256,7 @@ bool R_Sphere_SetupGlobals( void ) {
 
 	light_reference_count++;
 
-	numLeafs = 0;
-	memset( backEnd.sphereLeafs, 0, sizeof( backEnd.sphereLeafs ) );
-
-	for ( i = 0; i < 9 && numLeafs < 4; i++ ) {
-		VectorMA( backEnd.sphereOrigin, backEnd.sphereRadius, leafOffsets[i], origin );
-		leaf = R_PointInLeaf( origin );
-		if ( leaf->area == -1 ) {
-			continue;
-		}
-
-		for ( j = 0; j < 4; j++ ) {
-			if ( backEnd.sphereLeafs[j] == leaf ) {
-				break;
-			}
-		}
-
-		if ( j == 4 ) {
-			backEnd.sphereLeafs[numLeafs++] = leaf;
-		}
-	}
+	R_Sphere_FindLeaves( backEnd.sphereOrigin, backEnd.sphereRadius, backEnd.sphereLeafs );
 
 	backEnd.numSphereLights = 0;
 	backEnd.sphereLightFunc = RB_Light_Sphere;
@@ -568,7 +573,7 @@ void R_Sphere_AddLight( spherel_t *thislight, bool lit ) {
 	// zero from the same cached byte. The light's color still contributes.
 #ifdef ALICE_VITA
 	if ( lit && thislight->needs_trace && s_cachefade != 0 ) {
-		lit = !RB_VitaLightBlocked( backEnd.sphereOrigin, thislight->origin );
+		lit = !CM_VitaLightBlocked( backEnd.sphereOrigin, thislight->origin );
 	}
 #else
 	if ( lit && thislight->needs_trace ) {
@@ -803,13 +808,66 @@ void R_Sphere_SetupEntity( void ) {
 		R_Sphere_Light_Sun();
 	}
 
-	R_Sphere_BuildStaticLights( lights );
+#ifdef ALICE_VITA
+	const vitaProbe_t *prepared = RB_VitaProbe();
+#ifndef ALICE_VITA_VERIFY_PROBES
+	if ( prepared ) {
+		for ( unsigned k = 0; k < prepared->count; ++k ) {
+			spherel_t *source = prepared->lights[k].source;
+			source->reference_count = light_reference_count;
+			lights[backEnd.numSphereLights++] = source;
+		}
+	} else
+#endif
+#endif
+	{
+		R_Sphere_BuildStaticLights( lights );
+	}
+#ifdef ALICE_VITA
+	if ( backEnd.numSphereLights >= 12 )
+		probes.wanted[RB_VitaProbeSlot(backEnd.currentEntity)] = probes.frame;
+#ifdef ALICE_VITA_VERIFY_PROBES
+	if ( prepared ) {
+		++probes.hits;
+		if ( prepared->count != (unsigned)backEnd.numSphereLights )
+			ri.Error( ERR_FATAL, "Static light count mismatch" );
+		for ( unsigned k = 0; k < prepared->count; ++k )
+			if ( prepared->lights[k].source != lights[k] )
+				ri.Error( ERR_FATAL, "Static light order mismatch" );
+	} else ++probes.missed;
+#endif
+#endif
 	R_Sphere_BuildDLights( lights );
 
 	backEnd.pc.c_sphereLights += backEnd.numSphereLights;
 
 	for ( i = 0; i < backEnd.numSphereLights; i++ ) {
-		R_Sphere_AddLight( lights[i], true );
+#ifdef ALICE_VITA
+		if ( prepared && (unsigned)i < prepared->count && !lights[i]->spot_light ) {
+#ifdef ALICE_VITA_VERIFY_PROBES
+			byte *sample = &s_cache->lights[lights[i] - tr.sLights];
+			const byte initial = *sample;
+			vec3_t before[6], after[6];
+			memcpy( before, backEnd.sphereAmbient, sizeof( before ) );
+#endif
+			RB_VitaAddProjection( prepared->lights[i] );
+#ifdef ALICE_VITA_VERIFY_PROBES
+			const byte computed = *sample;
+			memcpy( after, backEnd.sphereAmbient, sizeof( after ) );
+			memcpy( backEnd.sphereAmbient, before, sizeof( before ) );
+			*sample = initial;
+			R_Sphere_AddLight( lights[i], true );
+			if ( *sample != computed || memcmp( after, backEnd.sphereAmbient, sizeof( after ) ) )
+				ri.Error( ERR_FATAL, "Static projection mismatch" );
+			if ( !(++probes.checked & 32767) )
+				ri.Printf( PRINT_ALL, "PROJECTION_PROOF: prepared=%u matched=%u serial=%u checked=%u\n",
+					probes.planned, probes.hits, probes.missed, probes.checked );
+#endif
+		} else
+#endif
+		{
+			R_Sphere_AddLight( lights[i], true );
+		}
 	}
 
 	if ( tr.world->vis ) {

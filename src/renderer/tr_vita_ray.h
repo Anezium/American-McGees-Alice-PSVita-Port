@@ -1,136 +1,160 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Opportunistic static-light visibility during geometry preparation.
-// Only destinations are predicted. Results are evaluated for this draw
-// list, and accepted only for identical input bytes and collision mode.
+// Static sphere lighting. Predict *which* actors are worth preparing, but
+// derive every position, ray and projection from this view's immutable inputs.
 #pragma once
 
 extern "C" int CM_VitaLightMode(void);
 extern "C" int CM_VitaReadLight(const vec3_t a, const vec3_t b, int noCurves);
+static inline float R_Sphere_Axis(const vec3_t v, const vec3_t squares, float radius, int side);
 
-enum { VITA_RAY_LIGHTS = 32, VITA_RAY_JOBS = 12 };
-
-struct vitaLightHint_t {
-    vec3_t ends[VITA_RAY_LIGHTS];
-    unsigned frame, count;
+enum { VITA_PROBE_LIMIT = 96, VITA_PROBE_JOBS = 12 };
+struct vitaProjection_t {
+    spherel_t *source;
+    int clear;
+    float falloff;
+    float axis[6];
 };
 
-struct vitaLightWork_t {
-    vec3_t origin;
-    vec3_t ends[VITA_RAY_LIGHTS];
-    unsigned count;
-    int hits[VITA_RAY_LIGHTS];
+struct vitaProbe_t {
+    const trRefEntity_t *entity;
+    vec3_t origin, local, position, axis[3];
+    float radius;
     unsigned ready;
+    unsigned count;
+    vitaProjection_t lights[VITA_PROBE_LIMIT];
 };
 
+// Only this view of each source is read off the main thread. In particular
+// never snapshot the mutable reference_count at the end of spherel_t.
 static struct {
-    // All hints and the job lookup table belong to the submitting thread.
-    vitaLightHint_t hints[64];
-    vitaLightWork_t *lookup[64];
-    unsigned frame;
-    unsigned active;
-    // The following prefix is frozen at the same fence as the pose jobs.
-    vitaLightWork_t jobs[VITA_RAY_JOBS];
+    unsigned wanted[64], frame;
+    vitaProbe_t *lookup[64];
+    vitaProbe_t jobs[VITA_PROBE_JOBS];
     unsigned count;
     int mode;
-#ifdef ALICE_VITA_VERIFY_RAYS
-    unsigned checked, asked, planned, late, changed, blocked, offered, sampled;
+    const world_t *world;
+    byte areas[MAX_MAP_AREA_BYTES];
+#ifdef ALICE_VITA_VERIFY_PROBES
+    unsigned planned, hits, missed, compared, checked;
 #endif
-} rays;
+} probes;
 
-static unsigned RB_VitaRaySlot(const trRefEntity_t *ent) {
+static unsigned RB_VitaProbeSlot(const trRefEntity_t *ent) {
     return ((unsigned)ent->e.entityNumber * 2654435761u) >> 26;
 }
 
 int RB_VitaBeginLightPrep(void) {
-    rays.count = 0;
-    // The HUD can emit many separate model views between two world views.
+    probes.count = 0;
     if (backEnd.refdef.rdflags & RDF_NOWORLDMODEL) return 0;
-    ++rays.frame;
-    if (!rays.active) return 0;
-    --rays.active;
-    memset(rays.lookup, 0, sizeof(rays.lookup));
-    rays.mode = CM_VitaLightMode();
-    return rays.mode >= 0;
-}
-
-void RB_VitaOfferLights(const trRefEntity_t *ent) {
-#ifdef ALICE_VITA_VERIFY_RAYS
-    ++rays.offered;
-#endif
-    unsigned id = RB_VitaRaySlot(ent);
-    const vitaLightHint_t &hint = rays.hints[id];
-    if (rays.frame - hint.frame > 6u || hint.count < 4 ||
-        rays.count == VITA_RAY_JOBS || rays.lookup[id]) return;
-
-    vitaLightWork_t *job = &rays.jobs[rays.count];
-#ifdef ALICE_VITA_VERIFY_RAYS
-    ++rays.sampled;
-#endif
-    float radius;
-    vec3_t center;
-    if (!R_Sphere_DeriveOrigin(ent, job->origin, center, &radius)) return;
-    job->count = hint.count;
-    memcpy(job->ends, hint.ends, job->count * sizeof(vec3_t));
-    __atomic_store_n(&job->ready, 0u, __ATOMIC_RELAXED);
-    rays.lookup[id] = job;
-    ++rays.count;
-#ifdef ALICE_VITA_VERIFY_RAYS
-    rays.planned += job->count;
-#endif
-}
-
-// Called only by the geometry worker. No writes to the renderer or CM
-// world. Publish small groups, so a partially prepared actor is useful.
-int RB_VitaTraceLights(unsigned index) {
-    if (index >= rays.count) return 0;
-    vitaLightWork_t &job = rays.jobs[index];
-    for (unsigned i = 0; i < job.count; ++i) {
-        job.hits[i] = CM_VitaReadLight(job.origin, job.ends[i], rays.mode);
-        if ((i & 3) == 3 || i + 1 == job.count)
-            __atomic_store_n(&job.ready, i + 1, __ATOMIC_RELEASE);
-    }
+    ++probes.frame;
+    if (!tr.world || !tr.world->vis || tr.numSLights < 4 || r_light_lines->integer) return 0;
+    probes.mode = CM_VitaLightMode();
+    if (probes.mode < 0) return 0;
+    probes.world = tr.world;
+    memcpy(probes.areas, backEnd.refdef.areamask, sizeof(probes.areas));
+    memset(probes.lookup, 0, sizeof(probes.lookup));
     return 1;
 }
 
-// No waiting on a worker and no reuse across frames. An alias in the
-// hint table can only cause a miss. An unsupported brush also falls back.
-static int RB_VitaLightBlocked(const vec3_t origin, const vec3_t end) {
-    unsigned id = RB_VitaRaySlot(backEnd.currentEntity);
-    vitaLightHint_t &hint = rays.hints[id];
-    if (hint.frame != rays.frame) {
-        hint.frame = rays.frame;
-        hint.count = 0;
-    }
-    if (hint.count == VITA_RAY_LIGHTS) return CM_VitaLightBlocked(origin, end);
-    unsigned i = hint.count++;
-    VectorCopy(end, hint.ends[i]);
-    if (i >= 3) rays.active = 6;
+void RB_VitaOfferLights(const trRefEntity_t *ent) {
+    const unsigned id = RB_VitaProbeSlot(ent);
+    if (!probes.wanted[id] || probes.frame - probes.wanted[id] > 4u ||
+        probes.count == VITA_PROBE_JOBS || probes.lookup[id]) return;
 
-    const vitaLightWork_t *job = rays.count ? rays.lookup[id] : NULL;
-    int hit = -1;
-    if (job && i < __atomic_load_n(&job->ready, __ATOMIC_ACQUIRE)) {
-        if (!memcmp(origin, job->origin, sizeof(vec3_t)) &&
-            !memcmp(end, job->ends[i], sizeof(vec3_t)) && CM_VitaLightMode() == rays.mode) {
-            hit = job->hits[i];
+    vitaProbe_t &job = probes.jobs[probes.count];
+    if (!R_Sphere_DeriveOrigin(ent, job.origin, job.local, &job.radius)) return;
+    VectorCopy(ent->e.origin, job.position);
+    memcpy(job.axis, ent->e.axis, sizeof(job.axis));
+    job.entity = ent;
+    job.count = 0;
+    __atomic_store_n(&job.ready, 0u, __ATOMIC_RELAXED);
+    probes.lookup[id] = &job;
+    ++probes.count;
+#ifdef ALICE_VITA_VERIFY_PROBES
+    ++probes.planned;
+#endif
+}
+
+static void RB_VitaProjectSource(const vitaProbe_t &job, vitaProjection_t &out) {
+    const spherel_t *light = out.source;
+    vec3_t diff, local;
+    VectorSubtract(light->origin, job.position, diff);
+    for (int i = 0; i < 3; ++i)
+        local[i] = DotProduct(diff, job.axis[i]) - job.local[i];
+    float inverse = Q_VitaInvSqrt(DotProduct(local, local));
+    inverse *= inverse;
+    float f = fabsf(light->intensity) * 30000.0 * inverse;
+    if (f < 1.f) {
+        out.falloff = 0.f;
+        return;
+    }
+    out.falloff = light->falloff && light->falloff < f ? light->falloff : f;
+    const vec3_t squares = {local[0] * local[0], local[1] * local[1], local[2] * local[2]};
+#pragma GCC unroll 6
+    for (int i = 0; i < 6; ++i)
+        out.axis[i] = R_Sphere_Axis(local, squares, job.radius, i);
+}
+
+// Geometry worker. Recreate the exact leaf order with a local membership
+// bitset. Reference counts, fade bytes and dynamic lights stay on the main core.
+int RB_VitaTraceLights(unsigned index) {
+    if (index >= probes.count) return 0;
+    vitaProbe_t &job = probes.jobs[index];
+    mnode_t *leaves[4];
+    R_Sphere_FindLeaves(job.origin, job.radius, leaves);
+    unsigned used[(MAX_MAP_SPHERE_LIGHTS + 31) / 32] = {};
+    for (int j = 0; j < 4 && leaves[j]; ++j) {
+        const mnode_t *leaf = leaves[j];
+        for (int i = 0; i < leaf->numlights; ++i) {
+            spherel_t *light = leaf->lights[i];
+            unsigned id = (unsigned)(light - tr.sLights);
+            unsigned mask = 1u << (id & 31);
+            if (used[id >> 5] & mask) continue;
+            used[id >> 5] |= mask;
+            const unsigned area = (unsigned)light->leaf->area;
+            if (area < MAX_MAP_AREA_BYTES * 8 && (probes.areas[area >> 3] & (1u << (area & 7)))) continue;
+            if (job.count == VITA_PROBE_LIMIT) return 1;
+            vitaProjection_t &out = job.lights[job.count++];
+            out.source = light;
+            if (light->spot_light) continue;
+            out.clear = light->needs_trace ? CM_VitaReadLight(job.origin, light->origin, probes.mode) : 0;
+            if (out.clear < 0) return 1;
+            out.clear = !out.clear;
+            RB_VitaProjectSource(job, out);
         }
-#ifdef ALICE_VITA_VERIFY_RAYS
-        else ++rays.changed;
-    } else if (job) {
-        ++rays.late;
-#endif
     }
-#ifdef ALICE_VITA_VERIFY_RAYS
-    int expected = CM_VitaLightBlocked(origin, end);
-    if (hit >= 0) {
-        ++rays.checked;
-        rays.blocked += hit;
-        if (hit != expected) ri.Error(ERR_FATAL, "Geometry worker light mismatch");
+    __atomic_store_n(&job.ready, 1u, __ATOMIC_RELEASE);
+    return 1;
+}
+
+// The full position, basis, current bounds, visibility mask and collision
+// mode must agree. On a miss or if the worker has not finished, do not wait.
+static const vitaProbe_t *RB_VitaProbe(void) {
+    if (!probes.count || tr.world != probes.world || r_light_lines->integer) return NULL;
+    const vitaProbe_t *job = probes.lookup[RB_VitaProbeSlot(backEnd.currentEntity)];
+    if (!job || !__atomic_load_n(&job->ready, __ATOMIC_ACQUIRE)) return NULL;
+    const refEntity_t &e = backEnd.currentEntity->e;
+    if (job->entity != backEnd.currentEntity ||
+        memcmp(job->origin, backEnd.sphereOrigin, sizeof(vec3_t)) ||
+        memcmp(job->local, backEnd.sphereLocalOrigin, sizeof(vec3_t)) ||
+        memcmp(&job->radius, &backEnd.sphereRadius, sizeof(float)) ||
+        memcmp(job->position, e.origin, sizeof(vec3_t)) ||
+        memcmp(job->axis, e.axis, sizeof(job->axis)) ||
+        memcmp(probes.areas, backEnd.refdef.areamask, sizeof(probes.areas)) ||
+        probes.mode != CM_VitaLightMode()) return NULL;
+    return job;
+}
+
+static void RB_VitaAddProjection(const vitaProjection_t &projection) {
+    const spherel_t *light = projection.source;
+    const bool invisible = (backEnd.currentEntity->e.renderfx & RF_INVISIBLE) != 0;
+    if ((light->intensity > 0 && invisible) || (light->intensity < 0 && !invisible)) return;
+    float visible = R_Sphere_FadeLight(&s_cache->lights[light - tr.sLights], projection.clear);
+    if (!visible || !projection.falloff) return;
+    const float weight = visible * projection.falloff;
+    for (int i = 0; i < 6; ++i) {
+        if (projection.axis[i] < 0.f) continue;
+        const float f = projection.axis[i] * weight;
+        VectorMA(backEnd.sphereAmbient[i], f, light->color, backEnd.sphereAmbient[i]);
     }
-    if (!(++rays.asked & 4095u))
-        ri.Printf(PRINT_ALL, "RAY PROOF: checked=%u blocked=%u asked=%u planned=%u late=%u changed=%u at=%u offered=%u sampled=%u\n",
-                  rays.checked, rays.blocked, rays.asked, rays.planned, rays.late, rays.changed, rays.frame, rays.offered, rays.sampled);
-    return expected;
-#else
-    return hit < 0 ? CM_VitaLightBlocked(origin, end) : hit;
-#endif
 }

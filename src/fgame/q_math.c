@@ -2030,6 +2030,45 @@ void QuatToMat
 
 #define DELTA 1e-6
 
+#if defined(ALICE_VITA) && !defined(GAME_DLL) && !defined(CGAME_DLL)
+// The renderer and TIKI tag queries often interpolate the same joints.
+// Keep no model pointers or final poses. The two double coefficients
+// depend only on the absolute cosine and blend, compared bit for bit.
+// Different blends can still share acos and the common denominator.
+static void VitaSlerpScales( double cosine, float blend, double *a, double *b )
+	{
+	typedef struct {
+		double cosine, omega, denominator, a, b;
+		float blend;
+		int valid;
+	} entry_t;
+	static entry_t table[256];
+
+	float key = (float)cosine;
+	unsigned bits;
+	memcpy( &bits, &key, sizeof(bits) );
+	entry_t *entry = &table[(bits * 2654435761u) >> 24];
+
+	if ( !entry->valid || memcmp( &entry->cosine, &cosine, sizeof(cosine) ) )
+		{
+		entry->cosine = cosine;
+		entry->omega = acos( cosine );
+		entry->denominator = sin( entry->omega );
+		}
+	else if ( !memcmp( &entry->blend, &blend, sizeof(blend) ) )
+		{
+		*a = entry->a;
+		*b = entry->b;
+		return;
+		}
+
+	entry->valid = 1;
+	entry->blend = blend;
+	*a = entry->a = sin( ( 1.0 - blend ) * entry->omega ) / entry->denominator;
+	*b = entry->b = sin( blend * entry->omega ) / entry->denominator;
+	}
+#endif
+
 void SlerpQuaternion
 	(
 	float from[ 4 ],
@@ -2040,7 +2079,7 @@ void SlerpQuaternion
 
 	{
 	float		to1[ 4 ];
-	double	omega, cosom, sinom, scale0, scale1;
+	double	cosom, scale0, scale1;
 
 	cosom = from[ X ] * to[ X ] + from[ Y ] * to[ Y ] + from[ Z ] * to[ Z ] + from[ W ] * to [ W ];
 	if ( cosom < 0.0 )
@@ -2076,10 +2115,15 @@ void SlerpQuaternion
 
 	if ( ( 1.0 - cosom ) > DELTA )
 		{
+#if defined(ALICE_VITA) && !defined(GAME_DLL) && !defined(CGAME_DLL)
+		VitaSlerpScales( cosom, t, &scale0, &scale1 );
+#else
+		double omega, sinom;
 		omega = acos( cosom );
 		sinom = sin( omega );
 		scale0 = sin( ( 1.0 - t ) * omega ) / sinom;
 		scale1 = sin( t * omega ) / sinom;
+#endif
 		}
 	else
 		{

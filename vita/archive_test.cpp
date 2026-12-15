@@ -121,8 +121,8 @@ static void check_empty_registers() {
 			unsigned len = VitaArchivePointer( wire, 0, seq, nullIndex );
 			for ( unsigned i = 0; i < n; ++i ) expected.insert( expected.end(), wire, wire + len );
 			page.NullRun( n, nullIndex, write );
-			len = VitaArchivePointer( wire, 1, seq++, 1 );
-			page.Append( wire, len, write );
+			len = VitaArchivePointer( wire, 1, seq, 1 );
+			page.NamedPointer( seq++, 1, write );
 			expected.insert( expected.end(), wire, wire + len );
 			assert( page.Position() == expected.size() );
 			assert( page.Position() == actual.size() + page.Buffered() );
@@ -142,6 +142,7 @@ int main() {
 	int values[16384] = {};
 	std::mt19937 rnd( 777u );
 	VitaArchiveIndex lookup;
+	lookup.PrepareLevel();
 	for ( int i = 0; i < 100000; ++i ) {
 		int *key = values + rnd() % 16384;
 		auto it = std::find( expected.begin(), expected.end(), key );

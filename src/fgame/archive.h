@@ -65,6 +65,9 @@ private:
 #ifdef ALICE_VITA
 	VitaArchiveIndex             pointerIndex;
 	VitaArchivePage              page;
+	ClassDef                    *lastDefinition = NULL;
+	qboolean                     lastIsEntity = qfalse;
+	size_t                       lastNameLength = 0;
 	void WritePointer( Class *obj, int &counter );
 #endif
 	void WriteBytes( const void *data, size_t size );

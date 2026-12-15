@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <string.h>
 
+static inline unsigned VitaArchivePointer( char *out, int named, unsigned serial, int index );
+
 // Archive version 1 serializes individual fields through the game's file
 // interface. Track the logical end independently of disk/file-buffer
 // writes. Most nested object lengths are still in the open page.
@@ -71,6 +73,15 @@ public:
 			count -= n;
 		}
 	}
+
+	template<typename Write>
+	void NamedPointer( unsigned serial, int index, Write write ) {
+		// 3 integer fields, "none", then up to 10 decimal digits.
+		if ( sizeof(bytes) - used < 26 ) Flush( write );
+		unsigned n = VitaArchivePointer( (char *)bytes + used, 1, serial, index );
+		used += n;
+		position += n;
+	}
 };
 
 // Keep the archive's original 1-based encounter order. The table stores
@@ -95,6 +106,12 @@ public:
 		delete[] slots;
 		slots = NULL;
 		capacity = 0;
+	}
+
+	void PrepareLevel() {
+		if ( capacity ) return;
+		slots = new int[8192]();
+		capacity = 8192;
 	}
 
 	template<typename List, typename T>
@@ -124,7 +141,7 @@ public:
 
 // Archive version 1 records an int, optional length-prefixed "none%d"
 // name, then an int index. There is no trailing NUL or field alignment.
-static inline unsigned VitaArchivePointer( char (&out)[32], int named,
+static inline unsigned VitaArchivePointer( char *out, int named,
                                           unsigned serial, int index ) {
 	static_assert( sizeof(int) == 4, "archive field size" );
 	memcpy( out, &named, 4 );

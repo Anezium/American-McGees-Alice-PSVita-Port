@@ -386,6 +386,13 @@ qboolean Archiver::Create( const char *name, qboolean harderror ) {
 
 #ifdef ALICE_VITA
 	page.Reset();
+	lastDefinition = NULL;
+	if ( strstr( name, ".sav" ) && !classpointerList.NumObjects() ) {
+		// The village alone has about 3500 references. Avoid growing
+		// both the index and its backing array during the snapshot.
+		classpointerList.Resize( 4096 );
+		pointerIndex.PrepareLevel();
+	}
 #endif
 	header = ArchiveHeader;
 	ArchiveRaw( &header, sizeof( header ) );
@@ -589,9 +596,8 @@ void Archiver::WritePointer( Class *obj, int &counter ) {
 		return;
 	}
 	int index = pointerIndex.Add( classpointerList, obj );
-	char record[32];
-	unsigned bytes = VitaArchivePointer( record, 1, counter++, index );
-	WriteBytes( record, bytes );
+	page.NamedPointer( counter++, index,
+	                   [this]( const void *p, size_t n ) { gi.FS_Write( p, n, file ); } );
 }
 #endif
 
@@ -983,8 +989,27 @@ void Archiver::ArchiveObject( Class *obj ) {
 			FileError( "NULL object in WriteObject" );
 		}
 
+#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+		// Script functions and definitions come in long runs of the
+		// same registered class. ClassDef metadata is immutable.
+		ClassDef *definition = obj->classinfo();
+		if ( lastDefinition != definition ) {
+			lastIsEntity = obj->isSubclassOf( Entity );
+			lastNameLength = strlen( definition->classname );
+			lastDefinition = definition;
+		}
+		isent = lastIsEntity;
+#ifdef ALICE_VITA_VERIFY_ARCHIVE
+		if ( isent != obj->isSubclassOf( Entity ) || lastNameLength != strlen(obj->getClassname()) )
+			FileError( "Archive class metadata mismatch" );
+#endif
+		CheckWrite();
+		sizepos = WritePosition() + 4;
+		const uint32_t header[3] = { (uint32_t)(isent ? ARC_Entity : ARC_Object), 0, (uint32_t)lastNameLength };
+		WriteBytes( header, sizeof(header) );
+		WriteBytes( definition->classname, lastNameLength );
+#else
 		isent = obj->isSubclassOf( Entity );
-
 		CheckWrite();
 		if ( isent ) {
 			WriteType( ARC_Entity );
@@ -996,14 +1021,6 @@ void Archiver::ArchiveObject( Class *obj ) {
 		size = 0;
 		WriteSize( size );
 
-#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
-		// ClassDef owns this immutable, null-terminated name. Version 1
-		// stores its length and bytes without the terminating zero.
-		const char *classname = obj->getClassname();
-		size_t length = strlen( classname );
-		WriteSize( length );
-		WriteBytes( classname, length );
-#else
 		str classname;
 		classname = obj->getClassname();
 		ArchiveString( &classname );

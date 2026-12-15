@@ -29,10 +29,17 @@ public:
 	}
 	void suspend() { suspended = true; }
 	bool rebuilding() const { return suspended; }
-	bool empty( const void *owner ) const {
+	// Every queued item for owner contributes to both buckets. Collisions
+	// can only make this bound larger. A saturated bucket cannot bound a
+	// queue but its unsaturated partner remains usable.
+	unsigned upperBound( const void *owner ) const {
+		if ( suspended ) return ~0u;
 		unsigned h = mix( owner );
-		return !suspended && ( !counts[0][h >> 21] || !counts[1][(h >> 10) & 2047] );
+		unsigned a = counts[0][h >> 21], b = counts[1][(h >> 10) & 2047];
+		unsigned n = a < b ? a : b;
+		return n == UINT16_MAX ? ~0u : n;
 	}
+	bool empty( const void *owner ) const { return upperBound( owner ) == 0; }
 	void attach( const void *owner ) {
 		unsigned h = mix( owner );
 		add( counts[0][h >> 21] );

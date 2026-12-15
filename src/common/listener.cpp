@@ -105,19 +105,23 @@ void L_ForgetQueuePositions( void ) {
 	queueHints.reset();
 }
 
-static bool NoPendingEvents( Listener *owner ) {
-	if ( !pendingOwners.empty( owner ) ) return false;
+// Cancellation removes events without executing their handlers. Count
+// every occurrence of this owner, including different types and flags.
+// Once the upper bound is exhausted the tail cannot contain any more.
+static unsigned PendingEventLimit( Listener *owner ) {
+	const unsigned limit = pendingOwners.upperBound( owner );
 #ifdef ALICE_VITA_VERIFY_EVENTS
 	static unsigned skips, steps;
+	unsigned found = 0;
 	for ( Event *e = EventQueue->next; e != EventQueue; e = e->next ) {
-		if ( e->GetSourceObject() == owner )
+		if ( e->GetSourceObject() == owner && ++found > limit )
 			EVENT_Error( ERR_DROP, "Pending event skipped during cancellation" );
 		++steps;
 	}
-	if ( !( ++skips % 1024 ) )
+	if ( !limit && !( ++skips % 1024 ) )
 		EVENT_Printf( "OWNER PROOF: skips=%u steps=%u\n", skips, steps );
 #endif
-	return true;
+	return limit;
 }
 #endif
 
@@ -2270,7 +2274,8 @@ void Listener::CancelEventsOfType( Event *ev ) {
 	int    eventnum;
 
 #if defined(ALICE_VITA) && defined(GAME_DLL)
-	if ( NoPendingEvents( this ) ) return;
+	unsigned remaining = PendingEventLimit( this );
+	if ( !remaining ) return;
 #endif
 	assert( EventQueue );
 	assert( EventQueue->next );
@@ -2280,7 +2285,8 @@ void Listener::CancelEventsOfType( Event *ev ) {
 	eventnum = (int)*ev;
 	while ( event != EventQueue ) {
 		next = event->next;
-		if ( ( event->GetSourceObject() == this ) && ( (int)*event == eventnum ) ) {
+		const bool ours = event->GetSourceObject() == this;
+		if ( ours && ( (int)*event == eventnum ) ) {
 			LL_Remove( event, next, prev );
 #if defined(ALICE_VITA) && defined(GAME_DLL)
 			queueHints.forget( event, event->time );
@@ -2289,6 +2295,9 @@ void Listener::CancelEventsOfType( Event *ev ) {
 			numEvents--;
 			delete event;
 		}
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+		if ( ours && --remaining == 0 ) break;
+#endif
 		event = next;
 	}
 }
@@ -2298,7 +2307,8 @@ void Listener::CancelFlaggedEvents( int flags ) {
 	Event *next;
 
 #if defined(ALICE_VITA) && defined(GAME_DLL)
-	if ( NoPendingEvents( this ) ) return;
+	unsigned remaining = PendingEventLimit( this );
+	if ( !remaining ) return;
 #endif
 	assert( EventQueue );
 	assert( EventQueue->next );
@@ -2307,7 +2317,8 @@ void Listener::CancelFlaggedEvents( int flags ) {
 
 	while ( event != EventQueue ) {
 		next = event->next;
-		if ( ( event->GetSourceObject() == this ) && ( event->flags & flags ) ) {
+		const bool ours = event->GetSourceObject() == this;
+		if ( ours && ( event->flags & flags ) ) {
 			LL_Remove( event, next, prev );
 #if defined(ALICE_VITA) && defined(GAME_DLL)
 			queueHints.forget( event, event->time );
@@ -2316,6 +2327,9 @@ void Listener::CancelFlaggedEvents( int flags ) {
 			numEvents--;
 			delete event;
 		}
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+		if ( ours && --remaining == 0 ) break;
+#endif
 		event = next;
 	}
 }
@@ -2325,7 +2339,8 @@ void Listener::CancelPendingEvents( void ) {
 	Event *next;
 
 #if defined(ALICE_VITA) && defined(GAME_DLL)
-	if ( NoPendingEvents( this ) ) return;
+	unsigned remaining = PendingEventLimit( this );
+	if ( !remaining ) return;
 #endif
 	assert( EventQueue );
 	assert( EventQueue->next );
@@ -2334,7 +2349,8 @@ void Listener::CancelPendingEvents( void ) {
 
 	while ( event != EventQueue ) {
 		next = event->next;
-		if ( event->GetSourceObject() == this ) {
+		const bool ours = event->GetSourceObject() == this;
+		if ( ours ) {
 			LL_Remove( event, next, prev );
 #if defined(ALICE_VITA) && defined(GAME_DLL)
 			queueHints.forget( event, event->time );
@@ -2343,6 +2359,9 @@ void Listener::CancelPendingEvents( void ) {
 			numEvents--;
 			delete event;
 		}
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+		if ( ours && --remaining == 0 ) break;
+#endif
 		event = next;
 	}
 }

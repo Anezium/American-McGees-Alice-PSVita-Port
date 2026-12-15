@@ -221,8 +221,11 @@ COMMAND(TexCoord2fv, const GLfloat *v) { cmdTexCoord2f(v[0], v[1]); }
 static unsigned current_stride(void) {
     return vertex_stride(s.texture[1] && s.bound[1]);
 }
-static void stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **v, uint16_t **idx) {
-    if (gxm_stream(nv, ni, stride, v, idx))
+static void stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **v, uint16_t **idx, int repeat) {
+    // An intervening immediate-mode or alternate indexed draw also
+    // invalidates the association with the last uploaded triangle list.
+    rbVitaStageVertices = 0;
+    if (gxm_stream(nv, ni, stride, v, idx, repeat))
         Sys_Error("GXM stream exhausted: draws=%u vertices=%u indices=%u", s.draws, nv, ni);
 }
 static void submit(unsigned count, int indexed) {
@@ -284,14 +287,25 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
     if (mode != GL_TRIANGLES || type != GL_INDEX_TYPE || count % 3 || !s.xyz.data)
         Sys_Error("Unexpected GXM indexed draw");
     const glIndex_t *src = elements;
-    unsigned hi = highest_index(src, count);
+    int same = src == rbVitaStageIndexes && count == tess.numIndexes;
+    int repeat = same && rbVitaStageVertices;
+    unsigned hi = repeat ? rbVitaStageVertices - 1 : highest_index(src, count);
     if (hi >= SHADER_MAX_VERTEXES) Sys_Error("GXM index out of range");
     unsigned nv = hi + 1;
     uint8_t *v;
     uint16_t *idx;
     unsigned stride = current_stride();
-    stream(nv, count, stride, &v, &idx);
-    stream_indices(idx, src, count);
+    stream(nv, count, stride, &v, &idx, repeat);
+    if (idx) stream_indices(idx, src, count);
+    if (same) rbVitaStageVertices = nv;
+#ifdef ALICE_VITA_VERIFY_STREAM
+    static const uint16_t *last;
+    if (idx) last = idx;
+    if (!last || hi != highest_index(src, count))
+        Sys_Error("GXM index range mismatch");
+    for (int i = 0; i < count; ++i)
+        if (last[i] != src[i]) Sys_Error("GXM index %d differs from client array", i);
+#endif
     static const byte white[] = {255,255,255,255};
     Array color = s.rgba, uv[2] = {s.uv[0], s.uv[1]};
     if ((s.texture[0] && s.env[0] == GL_REPLACE) ||
@@ -362,7 +376,7 @@ COMMAND(End, void) {
     uint8_t *v;
     uint16_t *idx;
     unsigned stride = current_stride();
-    stream(n, ni, stride, &v, &idx);
+    stream(n, ni, stride, &v, &idx, 0);
     if (stride == sizeof(Vertex)) memcpy(v, s.immediate, n*sizeof(Vertex));
     else for (unsigned i = 0; i < n; ++i)
         memcpy(v + i*PAINT_BYTES, &s.immediate[i], PAINT_BYTES);
@@ -397,7 +411,7 @@ COMMAND(Clear, GLbitfield flags) {
     d.viewport[5] = 1;
     uint8_t *v;
     uint16_t *idx;
-    stream(3, 3, PAINT_BYTES, &v, &idx);
+    stream(3, 3, PAINT_BYTES, &v, &idx, 0);
     for (unsigned i = 0; i < 3; ++i) {
         idx[i] = i;
         Vertex clear = {.xyz = {i == 1 ? 3 : -1, i == 2 ? 3 : -1, s.clearDepth}};

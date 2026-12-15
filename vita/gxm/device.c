@@ -96,7 +96,7 @@ static struct {
     uint8_t *pixels, *overflow, *stream;
     uint8_t pages[PAGES + EXTRA_PAGES];
     unsigned overflow_pages, live_pages;
-    unsigned retired, serial, index_count;
+    unsigned retired, serial, index_count, index_serial;
     StreamSpan span;
 #ifdef ALICE_DEVICE_TEST
     unsigned peak_pages, chains, trimmed;
@@ -603,11 +603,14 @@ int gxm_open(void) {
     return 0;
 }
 
-int gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **vertices, uint16_t **indices) {
+int gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **vertices, uint16_t **indices, int repeat) {
     VALID(nv && nv <= 65535 && ni && ni <= 1048576);
     VALID(stride == sizeof(Vertex) || stride == PAINT_BYTES);
     TRY(acquire_resources(1));
-    unsigned bytes = (stride*nv + sizeof(uint16_t)*ni + 15) & ~15u;
+    // A previous stream is immutable until the GPU fence. Never share
+    // across a new geometry span, even if the CPU arrays still match.
+    int reuse = repeat && g.index_count == ni && g.index_serial == g.serial;
+    unsigned bytes = (stride*nv + (reuse ? 0 : sizeof(uint16_t)*ni) + 15) & ~15u;
     unsigned offset;
     if (!stream_take(&g.span, STREAM_BYTES, bytes, &offset)) {
         TRY(acquire_resources(0));
@@ -615,8 +618,13 @@ int gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **vertices, ui
     }
     g.stride = stride;
     *vertices = g.vertices = g.stream + offset;
-    *indices = g.indices = (uint16_t *)(g.vertices + nv*stride);
-    g.index_count = ni;
+    if (reuse) {
+        *indices = NULL;
+    } else {
+        *indices = g.indices = (uint16_t *)(g.vertices + nv*stride);
+        g.index_count = ni;
+        g.index_serial = g.serial;
+    }
     return 0;
 }
 

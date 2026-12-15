@@ -31,7 +31,8 @@ int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_on
 int gxm_mip(unsigned id, unsigned level, unsigned w, unsigned h, const void *rgba);
 int gxm_filter(unsigned id, int magnify, int linear, int mips, int trilinear);
 void gxm_delete(unsigned id);
-int gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **vertices, uint16_t **indices);
+// A NULL output value in *indices means the preceding index upload was reused.
+int gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **vertices, uint16_t **indices, int repeat);
 int gxm_draw(const Draw *draw);
 int gxm_present(void);
 int gxm_read_rgb(unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *dest);

@@ -1065,6 +1065,11 @@ static void ComputeFog( void ) {
 	}
 }
 
+#ifdef ALICE_VITA
+const glIndex_t *rbVitaStageIndexes;
+unsigned rbVitaStageVertices;
+#endif
+
 /*
 ** RB_IterateStagesGeneric
 */
@@ -1072,6 +1077,13 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 	int stage;
 	unsigned long stateBits;
 
+#ifdef ALICE_VITA
+	// All deformations have finished. The passes can change colors and
+	// coordinates, but they draw the same triangles. Exclude lighting
+	// projections and any other draws outside this loop.
+	rbVitaStageVertices = 0;
+	rbVitaStageIndexes = input->numPasses > 1 ? input->indexes : NULL;
+#endif
 	for ( stage = 0; stage < MAX_SHADER_STAGES; stage++ ) {
 		shaderStage_t *pStage = tess.xstages[stage];
 
@@ -1139,6 +1151,9 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 			break;
 		}
 	}
+#ifdef ALICE_VITA
+	rbVitaStageIndexes = NULL;
+#endif
 }
 
 

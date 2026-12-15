@@ -1414,6 +1414,9 @@ void RB_StageIteratorGeneric( void );
 #ifdef ALICE_VITA
 void RB_StageIteratorVitaVertex( void );
 extern void (*rbVitaDrawVertexStage)( void );
+// Only non-NULL inside the pass loop for an immutable set of indexes.
+extern const glIndex_t *rbVitaStageIndexes;
+extern unsigned rbVitaStageVertices;
 #endif
 void RB_StageIteratorSky( void );
 void RB_StageIteratorVertexLitTextureUnfogged( void );

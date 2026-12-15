@@ -11,6 +11,9 @@
 #endif
 #include "q_shared.h"
 #include "client.h"
+#ifdef ALICE_DEVICE_TEST
+#include "trial.h"
+#endif
 
 unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
 extern void Vita_OpenLog( void );
@@ -55,7 +58,7 @@ static unsigned intervals[1024], sampleCount;
 static GxmTiming timing[1024];
 static VitaFrameCost costs[1024];
 static uint64_t activeStart, previous;
-static int exercise;
+static int exercise, trial;
 static unsigned motionCount;
 static struct { unsigned msec; vec3_t pos, view; } motion[26];
 
@@ -63,16 +66,19 @@ static void read_scenario( char map[MAX_QPATH] ) {
 	SceUID fd = sceIoOpen( VITA_DATA_DIR "/bench-map", SCE_O_RDONLY, 0 );
 	if ( fd < 0 )
 		return;
-	char request[MAX_QPATH] = {0};
+	char request[512] = {0};
 	int bytes = sceIoRead( fd, request, sizeof( request ) );
 	sceIoClose( fd );
-	if ( bytes <= 0 || bytes >= (int)sizeof( request ) )
+	if ( bytes <= 0 || bytes >= (int)sizeof( request ) || memchr( request, 0, bytes ) )
 		Sys_Error( "Invalid benchmark request size" );
+	trial = Vita_TrialInit( request, map );
+	if ( trial ) return;
 	int offset = !strncmp( request, "trace-", 6 ) ? 6 : 0;
 	Vita_TraceDetails( offset != 0 );
 	exercise = !strncmp( request + offset, "walk-", 5 );
 	if ( exercise ) offset += 5;
-	if ( bytes <= offset || strspn( request + offset, "abcdefghijklmnopqrstuvwxyz0123456789_" ) != bytes - offset )
+	if ( bytes <= offset || bytes - offset >= MAX_QPATH - 9 ||
+	     strspn( request + offset, "abcdefghijklmnopqrstuvwxyz0123456789_" ) != bytes - offset )
 		Sys_Error( "Invalid benchmark level name" );
 	Q_strncpyz( map, request + offset, MAX_QPATH );
 }
@@ -80,6 +86,10 @@ static void read_scenario( char map[MAX_QPATH] ) {
 // Feed the regular pad translation and local game commands. Never teleport
 // the player or write the camera, simulation clock or player state.
 void Vita_ExercisePad( SceCtrlData *pad ) {
+	if ( trial ) {
+		Vita_TrialPad( pad );
+		return;
+	}
 	if ( !exercise || !activeStart )
 		return;
 	unsigned ms = (unsigned)((sceKernelGetProcessTimeWide() - activeStart) / 1000);
@@ -197,7 +207,7 @@ static int run_engine( SceSize length, void *arg ) {
 			Sys_Print( "VITA: first Com_Frame returned\n" );
 		if ( map[0] ) {
 #ifdef ALICE_DEVICE_TEST
-			if ( frame > 2400 )
+			if ( frame > ( trial ? 24000 : 2400 ) )
 #else
 			if ( frame > 600 )
 #endif
@@ -205,6 +215,14 @@ static int run_engine( SceSize length, void *arg ) {
 			if ( cls.state != CA_ACTIVE || !cl.snap.valid )
 				continue;
 #ifdef ALICE_DEVICE_TEST
+			if ( trial ) {
+				if ( !snapshots++ ) log_clocks( "active" );
+				if ( !Vita_TrialFrame() ) continue;
+				if ( gxm_drain_display() < 0 ) Sys_Error( "Trial display failed" );
+				log_clocks( "end" );
+				S_Shutdown( qtrue );
+				Sys_Quit();
+			}
 			int done = measure_frame();
 #endif
 			if ( cl.snap.serverTime > lastTime ) {

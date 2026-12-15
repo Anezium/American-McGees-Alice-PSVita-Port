@@ -14,7 +14,7 @@ typedef struct {
     float uv[2][2];
 } Vertex;
 typedef struct {
-    float matrix[16], viewport[6], compare[4];
+    float matrix[16], viewport[6], compare[4], fog[4];
     unsigned texture[2], clamp[2], src, dst;
     int depth, write, cull, mask, bias, units;
 } Draw;

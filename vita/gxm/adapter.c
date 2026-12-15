@@ -27,7 +27,8 @@ static struct {
     Array xyz, uv[2], rgba;
     Vertex vertex;
     unsigned unit, client, bound[2], clamp[AG_TEXTURES];
-    int texture[2], blend, depth, alpha, offset, cull;
+    int texture[2], blend, depth, alpha, offset, cull, fog;
+    float linearFog[4];
     int write, mask, bias, units;
     unsigned src, dst;
     GLenum face, func, env[2], primitive;
@@ -164,6 +165,7 @@ static void enable(GLenum cap, int on) {
     case GL_BLEND: s.blend = on; break;
     case GL_DEPTH_TEST: s.depth = on; break;
     case GL_ALPHA_TEST: s.alpha = on; break;
+    case GL_FOG: s.fog = on; break;
     case GL_CULL_FACE: s.cull = on; break;
     case GL_POLYGON_OFFSET_FILL: s.offset = on; break;
     }
@@ -234,6 +236,7 @@ static void submit(unsigned count, int indexed) {
     memcpy(d.matrix, s.clip, sizeof(s.clip));
     memcpy(d.viewport, s.viewport, sizeof(d.viewport));
     if (s.alpha) memcpy(d.compare, s.compare, sizeof(d.compare));
+    if (s.fog && projection[11] != 0) memcpy(d.fog, s.linearFog, sizeof(d.fog));
     for (int i = 0; i < 2; ++i) {
         d.texture[i] = s.texture[i] ? s.bound[i] : 0;
         d.clamp[i] = s.clamp[d.texture[i]];
@@ -402,8 +405,14 @@ COMMAND(Scissor, GLint x, GLint y, GLsizei w, GLsizei h) {}
 COMMAND(PolygonMode, GLenum face, GLenum mode) {}
 COMMAND(LineStipple, GLint factor, GLushort pattern) {}
 COMMAND(LineWidth, GLfloat width) {}
-COMMAND(Fogf, GLenum name, GLfloat value) {}
-COMMAND(Fogfv, GLenum name, const GLfloat *values) {}
+// The engine uses GL_LINEAR with a zero start. Perspective W is positive
+// eye depth, so the linked fragment shader gets the same linear factor.
+COMMAND(Fogf, GLenum name, GLfloat value) {
+    if (name == GL_FOG_END) s.linearFog[3] = value > 0 ? 1.0f / value : 0;
+}
+COMMAND(Fogfv, GLenum name, const GLfloat *values) {
+    if (name == GL_FOG_COLOR) memcpy(s.linearFog, values, 3 * sizeof(float));
+}
 COMMAND(ClearStencil, GLint value) {}
 COMMAND(StencilFunc, GLenum func, GLint ref, GLuint mask) {}
 COMMAND(StencilMask, GLuint mask) {}

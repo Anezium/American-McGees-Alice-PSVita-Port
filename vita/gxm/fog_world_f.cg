@@ -1,0 +1,6 @@
+float4 main(float2 st:TEXCOORD0, float2 lmt:TEXCOORD1, float4 c:COLOR0, float depth:TEXCOORD2,
+            uniform sampler2D diffuse:TEXUNIT0, uniform sampler2D light:TEXUNIT1, uniform float4 fog) {
+    float4 rgba = tex2D(diffuse,st) * tex2D(light,lmt) * c;
+    rgba.rgb = lerp(rgba.rgb, fog.rgb, saturate(depth * fog.w));
+    return rgba;
+}

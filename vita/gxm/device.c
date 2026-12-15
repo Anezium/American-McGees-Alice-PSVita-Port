@@ -37,16 +37,19 @@ typedef struct {
     uint64_t frame_start;
 #endif
 } Flip;
-enum { PAINT, WORLD, FLAT, CLIP, LIGHT, CUT, PROGRAMS };
+enum { PAINT, WORLD, FLAT, CLIP, LIGHT, CUT, FOG_FLAT, FOG_CLIP, FOG_LIGHT, FOG_CUT, PROGRAMS };
 enum { MAX_PIPELINES = 96, STREAM_BYTES = 12 << 20, TEX_BYTES = 88 << 20 };
 enum { PAGE_BYTES = 4096, PAGES = TEX_BYTES / PAGE_BYTES };
 enum { PAGE_FREE, PAGE_LIVE, PAGE_RETIRED };
 extern const unsigned char paint_v_gxp_start[], world_v_gxp_start[];
 extern const unsigned char paint_f_gxp_start[], clip_f_gxp_start[];
 extern const unsigned char world_f_gxp_start[], cut_f_gxp_start[];
+extern const unsigned char fog_paint_f_gxp_start[], fog_clip_f_gxp_start[];
+extern const unsigned char fog_world_f_gxp_start[], fog_cut_f_gxp_start[];
 static const unsigned char *const code[] = {
     paint_v_gxp_start, world_v_gxp_start, paint_f_gxp_start,
-    clip_f_gxp_start, world_f_gxp_start, cut_f_gxp_start
+    clip_f_gxp_start, world_f_gxp_start, cut_f_gxp_start,
+    fog_paint_f_gxp_start, fog_clip_f_gxp_start, fog_world_f_gxp_start, fog_cut_f_gxp_start
 };
 typedef struct {
     unsigned key;
@@ -77,7 +80,7 @@ static struct {
     SceGxmShaderPatcher *patcher;
     SceGxmShaderPatcherId id[PROGRAMS];
     SceGxmVertexProgram *vp[2];
-    const SceGxmProgramParameter *matrix[2], *gain, *compare[2];
+    const SceGxmProgramParameter *matrix[2], *compare[PROGRAMS], *fog[PROGRAMS];
     Pipeline pipelines[MAX_PIPELINES];
     unsigned registered, count;
     Texture textures[AG_TEXTURES];
@@ -297,17 +300,16 @@ static int init_programs(void) {
     const SceGxmVertexStream stream = {
         .stride = sizeof(Vertex), .indexSource = SCE_GXM_INDEX_SOURCE_INDEX_16BIT
     };
-    const char *names[] = {"position", "uv", "color", "lm", "uv2"};
+    const char *names[] = {"position", "uv", "color", "lm"};
     SceGxmVertexAttribute attr[] = {
         {0, offsetof(Vertex, xyz), SCE_GXM_ATTRIBUTE_FORMAT_F32, 3, 0},
         {0, offsetof(Vertex, uv[0]), SCE_GXM_ATTRIBUTE_FORMAT_F32, 2, 0},
         {0, offsetof(Vertex, rgba), SCE_GXM_ATTRIBUTE_FORMAT_U8N, 4, 0},
-        {0, offsetof(Vertex, uv[1]), SCE_GXM_ATTRIBUTE_FORMAT_F32, 2, 0},
         {0, offsetof(Vertex, uv[1]), SCE_GXM_ATTRIBUTE_FORMAT_F32, 2, 0}
     };
     for (unsigned i = PAINT; i <= WORLD; ++i) {
         const SceGxmProgram *p = (const SceGxmProgram *)code[i];
-        unsigned n = i == PAINT ? 3 : 5;
+        unsigned n = i == PAINT ? 3 : 4;
         g.matrix[i] = sceGxmProgramFindParameterByName(p, "wvp");
         VALID(g.matrix[i]);
         for (unsigned j = 0; j < n; ++j) {
@@ -317,10 +319,17 @@ static int init_programs(void) {
         }
         TRY(sceGxmShaderPatcherCreateVertexProgram(g.patcher, g.id[i], attr, n, &stream, 1, &g.vp[i]));
     }
-    g.gain = sceGxmProgramFindParameterByName((const SceGxmProgram *)code[PAINT], "gain");
-    g.compare[PAINT] = sceGxmProgramFindParameterByName((const SceGxmProgram *)code[CLIP], "compare");
-    g.compare[WORLD] = sceGxmProgramFindParameterByName((const SceGxmProgram *)code[CUT], "compare");
-    VALID(g.gain && g.compare[PAINT] && g.compare[WORLD]);
+    for (unsigned i = FLAT; i < PROGRAMS; ++i) {
+        const SceGxmProgram *p = (const SceGxmProgram *)code[i];
+        if (i & 1) {
+            g.compare[i] = sceGxmProgramFindParameterByName(p, "compare");
+            VALID(g.compare[i]);
+        }
+        if (i >= FOG_FLAT) {
+            g.fog[i] = sceGxmProgramFindParameterByName(p, "fog");
+            VALID(g.fog[i]);
+        }
+    }
     return 0;
 }
 
@@ -524,13 +533,13 @@ static int begin_scene(void) {
 }
 
 int gxm_draw(const Draw *d) {
-    static const float white[] = {1, 1, 1, 1};
     static const SceGxmDepthFunc depths[] = {
         SCE_GXM_DEPTH_FUNC_ALWAYS, SCE_GXM_DEPTH_FUNC_LESS_EQUAL, SCE_GXM_DEPTH_FUNC_EQUAL
     };
     static const SceGxmCullMode cull[] = {SCE_GXM_CULL_NONE, SCE_GXM_CULL_CCW, SCE_GXM_CULL_CW};
     unsigned v = d->texture[1] ? WORLD : PAINT;
     unsigned f = (v == WORLD ? LIGHT : FLAT) + (d->compare[0] != 0);
+    if (d->fog[3] > 0) f += FOG_FLAT - FLAT;
     TRY(begin_scene());
     TRY(bind_pipeline(d, v, f));
     const float *a = d->viewport;
@@ -542,10 +551,10 @@ int gxm_draw(const Draw *d) {
     void *buf;
     TRY(sceGxmReserveVertexDefaultUniformBuffer(g.ctx, &buf));
     TRY(sceGxmSetUniformDataF(buf, g.matrix[v], 0, 16, d->matrix));
-    if (v == PAINT) TRY(sceGxmSetUniformDataF(buf, g.gain, 0, 4, white));
-    if (f == CLIP || f == CUT) {
+    if (g.compare[f] || g.fog[f]) {
         TRY(sceGxmReserveFragmentDefaultUniformBuffer(g.ctx, &buf));
-        TRY(sceGxmSetUniformDataF(buf, g.compare[v], 0, 4, d->compare));
+        if (g.compare[f]) TRY(sceGxmSetUniformDataF(buf, g.compare[f], 0, 4, d->compare));
+        if (g.fog[f]) TRY(sceGxmSetUniformDataF(buf, g.fog[f], 0, 4, d->fog));
     }
     for (unsigned i = 0; i <= v; ++i) {
         Texture *t = &g.textures[d->texture[i]];

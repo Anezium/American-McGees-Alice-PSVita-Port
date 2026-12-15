@@ -1,5 +1,5 @@
 native := $(BUILD)/native
-shaders := paint_v world_v paint_f clip_f world_f cut_f
+shaders := paint_v world_v paint_f clip_f world_f cut_f fog_paint_f fog_clip_f fog_world_f fog_cut_f
 native_objs := $(native)/main.o $(addprefix $(BUILD)/,runtime.o audio.o save.o combined.o) $(music_objects) \
   $(native)/adapter.o $(native)/device.o $(addprefix $(native)/,$(addsuffix .o,$(shaders)))
 native_libs := -lSceAudio_stub -lSceCtrl_stub -lSceDisplay_stub -lSceGxm_stub -lSceKernelDmacMgr_stub \

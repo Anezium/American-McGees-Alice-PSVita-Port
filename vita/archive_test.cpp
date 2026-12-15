@@ -133,7 +133,47 @@ static void check_empty_registers() {
 	std::puts( "PASS: sparse 16384-register archives at ten page boundaries" );
 }
 
+// A record may patch its own length without leaving the current page.
+// A surrounding record can still need a fixup in an already flushed page.
+static void check_whole_records() {
+	VitaArchivePage page;
+	std::vector<unsigned char> expected, actual;
+	auto write = [&]( const void *data, size_t n ) {
+		auto p = static_cast<const unsigned char *>(data);
+		actual.insert( actual.end(), p, p + n );
+	};
+	unsigned char bytes[4096] = {};
+	for ( unsigned offset : { 0u, 1u, 4092u, 4093u, 4095u, 4096u } ) {
+		page.Reset();
+		actual.clear();
+		expected.assign( offset, 0 );
+		page.Append( bytes, offset, write );
+		unsigned calls = 0;
+		auto pack = [&]( unsigned char *p ) {
+			++calls;
+			uint32_t n = 0x8675309;
+			memcpy( p, &n, sizeof(n) );
+			return sizeof(n);
+		};
+		assert( !page.Record( 4097, write, pack ) );
+		assert( !calls && !actual.size() && page.Position() == offset );
+		for ( unsigned bound : { 4u, 4096u, 128u, 4u } ) {
+			size_t start = page.Position();
+			assert( page.Record( bound, write, pack ) );
+			assert( page.Patch32( start, calls ) );
+			expected.resize( start + 4 );
+			memcpy( expected.data() + start, &calls, 4 );
+			assert( page.Position() == expected.size() );
+			assert( page.Position() == actual.size() + page.Buffered() );
+		}
+		page.Flush( write );
+		assert( calls == 4 && actual == expected );
+	}
+	std::puts( "PASS: bounded v1 records, fallback and flush boundaries" );
+}
+
 int main() {
+	check_whole_records();
 	check_empty_registers();
 	check_nested();
 	check_pages();
@@ -152,7 +192,8 @@ int main() {
 		assert( lookup.Add( actual, key ) == want );
 	}
 	assert( actual.entries == expected );
-	for ( unsigned seq : { 0u, 1u, 9u, 10u, 99u, 100u, 10000u, 2147483647u } ) {
+	for ( unsigned seq : { 0u, 1u, 9u, 10u, 99u, 100u, 101u, 999u, 1000u,
+	                       1001u, 1099u, 9999u, 10000u, 2147483647u } ) {
 		for ( int named : { 0, 1 } ) {
 			int id = named ? 2345 : -654321;
 			char wire[32], reference[32];
@@ -168,5 +209,5 @@ int main() {
 			assert( n == cursor + 4 && !memcmp( wire, reference, n ) );
 		}
 	}
-	std::puts( "PASS: 100000 pointer bindings, 16 version 1 records" );
+	std::puts( "PASS: 100000 pointer bindings, 28 version 1 records" );
 }

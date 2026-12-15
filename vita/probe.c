@@ -3,6 +3,7 @@
 #include "server.h"
 #include "client.h"
 #include "gxm/pack.h"
+#include "tr_vita_face.h"
 #include "pad.h"
 
 _Static_assert( sizeof( void * ) == 4 && sizeof( qboolean ) == 4, "PC module ABI" );
@@ -59,8 +60,14 @@ static int engine_checks( void ) {
 		return report( "Vita stick mapping failed\n", 17 );
 	uint32_t inputs[35];
 	uint16_t indices[36];
+	uint32_t rebased[36];
 	for ( unsigned n = 1; n <= 35; ++n ) {
 		for ( unsigned i = 0; i < n; ++i ) inputs[i] = i * 31;
+		rebased[n] = 0xfedcbau;
+		R_VitaFaceIndices( rebased, inputs, n, 137 );
+		if ( rebased[n] != 0xfedcbau ) return report( "ARM face tail failed\n", 18 );
+		for ( unsigned i = 0; i < n; ++i )
+			if ( rebased[i] != inputs[i] + 137 ) return report( "ARM face index failed\n", 19 );
 		indices[n] = 0xabcd;
 		stream_indices( indices, inputs, n );
 		if ( indices[n] != 0xabcd || highest_index( inputs, n ) != (n - 1) * 31 )
@@ -71,6 +78,21 @@ static int engine_checks( void ) {
 		if ( highest_index( inputs, n ) != UINT32_MAX ) return report( "ARM index bound failed\n", 15 );
 	}
 	uint8_t attrib[192];
+	float face[9][8], pos[9][4], normal[9][4], uv[9][2][2];
+	unsigned char colors[9][4];
+	int lights[9];
+	for ( unsigned i = 0; i < sizeof( face ); ++i ) ((unsigned char *)face)[i] = i * 117;
+	const float faceAxis[3] = { -0.5f, 0.6f, -0.75f };
+	for ( unsigned pass = 0; pass < 2; ++pass ) {
+		memset( normal, 0, sizeof( normal ) );
+		R_VitaFaceVertices( 9, face[0], pass ? faceAxis : NULL, pos, normal, uv, colors, lights, 17 );
+		for ( unsigned j = 0; j < 9; ++j ) {
+			if ( memcmp( pos[j], face[j], 12 ) || memcmp( uv[j], &face[j][3], 16 ) ||
+			     memcmp( colors[j], &face[j][7], 4 ) || lights[j] != 17 ||
+			     (pass ? memcmp( normal[j], faceAxis, 12 ) : normal[j][0] != 0) )
+				return report( "ARM face attributes failed\n", 20 );
+		}
+	}
 	Vertex out[9];
 	for ( unsigned i = 0; i < sizeof(attrib); ++i ) attrib[i] = 1 + i * 7;
 	for ( unsigned mask = 0; mask < 16; ++mask ) {

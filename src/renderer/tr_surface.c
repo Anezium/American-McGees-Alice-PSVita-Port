@@ -1,5 +1,8 @@
 // tr_surf.c
 #include "tr_local.h"
+#ifdef ALICE_VITA
+#include "tr_vita_face.h"
+#endif
 
 /*
 
@@ -737,13 +740,15 @@ RB_SurfaceFace
 ==============
 */
 void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
-	int			i;
 	unsigned	*indices, *tessIndexes;
+#ifndef ALICE_VITA
+	int			i;
 	float		*v;
 	float		*normal;
 	int			ndx;
-	int			Bob;
 	int			numPoints;
+#endif
+	int			Bob;
 	int			dlightBits;
 
 	RB_CHECKOVERFLOW( surf->numPoints, surf->numIndices );
@@ -758,6 +763,15 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 
 	Bob = tess.numVertexes;
 	tessIndexes = tess.indexes + tess.numIndexes;
+#ifdef ALICE_VITA
+	const float *faceNormal = ( tess.shader->needsNormal || tess.shader->needsLighting ||
+	                            tr.refdef.num_dlights ) ? surf->plane.normal : NULL;
+	R_VitaFaceIndices( tessIndexes, indices, surf->numIndices, Bob );
+	R_VitaFaceVertices( surf->numPoints, surf->points[0], faceNormal, tess.xyz + Bob,
+	                    tess.normal + Bob, tess.texCoords + Bob, tess.vertexColors + Bob,
+	                    tess.vertexDlightBits + Bob, dlightBits );
+	tess.numIndexes += surf->numIndices;
+#else
 	for ( i = surf->numIndices-1 ; i >= 0  ; i-- ) {
 		tessIndexes[i] = indices[i] + Bob;
 	}
@@ -786,7 +800,7 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 		* ( unsigned int * ) &tess.vertexColors[ndx] = * ( unsigned int * ) &v[7];
 		tess.vertexDlightBits[ndx] = dlightBits;
 	}
-
+#endif
 
 	tess.numVertexes += surf->numPoints;
 }

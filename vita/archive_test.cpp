@@ -51,7 +51,58 @@ static void check_pages() {
 	std::printf( "PASS: %zu archived bytes, %u writes including object lengths\n", actual.size(), writes );
 }
 
+static void check_nested() {
+	VitaArchivePage page;
+	std::vector<unsigned char> expected, actual;
+	std::mt19937 rnd( 20261215 );
+	unsigned local = 0, remote = 0;
+	auto write = [&]( const void *data, size_t n ) {
+		const auto *p = static_cast<const unsigned char *>(data);
+		actual.insert( actual.end(), p, p + n );
+	};
+	auto append = [&]( const void *data, size_t n ) {
+		const auto *p = static_cast<const unsigned char *>(data);
+		expected.insert( expected.end(), p, p + n );
+		page.Append( p, n, write );
+		assert( page.Position() == expected.size() );
+		assert( page.Buffered() + actual.size() == page.Position() );
+	};
+	auto patch = [&]( size_t pos ) {
+		uint32_t n = expected.size() - pos - 4;
+		memcpy( expected.data() + pos, &n, 4 );
+		if ( page.Patch32( pos, n ) ) ++local;
+		else {
+			++remote;
+			page.Flush( write );
+			memcpy( actual.data() + pos, &n, 4 );
+		}
+	};
+	unsigned char bytes[8201] = {};
+	for ( int i = 0; i < 250; ++i ) {
+		page.Reset();
+		actual.clear();
+		expected.clear();
+		append( bytes, 4093 + (i % 7) );
+		size_t root = page.Position();
+		append( bytes, 4 );
+		for ( int j = 0; j < 80; ++j ) {
+			size_t start = page.Position();
+			append( bytes, 4 );
+			append( bytes, (j == 25) ? sizeof(bytes) : rnd() % 192 );
+			patch( start );
+		}
+		patch( root );
+		assert( !page.Patch32( page.Position()-3, 0 ) );
+		assert( !page.Patch32( page.Position()+1, 0 ) );
+		page.Flush( write );
+		assert( actual == expected );
+	}
+	assert( local > 19000 && remote >= 500 );
+	std::printf( "PASS: %u nested size patches in page, %u in file\n", local, remote );
+}
+
 int main() {
+	check_nested();
 	check_pages();
 	Objects actual;
 	std::vector<int *> expected;

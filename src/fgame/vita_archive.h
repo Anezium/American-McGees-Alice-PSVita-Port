@@ -6,13 +6,25 @@
 #include <string.h>
 
 // Archive version 1 serializes individual fields through the game's file
-// interface. Batch adjacent writes. The caller drains before seeks, tells
-// and close, including the nested object length fixups.
+// interface. Track the logical end independently of disk/file-buffer
+// writes. Most nested object lengths are still in the open page.
 class VitaArchivePage {
 	unsigned char bytes[4096];
 	unsigned used;
+	size_t position;
 public:
-	VitaArchivePage() : used(0) {}
+	VitaArchivePage() : used(0), position(0) {}
+
+	void Reset() { used = 0; position = 0; }
+	size_t Position() const { return position; }
+	unsigned Buffered() const { return used; }
+
+	bool Patch32( size_t offset, uint32_t value ) {
+		if ( offset < position - used || offset > position || position - offset < 4 )
+			return false;
+		memcpy( bytes + (offset - (position - used)), &value, 4 );
+		return true;
+	}
 
 	template<typename Write>
 	void Flush( Write write ) {
@@ -24,6 +36,7 @@ public:
 
 	template<typename Write>
 	void Append( const void *src, size_t count, Write write ) {
+		position += count;
 		if ( count > sizeof(bytes) - used ) {
 			Flush( write );
 			if ( count > sizeof(bytes) ) {

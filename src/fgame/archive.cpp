@@ -188,8 +188,16 @@ inline void Archiver::FlushBytes() {
 }
 
 inline long Archiver::WritePosition() {
+#ifdef ALICE_VITA
+#ifdef ALICE_VITA_VERIFY_ARCHIVE
+	if ( (size_t)gi.FS_FTell( file ) + page.Buffered() != page.Position() )
+		FileError( "Archive write cursor mismatch." );
+#endif
+	return (long)page.Position();
+#else
 	FlushBytes();
 	return gi.FS_FTell( file );
+#endif
 }
 
 void Archiver::Close( void ) {
@@ -376,6 +384,9 @@ qboolean Archiver::Create( const char *name, qboolean harderror ) {
 		return qfalse;
 	}
 
+#ifdef ALICE_VITA
+	page.Reset();
+#endif
 	header = ArchiveHeader;
 	ArchiveRaw( &header, sizeof( header ) );
 	version = ArchiveVersion;
@@ -876,12 +887,12 @@ Class *Archiver::ReadObject( void ) {
 }
 
 void Archiver::ArchiveObject( Class *obj ) {
-	str      classname;
 	int      index;
 	size_t   size;
 	qboolean isent;
 
 	if ( archivemode == ARCHIVE_READ ) {
+		str       classname;
 		ClassDef *cls;
 		long      objstart;
 		long      endpos;
@@ -974,8 +985,18 @@ void Archiver::ArchiveObject( Class *obj ) {
 		size = 0;
 		WriteSize( size );
 
+#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+		// ClassDef owns this immutable, null-terminated name. Version 1
+		// stores its length and bytes without the terminating zero.
+		const char *classname = obj->getClassname();
+		size_t length = strlen( classname );
+		WriteSize( length );
+		WriteBytes( classname, length );
+#else
+		str classname;
 		classname = obj->getClassname();
 		ArchiveString( &classname );
+#endif
 
 		if ( isent ) {
 			// Write out the entity number
@@ -1002,6 +1023,17 @@ void Archiver::ArchiveObject( Class *obj ) {
 		if ( !fileerror ) {
 			endpos = WritePosition();
 			size = endpos - objstart;
+#ifdef ALICE_VITA
+			static_assert( sizeof(size) == 4, "Version 1 uses four-byte lengths" );
+			if ( !page.Patch32( sizepos, size ) ) {
+				// For large objects the length has already been sent to
+				// the file. Patch only that field and restore the cursor.
+				FlushBytes();
+				gi.FS_FSeek( file, sizepos, FS_SEEK_SET );
+				gi.FS_Write( &size, sizeof(size), file );
+				gi.FS_FSeek( file, endpos, FS_SEEK_SET );
+			}
+#else
 			gi.FS_FSeek( file, sizepos, FS_SEEK_SET );
 			WriteSize( size );
 			FlushBytes();
@@ -1009,6 +1041,7 @@ void Archiver::ArchiveObject( Class *obj ) {
 			if ( !fileerror ) {
 				gi.FS_FSeek( file, endpos, FS_SEEK_SET );
 			}
+#endif
 		}
 	}
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Build with function sections so only the two clip routines are retained.
+// Build with function sections so only the tested clip routines are retained.
 #define ALICE_VITA 1
 #include "../src/qcommon/cm_trace.c"
 #include <assert.h>
@@ -37,6 +37,7 @@ int main(void) {
     brush.sides = sides;
     brush.axialBounds = 1;
     unsigned crosses = 0, inside = 0, escapes = 0, clear = 0;
+    unsigned skipped = 0, checked = 0;
     for (int j = 0; j < 9; ++j) sides[j].plane = &planes[j];
     for (unsigned n = 0; n < 500000; ++n) {
         traceWork_t tw = {0};
@@ -70,7 +71,35 @@ int main(void) {
         else if (tw.trace.startsolid) ++escapes;
         else if (blocked) ++crosses;
         else ++clear;
+
+        // Force crossings at both faces and right around the epsilon
+        // cutoff. Exercise nonvertical capsule axes as well as standing.
+        sphere.use = qtrue;
+        sphere.radius = (random_bits() % 256) * 0.125f;
+        for (int k = 0; k < 3; ++k) {
+            float d = (int32_t)random_bits() * 0x1p-25f;
+            if (n % 3 == 0 && k != 2) d = 0;
+            sphere.offset[k] = d;
+            float lo = brush.bounds[0][k] - sphere.radius - fabsf(d);
+            float hi = brush.bounds[1][k] + sphere.radius + fabsf(d);
+            tw.start[k] = coordinate(lo, hi);
+            tw.end[k] = coordinate(lo, hi);
+        }
+        memset(&tw.trace, 0, sizeof(tw.trace));
+        tw.trace.fraction = 1;
+        tw.isPoint = qfalse;
+        int miss = CM_VitaBrushMiss(&tw, &brush);
+        trace_t before = tw.trace;
+        CM_TraceThroughBrush(&tw, &brush);
+        if (miss) {
+            assert(!memcmp(&tw.trace, &before, sizeof(before)));
+            ++skipped;
+        }
+        ++checked;
+        sphere.use = qfalse;
     }
+    assert(skipped > 10000 && skipped < checked);
+    printf("Capsule trace guards matched, %u of %u skipped\n", skipped, checked);
     assert(crosses && inside && escapes && clear);
     printf("Light traces matched: %u crossed, %u enclosed, %u exiting, %u clear\n",
            crosses, inside, escapes, clear);

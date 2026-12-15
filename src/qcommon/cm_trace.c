@@ -458,10 +458,22 @@ void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 #ifdef ALICE_VITA
 // Repeat only the cheap outside-plane test, in the same precision and
 // subtraction order as CM_TraceThroughBrush. Expanding the ray's bounds
-// instead could round the wrong way at the epsilon threshold. Never use
-// this for capsules or unverified boxes.
+// instead could round the wrong way at the epsilon threshold.
 static inline int CM_VitaBrushMiss( const traceWork_t *tw, const cbrush_t *b ) {
-	if ( sphere.use || !b->axialBounds ) return 0;
+	if ( !b->axialBounds ) return 0;
+	if ( sphere.use ) {
+		// An axial plane selects the nearer capsule endpoint, including
+		// after rotation. Keep the radius on the plane and the signed
+		// displacement on each endpoint exactly as in the full clip.
+		for ( int i = 0; i < 3; ++i ) {
+			float delta = fabsf( sphere.offset[i] );
+			float lo = b->bounds[0][i] - sphere.radius;
+			float hi = b->bounds[1][i] + sphere.radius;
+			if ( lo > tw->start[i] + delta && lo - ( tw->end[i] + delta ) >= SURFACE_CLIP_EPSILON ) return 1;
+			if ( hi < tw->start[i] - delta && ( tw->end[i] - delta ) - hi >= SURFACE_CLIP_EPSILON ) return 1;
+		}
+		return 0;
+	}
 	for ( int i = 0; i < 3; ++i ) {
 		float lo = b->bounds[0][i] - tw->size[1][i];
 		float hi = b->bounds[1][i] - tw->size[0][i];

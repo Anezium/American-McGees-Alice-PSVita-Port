@@ -166,6 +166,15 @@ void CMod_LoadSubmodels( gamelump_t *l ) {
 			for( j = 0; j < out->leaf.numLeafSurfaces; j++ ) {
 				indexes[ j ] = LittleLong( in->firstSurface ) + j;
 			}
+#ifdef ALICE_VITA
+			// Inline models have their own lists, outside the world leaf
+			// compaction. Both leaf queries ignore non-patch surfaces.
+			int used = 0;
+			for ( j = 0; j < out->leaf.numLeafSurfaces; ++j ) {
+				if ( cm.surfaces[indexes[j]] ) indexes[used++] = indexes[j];
+			}
+			out->leaf.numLeafSurfaces = used;
+#endif
 		} else {
 			out->leaf.firstLeafSurface = -1;
 		}

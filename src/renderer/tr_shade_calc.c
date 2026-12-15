@@ -2091,7 +2091,11 @@ void RB_CalcSpecularAlpha( unsigned char *alphas, float alphaMax, vec3_t lightOr
 **
 ** The basic vertex lighting calc
 */
-void RB_CalcDiffuseColor( unsigned char *colors )
+#ifdef ALICE_VITA
+#include "tr_vita_diffuse.h"
+#endif
+
+static void RB_DiffuseRange( unsigned char *colors, int first )
 {
 	int				i, k;
 	float			*v, *normal;
@@ -2111,12 +2115,12 @@ void RB_CalcDiffuseColor( unsigned char *colors )
 	VectorCopy( ent->directedLight, directedLight );
 	VectorCopy( ent->lightDir, lightDir );
 
-	v = tess.xyz[0];
-	normal = tess.normal[0];
+	v = tess.xyz[first];
+	normal = tess.normal[first];
 	numVertexes = tess.numVertexes;
 
 	if ( ent->numLights ) {
-		for ( i = 0 ; i < numVertexes ; i++, v += 4, normal += 4 ) {
+		for ( i = first ; i < numVertexes ; i++, v += 4, normal += 4 ) {
 			colorFragment[0] = colorFragment[1] = colorFragment[2] = 0;
 			for ( k = 0 ; k < ent->numLights ; k++ ) {
 				VectorCopy( ent->lightDirs[k], lightDir );
@@ -2163,7 +2167,7 @@ void RB_CalcDiffuseColor( unsigned char *colors )
 		return;
 	}
 
-	for ( i = 0 ; i < numVertexes ; i++, v += 4, normal += 4 ) {
+	for ( i = first ; i < numVertexes ; i++, v += 4, normal += 4 ) {
 		incoming = DotProduct( normal, lightDir );
 		if ( incoming <= 0 ) {
 			*( int * )&colors[i*4] = ambientLightInt;
@@ -2190,4 +2194,22 @@ void RB_CalcDiffuseColor( unsigned char *colors )
 
 		colors[i*4+3] = 255;
 	}
+}
+
+void RB_CalcDiffuseColor( unsigned char *colors ) {
+	int first = 0;
+#ifdef ALICE_VITA
+	first = R_VitaDiffuse( backEnd.currentEntity, colors, tess.numVertexes );
+#ifdef ALICE_VITA_VERIFY_COLORS
+	static unsigned char reference[SHADER_MAX_VERTEXES * 4];
+	static unsigned count;
+	RB_DiffuseRange( reference, 0 );
+	if ( memcmp( reference, colors, first * 4 ) )
+		ri.Error( ERR_FATAL, "Diffuse lighting changed in %s", tess.shader->name );
+	if ( (count >> 19) != ((count + first) >> 19) )
+		ri.Printf( PRINT_ALL, "COLOR PROOF: diffuse=%u\n", count + first );
+	count += first;
+#endif
+#endif
+	if ( first < tess.numVertexes ) RB_DiffuseRange( colors, first );
 }

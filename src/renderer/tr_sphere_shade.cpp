@@ -71,6 +71,10 @@ float R_Sphere_FadeLight( byte *visible, int lit ) {
 	}
 	*visible = value;
 
+#ifdef ALICE_VITA
+	// Fully hidden and fully lit are exact endpoints of the fade.
+	if ( !value || value == 255 ) return value != 0;
+#endif
 	return value / 255.0;
 }
 
@@ -225,7 +229,7 @@ bool R_Sphere_SetupGlobals( void ) {
 	numLeafs = 0;
 	memset( backEnd.sphereLeafs, 0, sizeof( backEnd.sphereLeafs ) );
 
-	for ( i = 0; i < 9; i++ ) {
+	for ( i = 0; i < 9 && numLeafs < 4; i++ ) {
 		VectorMA( backEnd.sphereOrigin, backEnd.sphereRadius, leafOffsets[i], origin );
 		leaf = R_PointInLeaf( origin );
 		if ( leaf->area == -1 ) {
@@ -238,7 +242,7 @@ bool R_Sphere_SetupGlobals( void ) {
 			}
 		}
 
-		if ( j == 4 && numLeafs < 4 ) {
+		if ( j == 4 ) {
 			backEnd.sphereLeafs[numLeafs++] = leaf;
 		}
 	}
@@ -323,11 +327,19 @@ void R_Sphere_BuildStaticLights( spherel_t **lights ) {
 
 			for ( i = 0; i < leaf->numlights; i++ ) {
 				light = leaf->lights[i];
-				area = light->leaf->area;
-				if ( !( backEnd.refdef.areamask[area >> 3] & ( 1 << ( area & 7 ) ) ) && ( light->reference_count != refcount ) ) {
-					lights[backEnd.numSphereLights++] = leaf->lights[i];
-					leaf->lights[i]->reference_count = refcount;
+				if ( light->reference_count == refcount ) {
+					continue;
 				}
+
+				// Adjacent leaves share lights. Only look up the area on
+				// first use. A solid leaf (-1 in pandemonium) has no mask bit.
+				area = light->leaf->area;
+				if ( (unsigned)area < MAX_MAP_AREA_BYTES * 8 &&
+				     ( backEnd.refdef.areamask[area >> 3] & ( 1 << ( area & 7 ) ) ) ) {
+					continue;
+				}
+				lights[backEnd.numSphereLights++] = light;
+				light->reference_count = refcount;
 			}
 		}
 	} else {
@@ -472,50 +484,35 @@ void R_Sphere_AddSpotLight( spherel_t *thislight, float visible ) {
 	newdir[1] = DotProduct( thislight->spot_dir, backEnd.currentEntity->e.axis[1] );
 	newdir[2] = DotProduct( thislight->spot_dir, backEnd.currentEntity->e.axis[2] );
 
-	if ( (float)-DotProduct( newlight, newdir ) < -backEnd.sphereRadius ) {
+	// The distance to the cone axis, aperture and edge attenuation
+	// are identical for all six faces. Only the direction term changes.
+	const float distByNormal = (float)-DotProduct( newlight, newdir );
+	if ( distByNormal < -backEnd.sphereRadius ) {
 		return;
 	}
 
-	for ( i = 0; i < 6; i++ ) {
-		float        sampleRadius;
-		float        radiusAtDist;
-		vec3_t       pointAtDist;
-		float        coneScale;
-		float        distByNormal;
-		float        f;
-		const float *sph;
-
-		sph = spheredef[i];
-		coneScale = -DotProduct( newdir, sph );
-		if ( coneScale < 0 ) {
-			continue;
-		}
-
-		distByNormal = (float)-DotProduct( newlight, newdir );
-		if ( distByNormal < 0 ) {
-			continue;
-		}
-
+	if ( distByNormal >= 0 ) {
+		vec3_t pointAtDist;
 		VectorMA( newlight, distByNormal, newdir, pointAtDist );
-		radiusAtDist = distByNormal * radiusByDistance;
-		sampleRadius = VectorLength( pointAtDist );
-		if ( sampleRadius >= radiusAtDist ) {
-			continue;
-		}
+		const float radiusAtDist = distByNormal * radiusByDistance;
+		const float sampleRadius = VectorLength( pointAtDist );
+		if ( sampleRadius < radiusAtDist ) {
+			const float coneScale = radiusAtDist - 32.0 >= sampleRadius
+			                        ? 1.f : ( radiusAtDist - sampleRadius ) / 32.0;
 
-		if ( radiusAtDist - 32.0 >= sampleRadius ) {
-			coneScale = 1;
-		} else {
-			coneScale = ( radiusAtDist - sampleRadius ) / 32.0;
-		}
+			for ( i = 0; i < 6; i++ ) {
+				float f = -DotProduct( newdir, spheredef[i] );
+				if ( f < 0 ) {
+					continue;
+				}
+				f = f * falloff * coneScale * visible;
+				if ( f <= 0 ) {
+					continue;
+				}
 
-		f = -DotProduct( newdir, sph );
-		f = f * falloff * coneScale * visible;
-		if ( f <= 0 ) {
-			continue;
+				VectorMA( backEnd.sphereAmbient[i], f, thislight->color, backEnd.sphereAmbient[i] );
+			}
 		}
-
-		VectorMA( backEnd.sphereAmbient[i], f, thislight->color, backEnd.sphereAmbient[i] );
 	}
 
 	R_Sphere_DrawDebugLine( thislight, falloff, lightline );
@@ -613,6 +610,9 @@ void R_Sphere_AddLight( spherel_t *thislight, bool lit ) {
 
 #ifdef ALICE_VITA
 	const vec3_t squares = { newlight[0] * newlight[0], newlight[1] * newlight[1], newlight[2] * newlight[2] };
+	// Specialize the axis and sign. Keep all six projections and their
+	// accumulation order; runtime indexing otherwise spills the squares.
+#pragma GCC unroll 6
 #endif
 	for ( i = 0; i < 6; i++ ) {
 #ifdef ALICE_VITA
@@ -698,6 +698,49 @@ static void EmphasizeSphereColors( void ) {
 	}
 }
 
+#ifdef ALICE_VITA
+// Repeated passes of one model need the same static illumination, even
+// across an intervening entity or a second view. Only reuse the last
+// result for each visibility slot. With no elapsed fade time its bytes
+// cannot change. Dynamic lights and the final exposure stay live.
+struct vitaSphereSample_t {
+	vec3_t origin, local, position, axis[3], ambient;
+	float radius;
+	int invisible;
+	byte areas[MAX_MAP_AREA_BYTES];
+};
+
+struct vitaSphereEntry_t {
+	const spherecache_t *slot;
+	vitaSphereSample_t sample;
+	int lights;
+	vec3_t result[6], direction;
+};
+
+static vitaSphereEntry_t sphereEntries[64];
+
+static bool R_Sphere_Repeated( vitaSphereEntry_t *entry ) {
+	const refEntity_t &e = backEnd.currentEntity->e;
+	vitaSphereSample_t key;
+	VectorCopy( backEnd.sphereOrigin, key.origin );
+	VectorCopy( backEnd.sphereLocalOrigin, key.local );
+	VectorCopy( e.origin, key.position );
+	memcpy( key.axis, e.axis, sizeof( key.axis ) );
+	VectorCopy( backEnd.sphereAmbient[0], key.ambient );
+	key.radius = backEnd.sphereRadius;
+	key.invisible = e.renderfx & RF_INVISIBLE;
+	memcpy( key.areas, backEnd.refdef.areamask, sizeof( key.areas ) );
+
+	if ( entry->slot == s_cache && !s_cachefade && !r_light_lines->integer &&
+	     !r_light_sun_line->integer && !memcmp( &key, &entry->sample, sizeof( key ) ) ) {
+		return true;
+	}
+	entry->slot = NULL;
+	entry->sample = key;
+	return false;
+}
+#endif
+
 void R_Sphere_SetupEntity( void ) {
 	spherel_t *lights[MAX_MAP_SPHERE_LIGHTS];
 	int        i;
@@ -724,6 +767,24 @@ void R_Sphere_SetupEntity( void ) {
 
 	R_Sphere_SetupCache();
 
+#ifdef ALICE_VITA
+	unsigned id = (unsigned)( s_cache - s_spherecache );
+	vitaSphereEntry_t *entry = &sphereEntries[(id * 2654435761u) >> 26];
+	const bool repeat = R_Sphere_Repeated( entry );
+#ifndef ALICE_VITA_VERIFY_LIGHTS
+	if ( repeat ) {
+		backEnd.numSphereLights = entry->lights;
+		R_Sphere_BuildDLights( lights );
+		backEnd.pc.c_sphereLights += backEnd.numSphereLights;
+		memcpy( backEnd.sphereAmbient, entry->result, sizeof( entry->result ) );
+		VectorCopy( entry->direction, backEnd.currentEntity->lightDir );
+		EmphasizeSphereColors();
+		R_Sphere_NormalizeColors();
+		return;
+	}
+#endif
+#endif
+
 	if ( s_sun.exists ) {
 		R_Sphere_Light_Sun();
 	}
@@ -746,6 +807,23 @@ void R_Sphere_SetupEntity( void ) {
 	}
 
 	R_Sphere_SetupLightDir();
+#ifdef ALICE_VITA
+#ifdef ALICE_VITA_VERIFY_LIGHTS
+	if ( repeat ) {
+		if ( entry->lights != backEnd.numSphereLights ||
+		     memcmp( entry->result, backEnd.sphereAmbient, sizeof( entry->result ) ) ||
+		     memcmp( entry->direction, backEnd.currentEntity->lightDir, sizeof( entry->direction ) ) ) {
+			ri.Error( ERR_FATAL, "Repeated sphere light mismatch on entity %u", id );
+		}
+		static unsigned verified;
+		if ( !(++verified & 255) ) ri.Printf( PRINT_ALL, "SPHERE REPEAT: verified=%u\n", verified );
+	}
+#endif
+	entry->slot = s_cache;
+	entry->lights = backEnd.numSphereLights;
+	memcpy( entry->result, backEnd.sphereAmbient, sizeof( entry->result ) );
+	VectorCopy( backEnd.currentEntity->lightDir, entry->direction );
+#endif
 	EmphasizeSphereColors();
 	R_Sphere_NormalizeColors();
 }
@@ -899,6 +977,9 @@ void R_Sphere_InitLights( void ) {
 
 	VectorClear( ambientlight );
 	memset( s_spherecache, 0, sizeof( s_spherecache ) );
+#ifdef ALICE_VITA
+	memset( sphereEntries, 0, sizeof( sphereEntries ) );
+#endif
 	s_sun.exists = false;
 	backEnd.sphereExactDlights = qfalse;
 	backEnd.sphereLightFunc = RB_Light_Sphere;

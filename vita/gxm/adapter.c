@@ -22,6 +22,8 @@ typedef struct {
 static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
 static struct {
     Matrix model, projection, *current;
+    float clip[16];
+    int clipValid;
     Array xyz, uv[2], rgba;
     Vertex vertex;
     unsigned unit, client, bound[2], clamp[AG_TEXTURES];
@@ -52,7 +54,12 @@ static void multiply(const float *a, const float *b, float *out) {
 
 static float *top(Matrix *m) { return m->stack[m->top]; }
 COMMAND(MatrixMode, GLenum mode) { s.current = mode == GL_PROJECTION ? &s.projection : &s.model; }
-COMMAND(LoadMatrixf, const GLfloat *m) { memcpy(top(s.current), m, sizeof(identity)); }
+COMMAND(LoadMatrixf, const GLfloat *m) {
+    float *dest = top(s.current);
+    if (s.clipValid && !memcmp(dest, m, sizeof(identity))) return;
+    memcpy(dest, m, sizeof(identity));
+    s.clipValid = 0;
+}
 COMMAND(LoadIdentity, void) { cmdLoadMatrixf(identity); }
 COMMAND(PushMatrix, void) {
     Matrix *m = s.current;
@@ -63,8 +70,10 @@ COMMAND(PushMatrix, void) {
 COMMAND(PopMatrix, void) {
     if (!s.current->top) Sys_Error("GXM matrix underflow");
     --s.current->top;
+    s.clipValid = 0;
 }
 COMMAND(Translatef, GLfloat x, GLfloat y, GLfloat z) {
+    s.clipValid = 0;
     float *m = top(s.current);
     for (int i = 0; i < 4; ++i)
         m[12+i] += m[i]*x + m[4+i]*y + m[8+i]*z;
@@ -73,6 +82,7 @@ COMMAND(Ortho, GLdouble l, GLdouble r, GLdouble b, GLdouble t, GLdouble n, GLdou
     float m[16] = {2/(r-l),0,0,0, 0,2/(t-b),0,0, 0,0,-2/(f-n),0,
                    -(r+l)/(r-l),-(t+b)/(t-b),-(f+n)/(f-n),1};
     multiply(m, top(s.current), top(s.current));
+    s.clipValid = 0;
 }
 COMMAND(Viewport, GLint x, GLint y, GLsizei w, GLsizei h) {
     s.viewport[0] = x + w*.5f;
@@ -193,10 +203,15 @@ static void stream(unsigned nv, unsigned ni, Vertex **v, uint16_t **idx) {
 static void submit(unsigned count, int indexed) {
     Draw d = {0};
     float *projection = top(&s.projection);
-    multiply(top(&s.model), projection, d.matrix);
-    // The engine projects to [-w,w]; GXM clips Z against [0,w].
-    for (int i = 2; i < 16; i += 4)
-        d.matrix[i] = (d.matrix[i] + d.matrix[i+1]) * .5f;
+    // Matrix stacks stay identical across consecutive BSP and billboard draws.
+    if (!s.clipValid) {
+        multiply(top(&s.model), projection, s.clip);
+        // The engine projects to [-w,w]; GXM clips Z against [0,w].
+        for (int i = 2; i < 16; i += 4)
+            s.clip[i] = (s.clip[i] + s.clip[i+1]) * .5f;
+        s.clipValid = 1;
+    }
+    memcpy(d.matrix, s.clip, sizeof(s.clip));
     memcpy(d.viewport, s.viewport, sizeof(d.viewport));
     if (s.alpha) memcpy(d.compare, s.compare, sizeof(d.compare));
     for (int i = 0; i < 2; ++i) {
@@ -364,6 +379,7 @@ void GLimp_Init(void) {
         s.current = &s.model;
         memcpy(top(&s.model), identity, sizeof(identity));
         memcpy(top(&s.projection), identity, sizeof(identity));
+        s.clipValid = 0;
         cmdColor4f(1, 1, 1, 1);
         cmdViewport(0, 0, AG_WIDTH, AG_HEIGHT);
         cmdDepthRange(0, 1);

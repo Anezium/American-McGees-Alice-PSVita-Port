@@ -14,6 +14,7 @@
 class beam_t : public Class {
 public:
 	beam_t();
+	void Reset();
 
 	int       entity;
 	qhandle_t hModel;
@@ -43,6 +44,10 @@ public:
 };
 
 beam_t::beam_t() {
+	Reset();
+}
+
+void beam_t::Reset() {
 	entity = 0;
 	hModel = 0;
 	endtime = 0;
@@ -275,6 +280,30 @@ void RenderSegment( Vector pt1a, Vector pt1b, Vector pt2a, Vector pt2b, byte mod
 const int     MAX_SUBPOINTS = 256;
 static Vector subpoints[MAX_SUBPOINTS];
 static int ptctr = 0;
+
+#ifdef ALICE_VITA
+// The PC unloads the client DLL. Our linked cgame keeps its globals across
+// levels, but the next map starts a new clock and a new shader registry.
+// Never submit a trailing beam against the next map's unrelated handles.
+void CG_ReleaseLevelBeams( void ) {
+	for ( int i = beamManager.NumObjects(); i > 0; --i )
+		delete beamManager.ObjectAt( i );
+	beamManager.FreeObjectList();
+	for ( int i = 0; i < MAX_BEAMS; ++i ) {
+		beam_t &b = cl_beams[i];
+#ifdef ALICE_VITA_VERIFY_TRACES
+		if ( b.hModel && b.endtime )
+			cgi.Printf( "BEAM RESET: owner=%d shader=%d end=%d\n", b.entity, b.beamshader, b.endtime );
+#endif
+		b.Reset();
+		b.start = Vector(0, 0, 0);
+		b.end = Vector(0, 0, 0);
+		b.name = "";
+	}
+	ptctr = beamtime = beamseed = 0;
+	seed = 100;
+}
+#endif
 
 
 /*

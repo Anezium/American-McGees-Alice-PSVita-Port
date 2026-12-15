@@ -475,6 +475,7 @@ void     CG_RestartCommandManager( int timedelta );
 void     CG_FlushCommandManager( void );
 #ifdef ALICE_VITA
 void     CG_ReleaseLevelCommands( void );
+void     CG_ReleaseLevelBeams( void );
 #endif
 void     CG_ProcessEntityCommands(
 	int          tikihandle,

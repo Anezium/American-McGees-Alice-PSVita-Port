@@ -171,6 +171,7 @@ Called before every level change or subsystem restart
 void CG_Shutdown( void ) {
 #ifdef ALICE_VITA
 	CG_ReleaseLevelCommands();
+	CG_ReleaseLevelBeams();
 	CG_ClearSwipes();
 #endif
 	L_ShutdownEvents();

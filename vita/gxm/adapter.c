@@ -31,7 +31,7 @@ static struct {
     int write, mask, bias, units;
     unsigned src, dst;
     GLenum face, func, env[2], primitive;
-    float compare[2], viewport[6], clearDepth;
+    float compare[4], viewport[6], clearDepth;
     byte clearColor[4];
     unsigned count, draws, textured, dual, triangles, samples, start;
     Vertex immediate[SHADER_MAX_VERTEXES];
@@ -163,9 +163,14 @@ COMMAND(ColorMask, GLboolean r, GLboolean g, GLboolean b, GLboolean a) {
     s.mask = (r ? 2 : 0) | (g ? 4 : 0) | (b ? 8 : 0) | (a ? 1 : 0);
 }
 COMMAND(AlphaFunc, GLenum func, GLclampf ref) {
-    float sign = func == GL_LESS || func == GL_LEQUAL ? -1 : 1;
-    s.compare[0] = sign;
-    s.compare[1] = ref*sign + (func == GL_LESS || func == GL_GREATER ? .0001f : 0);
+    // Test the final alpha, after both texture units and vertex modulation.
+    // Keep strict comparisons separate from the threshold. In particular
+    // GL_GREATER,0 must retain arbitrarily faint, nonzero bilinear samples.
+    s.compare[0] = func == GL_ALWAYS ? 0 :
+                   (func == GL_LESS || func == GL_LEQUAL || func == GL_EQUAL ? -1 : 1);
+    s.compare[1] = func == GL_NEVER ? 2 : (ref < 0 ? 0 : ref > 1 ? 1 : ref);
+    s.compare[2] = func == GL_EQUAL || func == GL_NOTEQUAL;
+    s.compare[3] = func == GL_LESS || func == GL_GREATER || func == GL_NOTEQUAL;
 }
 static unsigned factor(GLenum token) {
     switch (token) {

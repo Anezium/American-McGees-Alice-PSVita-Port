@@ -74,7 +74,7 @@ static struct {
     SceGxmShaderPatcher *patcher;
     SceGxmShaderPatcherId id[PROGRAMS];
     SceGxmVertexProgram *vp[2];
-    const SceGxmProgramParameter *matrix[2], *gain, *compare;
+    const SceGxmProgramParameter *matrix[2], *gain, *compare[2];
     Pipeline pipelines[MAX_PIPELINES];
     unsigned registered, count;
     Texture textures[AG_TEXTURES];
@@ -312,8 +312,9 @@ static int init_programs(void) {
         TRY(sceGxmShaderPatcherCreateVertexProgram(g.patcher, g.id[i], attr, n, &stream, 1, &g.vp[i]));
     }
     g.gain = sceGxmProgramFindParameterByName((const SceGxmProgram *)code[PAINT], "gain");
-    g.compare = sceGxmProgramFindParameterByName((const SceGxmProgram *)code[CLIP], "compare");
-    VALID(g.gain && g.compare);
+    g.compare[PAINT] = sceGxmProgramFindParameterByName((const SceGxmProgram *)code[CLIP], "compare");
+    g.compare[WORLD] = sceGxmProgramFindParameterByName((const SceGxmProgram *)code[CUT], "compare");
+    VALID(g.gain && g.compare[PAINT] && g.compare[WORLD]);
     return 0;
 }
 
@@ -476,9 +477,9 @@ int gxm_draw(const Draw *d) {
     TRY(sceGxmReserveVertexDefaultUniformBuffer(g.ctx, &buf));
     TRY(sceGxmSetUniformDataF(buf, g.matrix[v], 0, 16, d->matrix));
     if (v == PAINT) TRY(sceGxmSetUniformDataF(buf, g.gain, 0, 4, white));
-    if (f == CLIP) {
+    if (f == CLIP || f == CUT) {
         TRY(sceGxmReserveFragmentDefaultUniformBuffer(g.ctx, &buf));
-        TRY(sceGxmSetUniformDataF(buf, g.compare, 0, 2, d->compare));
+        TRY(sceGxmSetUniformDataF(buf, g.compare[v], 0, 4, d->compare));
     }
     for (unsigned i = 0; i <= v; ++i) {
         Texture *t = &g.textures[d->texture[i]];

@@ -1,6 +1,8 @@
 float4 main(float2 st:TEXCOORD0,float4 c:COLOR0,uniform sampler2D diffuse:TEXUNIT0,
-            uniform float2 compare) {
+            uniform float4 compare) {
     float4 rgba=tex2D(diffuse,st)*c;
-    if(rgba.a*compare.x<compare.y) discard;
+    float delta = rgba.a - compare.y;
+    float side = compare.x * (compare.z != 0 ? abs(delta) : delta);
+    if (side < 0 || (compare.w != 0 && side == 0)) discard;
     return rgba;
 }

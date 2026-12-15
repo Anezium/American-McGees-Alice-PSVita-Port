@@ -29,6 +29,10 @@ public:
 	float     blend_alpha;
 	bool      in_portal_sky;
 	qboolean  loaded;
+#ifdef ALICE_VITA
+	// Shared only by the lens and corona of one light in one view.
+	int       ray;
+#endif
 
 	lens_flare() {
 		VectorSet( color, 1, 1, 1 );
@@ -171,6 +175,9 @@ void lens_flare::Try( void ) {
 	int      i;
 	flare_s *f;
 
+#ifdef ALICE_VITA
+	ray = -1;
+#endif
 	if ( !ScreenCalc() ) {
 		return;
 	}
@@ -179,7 +186,12 @@ void lens_flare::Try( void ) {
 		return;
 	}
 
+#ifdef ALICE_VITA
+	ray = CheckRay();
+	if ( !ray ) {
+#else
 	if ( !CheckRay() ) {
+#endif
 		return;
 	}
 
@@ -224,6 +236,14 @@ void dlight_lens_flare::Try( void ) {
 
 	lens_flare::Try();
 
+#ifdef ALICE_VITA
+	// A corona can extend beyond the screen even if its center failed
+	// ScreenCalc. Preserve that case and only avoid redundant traces.
+	CheckRange();
+	if ( view_dot <= 0 || !( ray < 0 ? CheckRay() : ray ) ) {
+		return;
+	}
+#else
 	if ( !CheckRay() ) {
 		return;
 	}
@@ -232,6 +252,7 @@ void dlight_lens_flare::Try( void ) {
 	if ( view_dot <= 0 ) {
 		return;
 	}
+#endif
 
 	RB_Color4f( color[0], color[1], color[2], intensity );
 	RB_StreamBegin( corona, 0 );

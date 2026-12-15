@@ -474,15 +474,22 @@ static int bind_pipeline(const Draw *d, unsigned v, unsigned f, unsigned portal)
     VALID(i < MAX_PIPELINES);
     Pipeline *p = &g.pipelines[i];
     if (i == g.count) {
-        SceGxmBlendInfo blend = {
-            .colorMask = d->mask, .colorFunc = SCE_GXM_BLEND_FUNC_ADD,
-            .alphaFunc = SCE_GXM_BLEND_FUNC_ADD,
-            .colorSrc = factors[d->src], .colorDst = factors[d->dst],
-            .alphaSrc = SCE_GXM_BLEND_FACTOR_ONE, .alphaDst = SCE_GXM_BLEND_FACTOR_ZERO
-        };
+        const SceGxmBlendInfo *blendPtr = NULL;
+        SceGxmBlendInfo blend;
+        if (d->src != BF_ONE || d->dst != BF_ZERO || d->mask != 15) {
+            int opaque = d->src == BF_ONE && d->dst == BF_ZERO;
+            blend = (SceGxmBlendInfo){
+                .colorMask = d->mask,
+                .colorFunc = opaque ? SCE_GXM_BLEND_FUNC_NONE : SCE_GXM_BLEND_FUNC_ADD,
+                .alphaFunc = opaque ? SCE_GXM_BLEND_FUNC_NONE : SCE_GXM_BLEND_FUNC_ADD,
+                .colorSrc = factors[d->src], .colorDst = factors[d->dst],
+                .alphaSrc = SCE_GXM_BLEND_FACTOR_ONE, .alphaDst = SCE_GXM_BLEND_FACTOR_ZERO
+            };
+            blendPtr = &blend;
+        }
         TRY(sceGxmShaderPatcherCreateFragmentProgram(g.patcher, g.id[f],
             SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4, SCE_GXM_MULTISAMPLE_NONE,
-            &blend, (const SceGxmProgram *)code[v], &p->fp));
+            blendPtr, (const SceGxmProgram *)code[v], &p->fp));
         p->key = key;
         ++g.count;
     }

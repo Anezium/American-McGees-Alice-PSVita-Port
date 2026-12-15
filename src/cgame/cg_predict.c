@@ -15,6 +15,14 @@ static pmove_t cg_pmove;
 
 static int        cg_numSolidEntities;
 static centity_t *cg_solidEntities[MAX_ENTITIES_IN_SNAPSHOT];
+#ifdef ALICE_VITA
+// The packed value is the whole definition of a temporary body. It can
+// change between snapshots, even while the centity address stays fixed.
+static struct {
+	int packed, valid;
+	vec3_t mins, maxs;
+} cg_boxes[MAX_ENTITIES_IN_SNAPSHOT];
+#endif
 static int        cg_numTriggerEntities;
 //static	centity_t	*cg_triggerEntities[MAX_ENTITIES_IN_SNAPSHOT];
 
@@ -61,6 +69,41 @@ void CG_BuildSolidList( void ) {
 	}
 }
 
+#ifdef ALICE_VITA
+// Prepare the translation-only part of CM_TransformedBoxTrace once per
+// query. Match its subtraction order, including the 1-unit guard. For a
+// cylinder the unrotated Y half-size must also cover the capsule radius.
+typedef struct { vec3_t low, high, half; } bodySweep_t;
+static int CG_BodySweep( bodySweep_t *s, const vec3_t start, const vec3_t end,
+                         const vec3_t mins, const vec3_t maxs, qboolean cylinder ) {
+	for ( int i = 0; i < 3; ++i ) {
+		float lo = mins ? mins[i] : 0;
+		float hi = maxs ? maxs[i] : 0;
+		float offset = (lo + hi) * 0.5f;
+		float half = hi - offset;
+		if ( !(half >= 0 && half <= 65536 && half == -(lo - offset)) ) return 0;
+		s->half[i] = half;
+		s->low[i] = (start[i] < end[i] ? start[i] : end[i]) + offset;
+		s->high[i] = (start[i] < end[i] ? end[i] : start[i]) + offset;
+	}
+	if ( cylinder ) {
+		float radius = s->half[0] < s->half[2] ? s->half[0] : s->half[2];
+		if ( radius > s->half[1] ) s->half[1] = radius;
+		float cap = radius + (s->half[2] - radius);
+		if ( cap > s->half[2] ) s->half[2] = cap;
+	}
+	return 1;
+}
+
+static int CG_MissesBody( const bodySweep_t *s, const vec3_t origin, int slot ) {
+	for ( int i = 0; i < 3; ++i ) {
+		if ( s->high[i] - origin[i] < cg_boxes[slot].mins[i] - s->half[i] - 1 ||
+		     s->low[i] - origin[i] > cg_boxes[slot].maxs[i] + s->half[i] + 1 ) return 1;
+	}
+	return 0;
+}
+#endif
+
 /*
 ====================
 CG_ClipMoveToEntities
@@ -72,7 +115,12 @@ static void CG_ClipMoveToEntities( const vec3_t start, const vec3_t mins, const 
 	trace_t        trace;
 	entityState_t *ent;
 	clipHandle_t   cmodel;
+#ifndef ALICE_VITA
 	vec3_t         bmins, bmaxs;
+#else
+	bodySweep_t    sweep;
+	int            prepared = -1;
+#endif
 	vec3_t         origin, angles;
 	centity_t     *cent;
 
@@ -93,8 +141,31 @@ static void CG_ClipMoveToEntities( const vec3_t start, const vec3_t mins, const 
 		} else {
 			if ( cliptoentities & CLIP_BMODELS_ONLY )
 				continue;
+#ifdef ALICE_VITA
+			if ( !cg_boxes[i].valid || cg_boxes[i].packed != ent->solid ) {
+				IntegerToBoundingBox( ent->solid, cg_boxes[i].mins, cg_boxes[i].maxs );
+				cg_boxes[i].packed = ent->solid;
+				cg_boxes[i].valid = 1;
+			}
+			if ( prepared < 0 ) prepared = CG_BodySweep( &sweep, start, end, mins, maxs, cylinder );
+			if ( prepared && CG_MissesBody( &sweep, cent->lerpOrigin, i ) ) {
+#ifdef ALICE_VITA_VERIFY_TRACES
+				static unsigned skipped;
+				cmodel = cgi.CM_TempBoxModel( cg_boxes[i].mins, cg_boxes[i].maxs, CONTENTS_BODY );
+				cgi.CM_TransformedBoxTrace( &trace, start, end, mins, maxs, cmodel, mask, cent->lerpOrigin, vec3_origin, cylinder );
+				if ( trace.allsolid || trace.startsolid || trace.fraction != 1 || trace.contents )
+					cgi.Error( ERR_DROP, "Body sweep missed entity %d", ent->number );
+				++skipped;
+				if ( skipped >= 4096 && !(skipped & (skipped - 1)) )
+					cgi.Printf( "BODY PROOF: misses=%u\n", skipped );
+#endif
+				continue;
+			}
+			cmodel = cgi.CM_TempBoxModel( cg_boxes[i].mins, cg_boxes[i].maxs, CONTENTS_BODY );
+#else
 			IntegerToBoundingBox( ent->solid, bmins, bmaxs );
 			cmodel = cgi.CM_TempBoxModel( bmins, bmaxs, CONTENTS_BODY ); //CONTENTS_SOLID | CONTENTS_BODY );
+#endif
 			VectorCopy( vec3_origin, angles );
 			VectorCopy( cent->lerpOrigin, origin );
 		}

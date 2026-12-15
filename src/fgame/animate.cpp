@@ -302,6 +302,16 @@ void Animate::NewAnim( int animnum, bodypart_t part ) {
 	if ( has_commands || dodelta ) {
 		time = 0;
 
+#ifdef ALICE_VITA
+		// Entry commands above may run scripts. The frame loop below only
+		// constructs and posts events, so the previous insertion stays live.
+		Event *lastFrame = NULL;
+		auto postFrame = [&]( Event *cmd, float delay ) {
+			PostSequenceEvent( cmd, delay, flags, &lastFrame );
+		};
+#else
+		auto postFrame = [&]( Event *cmd, float delay ) { PostEvent( cmd, delay, flags ); };
+#endif
 		for ( i = 0; i < *numframes; i++ ) {
 			if ( has_commands ) {
 				// we want normal frame commands to occur right on the frame
@@ -318,7 +328,7 @@ void Animate::NewAnim( int animnum, bodypart_t part ) {
 						for ( j = 1; j < cmds.cmds[ii].num_args; j++ ) {
 							ev->AddToken( cmds.cmds[ii].args[j] );
 						}
-						PostEvent( ev, time, flags );
+						postFrame( ev, time );
 					}
 				}
 			}
@@ -342,13 +352,13 @@ void Animate::NewAnim( int animnum, bodypart_t part ) {
 						ev = new Event( EV_FrameDelta );
 						ev->AddVector( delta );
 						ev->AddFloat( *frametime );
-						PostEvent( ev, time + time_offset, flags );
+						postFrame( ev, time + time_offset );
 					}
 				} else {
 					ev = new Event( EV_FrameDelta );
 					ev->AddVector( delta );
 					ev->AddFloat( *frametime );
-					PostEvent( ev, time, flags );
+					postFrame( ev, time );
 				}
 			}
 		}

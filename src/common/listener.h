@@ -470,6 +470,11 @@ private:
 
 protected:
 	qboolean CheckEventFlags( Event *event );
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	// One producer, scoped to consecutive posts with no intervening
+	// dispatch, removal, or rescheduling of pending events.
+	void PostSequenceEvent( Event *event, float delay, int flags, Event **cursor );
+#endif
 
 public:
 	CLASS_PROTOTYPE( Listener );

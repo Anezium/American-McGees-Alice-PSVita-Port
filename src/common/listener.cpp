@@ -2056,6 +2056,12 @@ qboolean Listener::ProcessEvent( Event *event ) {
 }
 
 void Listener::PostEvent( Event *ev, float time, int flags ) {
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	PostSequenceEvent( ev, time, flags, NULL );
+}
+
+void Listener::PostSequenceEvent( Event *ev, float time, int flags, Event **cursor ) {
+#endif
 	int       evnum;
 	ClassDef *c;
 	Event    *event;
@@ -2107,12 +2113,41 @@ void Listener::PostEvent( Event *ev, float time, int flags ) {
 	}
 
 	event = EventQueue->next;
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	// Everything preceding the last insertion compared <= that event's
+	// final time. This remains a valid prefix even if the rest of the
+	// queue is unordered. For a backwards step start at the head again.
+	if ( cursor && *cursor && ev->time >= (*cursor)->time ) {
+		event = (*cursor)->next;
+	}
+#ifdef ALICE_VITA_VERIFY_EVENTS
+	static unsigned checked, fast, full;
+	if ( cursor ) {
+		Event *reference = EventQueue->next;
+		while ( reference != EventQueue && ev->time >= reference->time ) {
+			reference = reference->next;
+			++full;
+		}
+		Event *candidate = event;
+		while ( candidate != EventQueue && ev->time >= candidate->time ) {
+			candidate = candidate->next;
+			++fast;
+		}
+		if ( candidate != reference ) EVENT_Error( ERR_DROP, "Animation queue order mismatch" );
+		if ( !( ++checked % 1024 ) )
+			EVENT_Printf( "EVENT PROOF: checked=%u fast=%u full=%u\n", checked, fast, full );
+	}
+#endif
+#endif
 	while ( ( event != EventQueue ) && ( ev->time >= event->time ) ) {
 		event = event->next;
 	}
 
 	LL_Add( event, ev, next, prev );
 	numEvents++;
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	if ( cursor ) *cursor = ev;
+#endif
 }
 
 qboolean Listener::PostponeEvent( Event &ev, float time ) {

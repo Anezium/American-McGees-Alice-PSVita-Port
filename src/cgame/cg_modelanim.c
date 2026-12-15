@@ -20,6 +20,15 @@ void CG_EntityTargeted( int tikihandle, centity_t *cent, refEntity_t *model ) {
 	qboolean ground;
 	float    radius;
 
+#ifdef ALICE_VITA
+	// Only the pentagram and a hidden, selected target emit a mark here.
+	// An unrelated flag (including OUTOFRANGE by itself) cannot use the
+	// trace, the model radius or the bounds. Keep normal shadow work intact.
+	if ( !( model->renderfx2 & RF2_PENTAGRAM ) &&
+	     ( model->renderfx2 & ( RF2_HIDDEN | RF2_TARGETED ) ) != ( RF2_HIDDEN | RF2_TARGETED ) )
+		return;
+#endif
+
 	// send a trace down from the player to the ground
 	VectorCopy( cent->lerpOrigin, start );
 	start[2] += 5;

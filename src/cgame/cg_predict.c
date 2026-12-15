@@ -95,12 +95,16 @@ static int CG_BodySweep( bodySweep_t *s, const vec3_t start, const vec3_t end,
 	return 1;
 }
 
+static inline int CG_MissesAxis( const bodySweep_t *s, const vec3_t origin,
+                                 const vec3_t mins, const vec3_t maxs, int i ) {
+	return s->high[i] - origin[i] < mins[i] - s->half[i] - 1 ||
+	       s->low[i] - origin[i] > maxs[i] + s->half[i] + 1;
+}
+
 static int CG_MissesBounds( const bodySweep_t *s, const vec3_t origin,
                             const vec3_t mins, const vec3_t maxs ) {
-	for ( int i = 0; i < 3; ++i ) {
-		if ( s->high[i] - origin[i] < mins[i] - s->half[i] - 1 ||
-		     s->low[i] - origin[i] > maxs[i] + s->half[i] + 1 ) return 1;
-	}
+	for ( int i = 0; i < 3; ++i )
+		if ( CG_MissesAxis( s, origin, mins, maxs, i ) ) return 1;
 	return 0;
 }
 
@@ -111,8 +115,32 @@ static int CG_InlineMiss( int model, int mask, const bodySweep_t *s,
 	if ( model <= 0 || model >= cgs.numInlineModels || !cgs.inlineClips[model].valid )
 		return 0;
 	if ( !(mask & cgs.inlineClips[model].contents) ) return 1;
-	if ( !s || angles[0] || angles[1] || angles[2] ) return 0;
-	return CG_MissesBounds( s, origin, cgs.inlineClips[model].mins, cgs.inlineClips[model].maxs );
+	if ( !s ) return 0;
+
+	// AngleVectors leaves exactly one coordinate unchanged on a single-axis
+	// rotation. This is also true of the capsule offset on that coordinate.
+	// Use only the unchanged row. General rotations need the normal trace.
+	int axis;
+	if ( angles[PITCH] ) {
+		if ( angles[YAW] || angles[ROLL] || !isfinite( angles[PITCH] ) ) return 0;
+		axis = 1;
+	} else if ( angles[YAW] ) {
+		if ( angles[ROLL] || !isfinite( angles[YAW] ) ) return 0;
+		axis = 2;
+	} else if ( angles[ROLL] ) {
+		if ( !isfinite( angles[ROLL] ) ) return 0;
+		axis = 0;
+	} else {
+		return CG_MissesBounds( s, origin, cgs.inlineClips[model].mins, cgs.inlineClips[model].maxs );
+	}
+	int miss = CG_MissesAxis( s, origin, cgs.inlineClips[model].mins, cgs.inlineClips[model].maxs, axis );
+#ifdef ALICE_VITA_VERIFY_TRACES
+	static unsigned probes, removed;
+	removed += miss;
+	if ( !( ++probes & 8191u ) )
+		cgi.Printf( "AXIS PROOF: probes=%u removed=%u\n", probes, removed );
+#endif
+	return miss;
 }
 
 static int CG_InlineContents( const vec3_t point, int model, const entityState_t *ent, int mask ) {

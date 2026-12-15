@@ -69,6 +69,25 @@ static GxmTiming timing[MAX_SAMPLES];
 static VitaFrameCost costs[MAX_SAMPLES];
 static uint64_t activeStart, previous;
 static int exercise, fight, trial, firstServerTime, bridge, reachedClock, forest;
+// Straight-line test input walks off the first ledge in some levels.
+// Follow a section of the entry route in both directions. The server
+// still owns movement, collision, damage and camera control.
+static const struct routeLeg {
+	const char *map;
+	unsigned axis;
+	int begin, end, strafe, swim;
+} legs[] = {
+	{ "fortress1", 0, -4480, -3980 },
+	{ "skool1",    1,  3535,  3330 },
+	{ "tower1",    1,  1270,  1420, 1 },
+	{ "tower2",    1,  2380,  2290, 0, 1 },
+	{ "hedge3",    1, -7120, -6840 },
+	{ "grounds2",  1,  -230,   380 },
+	{ "facade",    1,  1410,   710 },
+	{ "keep",      1,   350,   705 }
+};
+static const struct routeLeg *leg;
+static int returning;
 static unsigned motionCount, lastPresent, segment;
 static char *pending;
 static struct { unsigned msec; vec3_t pos, view, actor; int health, boss, cut, actorNum, anim; } motion[41];
@@ -97,6 +116,11 @@ static void next_segment( char map[MAX_QPATH] ) {
 		Sys_Error( "No arena route for that map" );
 	bridge = fight && !strcmp(map, "hatter2");
 	forest = exercise && !strcmp(map, "wforest");
+	leg = NULL;
+	returning = 0;
+	if ( exercise )
+		for ( unsigned i = 0; i < sizeof(legs) / sizeof(*legs); ++i )
+			if ( !strcmp(legs[i].map, map) ) leg = &legs[i];
 	reachedClock = 0;
 	Vita_TraceDetails( trace );
 	lastPresent = motionCount = sampleCount = 0;
@@ -150,7 +174,10 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 				return;
 			}
 			if ( elapsed - reachedClock < 2200 ) return;
-			if ( cl.snap.ps.origin[1] > 15 ) pad->ly = 255;
+			if ( cl.snap.ps.origin[1] > 190 ) pad->ly = 255;
+			if ( cl.snap.ps.origin[1] < -210 ) pad->ly = 0;
+			if ( cl.snap.ps.origin[0] < 5380 ) pad->lx = 255;
+			else if ( cl.snap.ps.origin[0] > 5950 ) pad->lx = 0;
 			else {
 				unsigned step = elapsed % 4600;
 				if ( step < 1050 && cl.snap.ps.origin[0] > 5360 ) pad->lx = 0;
@@ -182,6 +209,22 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 	unsigned ms = (unsigned)((sceKernelGetProcessTimeWide() - activeStart) / 1000);
 	if ( ms < 5000 )
 		return;
+	if ( leg ) {
+		if ( cl.snap.ps.stats[STAT_CINEMATIC] & 1 || cl.snap.ps.pm_type == PM_DEAD ) return;
+		float pos = cl.snap.ps.origin[leg->axis];
+		int sign = leg->end > leg->begin ? 1 : -1;
+		if ( (pos - leg->end) * sign >= 0 ) returning = 1;
+		if ( (pos - leg->begin) * sign <= 0 ) returning = 0;
+		if ( leg->strafe ) {
+			// Tower one overlooks the void. Strafe along the landing.
+			pad->lx = returning ? 255 : 0;
+		} else {
+			pad->ly = returning ? 255 : 0;
+		}
+		if ( leg->swim && cl.snap.ps.origin[2] < 590 ) pad->buttons |= SCE_CTRL_CROSS;
+		if ( ms % 1900 < 480 ) pad->buttons |= SCE_CTRL_RTRIGGER;
+		return;
+	}
 	// The first forest path ends in a lethal drop straight ahead.
 	if ( forest ) {
 		unsigned leg = (ms - 5000) % 3900;

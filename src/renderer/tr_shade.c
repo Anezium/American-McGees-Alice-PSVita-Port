@@ -1,6 +1,9 @@
 // tr_shade.c
 
 #include "tr_local.h"
+#ifdef ALICE_VITA
+#include "tr_vita_project.h"
+#endif
 
 /*
 
@@ -550,7 +553,21 @@ static void ProjectDlightTexture( void ) {
 		floatColor[1] = dl->color[1] * 255.0f;
 		floatColor[2] = dl->color[2] * 255.0f;
 
-		for ( i = 0; i < tess.numVertexes; i++, texCoords += 2, colors += 4 ) {
+		i = 0;
+#ifdef ALICE_VITA
+#ifdef ALICE_VITA_VERIFY_COLORS
+		static float testUV[SHADER_MAX_VERTEXES][2];
+		static byte testRGBA[SHADER_MAX_VERTEXES][4], testBits[SHADER_MAX_VERTEXES];
+		static unsigned tested;
+		int check = R_VitaProject( origin, floatColor, radius, scale, testUV, testRGBA, testBits );
+#else
+		i = R_VitaProject( origin, floatColor, radius, scale, texCoordsArray, colorArray, clipBits );
+		backEnd.pc.c_dlightVertexes += i;
+		texCoords += i * 2;
+		colors += i * 4;
+#endif
+#endif
+		for ( ; i < tess.numVertexes; i++, texCoords += 2, colors += 4 ) {
 			vec3_t dist;
 			int    axis;
 			int    clip;
@@ -625,6 +642,15 @@ static void ProjectDlightTexture( void ) {
 			colors[3] = 255;
 		}
 
+#if defined(ALICE_VITA) && defined(ALICE_VITA_VERIFY_COLORS)
+		if ( memcmp(testUV, texCoordsArray, check * sizeof(testUV[0])) ||
+		     memcmp(testRGBA, colorArray, check * sizeof(testRGBA[0])) ||
+		     memcmp(testBits, clipBits, check) )
+			ri.Error( ERR_FATAL, "Projected light mismatch in %s", tess.shader->name );
+		if ( (tested >> 19) != ((tested + check) >> 19) )
+			ri.Printf( PRINT_ALL, "COLOR PROOF: projected=%u\n", tested + check );
+		tested += check;
+#endif
 		// build a list of triangles that need light
 		numIndexes = 0;
 		for ( i = 0; i < tess.numIndexes; i += 3 ) {

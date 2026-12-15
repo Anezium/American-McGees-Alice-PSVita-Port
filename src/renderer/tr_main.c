@@ -3,6 +3,8 @@
 #include "tr_local.h"
 #ifdef ALICE_VITA
 #include "tr_vita_bounds.h"
+#include "tr_vita_box.h"
+#include "tr_vita_transform.h"
 #endif
 
 trGlobals_t	tr;
@@ -167,7 +169,8 @@ void R_DrawDebugLines( void ) {
 	GLimp_Suspend();
 }
 
-int R_CullLocalBoxOffset (vec3_t offset, vec3_t bounds[2]) {
+#if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_MATRICES)
+static int R_CullOrientedCorners( vec3_t offset, vec3_t bounds[2] ) {
 	int		i, j;
 	vec3_t	transformed[8];
 	float	dists[8];
@@ -175,31 +178,6 @@ int R_CullLocalBoxOffset (vec3_t offset, vec3_t bounds[2]) {
 	cplane_t	*frust;
 	int			anyBack;
 	int			front, back;
-
-	if ( r_nocull->integer ) {
-		return CULL_CLIP;
-	}
-
-#ifdef ALICE_VITA
-	// Exact translation-only case. A rotated or scaled bmodel still needs
-	// all eight transformed corners and the original crossing tests.
-	if ( tr.or.axis[0][0] == 1 && tr.or.axis[1][1] == 1 && tr.or.axis[2][2] == 1 &&
-	     tr.or.axis[1][0] == 0 && tr.or.axis[2][0] == 0 && tr.or.axis[0][1] == 0 &&
-	     tr.or.axis[2][1] == 0 && tr.or.axis[0][2] == 0 && tr.or.axis[1][2] == 0 ) {
-		vec3_t pair[2];
-		VectorAdd( tr.or.origin, offset, v );
-		VectorAdd( v, bounds[0], pair[0] );
-		VectorAdd( v, bounds[1], pair[1] );
-		anyBack = 0;
-		for ( i = 0; i < tr.viewParms.extraFrustumPlanes + 4; ++i ) {
-			frust = &tr.viewParms.frustum[i];
-			if ( R_BoxDot( pair, frust->normal, 1 ) <= frust->dist )
-				return CULL_OUT;
-			anyBack |= R_BoxDot( pair, frust->normal, 0 ) <= frust->dist;
-		}
-		return anyBack ? CULL_CLIP : CULL_IN;
-	}
-#endif
 
 	// transform into world space
 	for (i = 0 ; i < 8 ; i++) {
@@ -242,6 +220,43 @@ int R_CullLocalBoxOffset (vec3_t offset, vec3_t bounds[2]) {
 	}
 
 	return CULL_CLIP;		// partially clipped
+}
+#endif
+
+int R_CullLocalBoxOffset (vec3_t offset, vec3_t bounds[2]) {
+	if ( r_nocull->integer ) {
+		return CULL_CLIP;
+	}
+
+#ifdef ALICE_VITA
+	// Exact translation-only case. A rotated or scaled bmodel still needs
+	// all eight transformed corners and the original crossing tests.
+	if ( tr.or.axis[0][0] == 1 && tr.or.axis[1][1] == 1 && tr.or.axis[2][2] == 1 &&
+	     tr.or.axis[1][0] == 0 && tr.or.axis[2][0] == 0 && tr.or.axis[0][1] == 0 &&
+	     tr.or.axis[2][1] == 0 && tr.or.axis[0][2] == 0 && tr.or.axis[1][2] == 0 ) {
+		vec3_t v, pair[2];
+		VectorAdd( tr.or.origin, offset, v );
+		VectorAdd( v, bounds[0], pair[0] );
+		VectorAdd( v, bounds[1], pair[1] );
+		int anyBack = 0;
+		for ( int i = 0; i < tr.viewParms.extraFrustumPlanes + 4; ++i ) {
+			const cplane_t *frust = &tr.viewParms.frustum[i];
+			if ( R_BoxDot( pair, frust->normal, 1 ) <= frust->dist )
+				return CULL_OUT;
+			anyBack |= R_BoxDot( pair, frust->normal, 0 ) <= frust->dist;
+		}
+		return anyBack ? CULL_CLIP : CULL_IN;
+	}
+
+	int result = R_VitaRotatedBox( offset, bounds );
+#ifdef ALICE_VITA_VERIFY_MATRICES
+	if ( result != R_CullOrientedCorners( offset, bounds ) )
+		ri.Error( ERR_FATAL, "Oriented bounds disagree with scalar reference" );
+#endif
+	return result;
+#else
+	return R_CullOrientedCorners( offset, bounds );
+#endif
 }
 
 /*
@@ -404,17 +419,32 @@ myGlMultMatrix
 ==========================
 */
 void myGlMultMatrix( const float *a, const float *b, float *out ) {
+#if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_MATRICES)
+#ifdef ALICE_VITA
+	float reference[16];
+	float *dest = reference;
+#else
+	float *dest = out;
+#endif
 	int		i, j;
 
 	for ( i = 0 ; i < 4 ; i++ ) {
 		for ( j = 0 ; j < 4 ; j++ ) {
-			out[ i * 4 + j ] =
+			dest[ i * 4 + j ] =
 				a [ i * 4 + 0 ] * b [ 0 * 4 + j ]
 				+ a [ i * 4 + 1 ] * b [ 1 * 4 + j ]
 				+ a [ i * 4 + 2 ] * b [ 2 * 4 + j ]
 				+ a [ i * 4 + 3 ] * b [ 3 * 4 + j ];
 		}
 	}
+#endif
+#ifdef ALICE_VITA
+	R_VitaMatrix4( a, b, out );
+#ifdef ALICE_VITA_VERIFY_MATRICES
+	if ( memcmp( reference, out, sizeof( reference ) ) )
+		ri.Error( ERR_FATAL, "World matrix disagrees with scalar reference" );
+#endif
+#endif
 }
 
 /*

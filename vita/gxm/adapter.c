@@ -3,6 +3,7 @@
 #include "tr_local.h"
 #include "device.h"
 #include "pack.h"
+#include "tr_vita_transform.h"
 
 resolution_t g_ValidResolutions[MAX_VALID_RESOLUTIONS] = { { AG_WIDTH, AG_HEIGHT } };
 int g_ValidFrequencies[MAX_VALID_FREQUENCIES] = { 60 };
@@ -46,11 +47,16 @@ static int initialized;
     static void cmd##name(__VA_ARGS__)
 
 static void multiply(const float *a, const float *b, float *out) {
+#ifdef ALICE_VITA_VERIFY_MATRICES
     float tmp[16];
     for (int i = 0; i < 16; i += 4)
         for (int j = 0; j < 4; ++j)
             tmp[i+j] = a[i]*b[j] + a[i+1]*b[j+4] + a[i+2]*b[j+8] + a[i+3]*b[j+12];
-    memcpy(out, tmp, sizeof(tmp));
+#endif
+    R_VitaMatrix4(a, b, out);
+#ifdef ALICE_VITA_VERIFY_MATRICES
+    if (memcmp(tmp, out, sizeof(tmp))) Sys_Error("GXM matrix disagrees with scalar reference");
+#endif
 }
 
 static float *top(Matrix *m) { return m->stack[m->top]; }

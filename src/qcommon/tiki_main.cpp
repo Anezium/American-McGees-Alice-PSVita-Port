@@ -273,9 +273,36 @@ tancache_t *TIKI_FindFreeAnim( void ) {
 	return NULL;
 }
 
+#ifdef ALICE_VITA
+// TIKI_GetAnim publishes immutable frame deltas for this slot lifetime.
+// The accumulated movement belongs to the animation, but the scale to the
+// individual model. Retain the sum before scaling and apply the live scale.
+static struct {
+	int     key;
+	vec3_t  total;
+} vitaMotion[64];
+
+static void TIKI_ClearMotion( int index ) {
+	vitaMotion[index & 63].key = 0;
+}
+
+static void TIKI_SaveMotion( int index, const vec3_t total ) {
+	auto &entry = vitaMotion[index & 63];
+#ifdef ALICE_VITA_VERIFY_MOTION
+	if ( entry.key == index + 1 && memcmp( entry.total, total, sizeof( vec3_t ) ) )
+		TIKI_Error( "TIKI motion mismatch, slot %d", index );
+#endif
+	VectorCopy( total, entry.total );
+	entry.key = index + 1;
+}
+#endif
+
 void TIKI_FreeAnim( int index ) {
 	if ( index >= 0 && index <= cache_maxanims ) {
 		if ( tancache[index].data ) {
+#ifdef ALICE_VITA
+			TIKI_ClearMotion( index );
+#endif
 			Z_Free( tancache[index].data );
 			cache_numanims--;
 			tancache[index].data = NULL;
@@ -4507,6 +4534,9 @@ void TIKI_Anim_AbsoluteDelta_V2( int handle, int animnum, vec3_t delta ) {
 				delta[2] += Q_fabs( frame->delta[2] );
 			}
 
+#ifdef ALICE_VITA
+			TIKI_SaveMotion( animdef->handle, delta );
+#endif
 			VectorScale( delta, tiki->load_scale, delta );
 			return;
 		}
@@ -4681,6 +4711,9 @@ int TIKI_RegisterAnim( const char *path ) {
 			cache_maxanims = index;
 		}
 
+#ifdef ALICE_VITA
+		TIKI_ClearMotion( index );
+#endif
 		if ( !TIKI_LoadAnim( path, cache ) ) {
 			return -1;
 		}
@@ -5257,6 +5290,13 @@ void TIKI_Anim_AbsoluteDelta( int handle, int animnum, vec3_t delta ) {
 		if ( animnum < tiki->num_anims && animnum >= 0 ) {
 			animdef = (dtikianimdef_t *)( (byte *)tiki + tiki->ofs_animdefs[animnum] );
 			header = (tikiHeader_t *)TIKI_GetAnim( animdef->handle );
+#if defined(ALICE_VITA) && !defined(ALICE_VITA_VERIFY_MOTION)
+			const auto &entry = vitaMotion[animdef->handle & 63];
+			if ( entry.key == animdef->handle + 1 ) {
+				VectorScale( entry.total, tiki->load_scale, delta );
+				return;
+			}
+#endif
 			if ( header->ident == TIKI_SKEL_ANIM_IDENT ) {
 				if ( ( (skelAnimHeader_t *)header )->version == 2 ) {
 					TIKI_Anim_AbsoluteDelta_V2( handle, animnum, delta );
@@ -5279,6 +5319,9 @@ void TIKI_Anim_AbsoluteDelta( int handle, int animnum, vec3_t delta ) {
 				}
 			}
 
+#ifdef ALICE_VITA
+			TIKI_SaveMotion( animdef->handle, delta );
+#endif
 			VectorScale( delta, tiki->load_scale, delta );
 			return;
 		}

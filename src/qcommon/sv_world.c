@@ -46,6 +46,12 @@ typedef struct areaBox_s {
 } areaBox_t;
 _Static_assert( sizeof(areaBox_t) == 32, "Vita area box size" );
 static areaBox_t areaBoxes[MAX_GENTITIES] __attribute__((aligned(32)));
+
+void CM_ClearLinkPaths( void );
+int CM_ReuseLinkPath( int number, const vec3_t mins, const vec3_t maxs,
+                      const vec3_t oldMins, const vec3_t oldMaxs );
+int CM_EntityLeafnums( const vec3_t mins, const vec3_t maxs, int *list, int listsize,
+                       int *lastLeaf, int number );
 #endif
 
 typedef struct worldSector_s {
@@ -218,6 +224,7 @@ void SV_ClearWorld( void ) {
 
 	memset( sv_worldSectors, 0, sizeof(sv_worldSectors) );
 #ifdef ALICE_VITA
+	CM_ClearLinkPaths();
 	memset( areaBoxes, 0, sizeof(areaBoxes) );
 	memset( areaSlots, 0, sizeof(areaSlots) );
 	areaIndexed = 0;
@@ -313,6 +320,11 @@ void SV_LinkEntity( gentity_t *gEnt ) {
 
 	ent = SV_SvEntityForGentity( gEnt );
 
+#ifdef ALICE_VITA
+	int number = ent - sv.svEntities;
+	areaBox_t *published = &areaBoxes[number];
+	int relink = sv.state == SS_GAME && ent->worldSector && published->incoming;
+#endif
 	if ( ent->worldSector ) {
 		SV_UnlinkEntity( gEnt );	// unlink from old position
 	}
@@ -368,6 +380,17 @@ void SV_LinkEntity( gentity_t *gEnt ) {
 	gEnt->absmax[1] += 1;
 	gEnt->absmax[2] += 1;
 
+#ifdef ALICE_VITA
+	// The sector list must still be updated even for identical bounds.
+	// Only the ordered leaf classification is reusable. The game may
+	// have overwritten gEnt->areanum with the area of its parent.
+	if ( relink && CM_ReuseLinkPath( number, gEnt->absmin, gEnt->absmax,
+	                                 published->absmin, published->absmax ) ) {
+		gEnt->areanum = ent->areanum;
+		goto linkSector;
+	}
+#endif
+
 	// link to PVS leafs
 	ent->numClusters = 0;
 	ent->lastCluster = 0;
@@ -375,8 +398,13 @@ void SV_LinkEntity( gentity_t *gEnt ) {
 	ent->areanum2 = -1;
 
 	//get all leafs, including solids
+#ifdef ALICE_VITA
+	num_leafs = CM_EntityLeafnums( gEnt->absmin, gEnt->absmax,
+		leafs, MAX_TOTAL_ENT_LEAFS, &lastLeaf, number );
+#else
 	num_leafs = CM_BoxLeafnums( gEnt->absmin, gEnt->absmax,
 		leafs, MAX_TOTAL_ENT_LEAFS, &lastLeaf );
+#endif
 
 	// if none of the leafs were inside the map, the
 	// entity is outside the world and can be considered unlinked
@@ -423,6 +451,9 @@ void SV_LinkEntity( gentity_t *gEnt ) {
 		ent->lastCluster = CM_LeafCluster( lastLeaf );
 	}
 
+#ifdef ALICE_VITA
+linkSector:
+#endif
 	gEnt->linkcount++;
 
 	// find the first world sector node that the ent's box crosses

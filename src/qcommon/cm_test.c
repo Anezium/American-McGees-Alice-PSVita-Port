@@ -1,4 +1,7 @@
 #include "cm_local.h"
+#ifdef ALICE_VITA
+#include <float.h>
+#endif
 
 /*
 ==================
@@ -142,10 +145,69 @@ void CM_BoxLeafnums_r( leafList_t *ll, int nodenum ) {
 }
 
 #ifdef ALICE_VITA
-// SV_LinkEntity only requests leaf numbers. Avoid the indirect store and
-// the general six-product test on exact positive axis planes. The plane
-// type alone is insufficient if either off-axis component is nonzero.
-static void CM_VitaLinkLeafs( leafList_t *ll, int num ) {
+// Static BSP classifications belong to a linked svEntity, never to the
+// game entity (a child can inherit its parent's public area). Store the
+// necessary interval for each box endpoint, plus the non-axial decisions
+// in traversal order. A slot collision only displaces an older proof.
+enum { LINK_PATHS = 512, LINK_PLANES = 11 };
+typedef struct {
+	vec3_t minLo, minHi, maxLo, maxHi;
+	unsigned short owner, count;
+	unsigned planes[LINK_PLANES];
+} linkPath_t;
+static linkPath_t linkPaths[LINK_PATHS] __attribute__((aligned(32)));
+_Static_assert( MAX_GENTITIES <= 65535, "link path owner" );
+
+void CM_ClearLinkPaths( void ) {
+	memset( linkPaths, 0, sizeof( linkPaths ) );
+}
+
+static inline int CM_LinkPlaneSide( const cplane_t *plane, const vec3_t mins, const vec3_t maxs ) {
+	const float *bounds[2] = { mins, maxs };
+	// CMod_LoadPlanes records exactly (normal[i] < 0).
+	// Preserve BoxOnPlaneSide's float reduction order.
+	unsigned bits = plane->signbits;
+	float high = 0, low = 0;
+	for ( int i = 0; i < 3; ++i ) {
+		unsigned neg = (bits >> i) & 1;
+		high += plane->normal[i] * bounds[neg ^ 1][i];
+		low += plane->normal[i] * bounds[neg][i];
+	}
+	return ( high >= plane->dist ) | ( ( low < plane->dist ) << 1 );
+}
+
+// Called only for a currently linked entity in SS_GAME. The previous box
+// is still intact after unlinking. CM_LoadMap clears cm.name on a foreign
+// client map, and SV_ClearWorld invalidates the table on every server load.
+int CM_ReuseLinkPath( int number, const vec3_t mins, const vec3_t maxs,
+                      const vec3_t oldMins, const vec3_t oldMaxs ) {
+	const linkPath_t *p = &linkPaths[number & ( LINK_PATHS - 1 )];
+	if ( !cm.name[0] || p->owner != number + 1 ) return 0;
+	if ( memcmp( mins, oldMins, sizeof( vec3_t ) ) ||
+	     memcmp( maxs, oldMaxs, sizeof( vec3_t ) ) ) {
+		if ( p->count > LINK_PLANES ) return 0;
+		// Lower bounds are inclusive. Upper bounds are strict. The initial
+		// limits make all non-finite endpoints miss, including -infinity.
+		for ( int i = 0; i < 3; ++i ) {
+			if ( !( mins[i] >= p->minLo[i] && mins[i] < p->minHi[i] &&
+			        maxs[i] >= p->maxLo[i] && maxs[i] < p->maxHi[i] &&
+			        mins[i] <= maxs[i] ) ) return 0;
+		}
+		for ( unsigned i = 0; i < p->count; ++i ) {
+			unsigned d = p->planes[i];
+			const cplane_t *plane = cm.nodes[d >> 2].plane;
+			if ( CM_LinkPlaneSide( plane, mins, maxs ) != (int)( d & 3 ) ) return 0;
+		}
+	}
+	// Same decisions imply identical ordered leaves, including all solid
+	// leaves, duplicate clusters, truncation and the final non-solid leaf.
+	++cm.checkcount;
+	return 1;
+}
+
+// Exact positive axis planes alone permit a comparison on one coordinate.
+// A type of 0..2 does not certify the other two components.
+static void CM_VitaLinkLeafs( leafList_t *ll, int num, linkPath_t *path ) {
 	while ( num >= 0 ) {
 		const cNode_t *node = &cm.nodes[num];
 		cplane_t *plane = node->plane;
@@ -153,27 +215,37 @@ static void CM_VitaLinkLeafs( leafList_t *ll, int num ) {
 		int side;
 		if ( axis < 3 && plane->normal[axis == 0] == 0.0f &&
 		     plane->normal[axis == 2 ? 1 : 2] == 0.0f ) {
-			// PlaneTypeForNormal requires normal[axis] == 1.
-			side = ( ll->bounds[1][axis] >= plane->dist ) |
-			       ( ( ll->bounds[0][axis] < plane->dist ) << 1 );
-		} else {
-			// CMod_LoadPlanes records exactly (normal[i] < 0).
-			// Preserve BoxOnPlaneSide's float reduction order.
-			unsigned bits = plane->signbits;
-			float high = 0, low = 0;
-			for ( int i = 0; i < 3; ++i ) {
-				unsigned neg = (bits >> i) & 1;
-				high += plane->normal[i] * ll->bounds[neg ^ 1][i];
-				low += plane->normal[i] * ll->bounds[neg][i];
+			float d = plane->dist;
+			side = ( ll->bounds[1][axis] >= d ) | ( ( ll->bounds[0][axis] < d ) << 1 );
+			if ( path ) {
+				// Ordered endpoints make the second inequality redundant
+				// when the box lies wholly on one side of the plane.
+				if ( side == 1 ) {
+					if ( path->minLo[axis] < d ) path->minLo[axis] = d;
+				} else if ( side == 2 ) {
+					if ( path->maxHi[axis] > d ) path->maxHi[axis] = d;
+				} else if ( side == 3 ) {
+					if ( path->minHi[axis] > d ) path->minHi[axis] = d;
+					if ( path->maxLo[axis] < d ) path->maxLo[axis] = d;
+				} else {
+					path->count = LINK_PLANES + 1;
+				}
 			}
-			side = ( high >= plane->dist ) | ( ( low < plane->dist ) << 1 );
+		} else {
+			side = CM_LinkPlaneSide( plane, ll->bounds[0], ll->bounds[1] );
+			if ( path ) {
+				if ( path->count < LINK_PLANES && (unsigned)num <= ( ~0u >> 2 ) )
+					path->planes[path->count++] = ( (unsigned)num << 2 ) | (unsigned)side;
+				else
+					path->count = LINK_PLANES + 1;
+			}
 		}
 
 		// Preserve front-to-back order, including lastLeaf after overflow.
 		if ( side == 1 ) {
 			num = node->children[0];
 		} else {
-			if ( side != 2 ) CM_VitaLinkLeafs( ll, node->children[0] );
+			if ( side != 2 ) CM_VitaLinkLeafs( ll, node->children[0], path );
 			num = node->children[1];
 		}
 	}
@@ -186,7 +258,17 @@ static void CM_VitaLinkLeafs( leafList_t *ll, int num ) {
 CM_BoxLeafnums
 ==================
 */
+#ifdef ALICE_VITA
+int CM_EntityLeafnums( const vec3_t mins, const vec3_t maxs, int *list, int listsize,
+                       int *lastLeaf, int number ) {
+	linkPath_t *path = NULL;
+	if ( number >= 0 ) {
+		path = &linkPaths[number & ( LINK_PATHS - 1 )];
+		path->owner = 0;
+	}
+#else
 int	CM_BoxLeafnums( const vec3_t mins, const vec3_t maxs, int *list, int listsize, int *lastLeaf) {
+#endif
 	leafList_t	ll;
 
 	cm.checkcount++;
@@ -206,7 +288,18 @@ int	CM_BoxLeafnums( const vec3_t mins, const vec3_t maxs, int *list, int listsiz
 #ifdef ALICE_VITA_VERIFY_LINK_LEAFS
 		leafList_t ref = ll;
 #endif
-		CM_VitaLinkLeafs( &ll, 0 );
+		if ( path && cm.name[0] &&
+		     mins[0] <= maxs[0] && mins[1] <= maxs[1] && mins[2] <= maxs[2] ) {
+			path->owner = number + 1;
+			path->count = 0;
+			for ( int i = 0; i < 3; ++i ) {
+				path->minLo[i] = path->maxLo[i] = -FLT_MAX;
+				path->minHi[i] = path->maxHi[i] = FLT_MAX;
+			}
+		} else {
+			path = NULL;
+		}
+		CM_VitaLinkLeafs( &ll, 0, path );
 #ifdef ALICE_VITA_VERIFY_LINK_LEAFS
 		if ( listsize >= 0 && listsize <= 128 ) {
 			int expected[128];
@@ -230,6 +323,12 @@ int	CM_BoxLeafnums( const vec3_t mins, const vec3_t maxs, int *list, int listsiz
 	*lastLeaf = ll.lastLeaf;
 	return ll.count;
 }
+
+#ifdef ALICE_VITA
+int CM_BoxLeafnums( const vec3_t mins, const vec3_t maxs, int *list, int listsize, int *lastLeaf ) {
+	return CM_EntityLeafnums( mins, maxs, list, listsize, lastLeaf, -1 );
+}
+#endif
 
 /*
 ==================

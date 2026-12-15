@@ -906,6 +906,31 @@ int Event::FindEvent( const char *name ) {
 		return lastevent;
 	}
 
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	// Many short init and animation commands recur in bursts. A hash hit
+	// is only a hint. Validate the ID and the full name in this table
+	// before using it. Never retain a caller's string or an Event.
+	static int recent[256];
+	unsigned hash = 2166136261u;
+	for ( const unsigned char *p = (const unsigned char *)name; *p; ++p )
+		hash = ( hash ^ *p ) * 16777619u;
+	int &slot = recent[( hash ^ ( hash >> 8 ) ) & 255];
+#ifdef ALICE_VITA_VERIFY_EVENTS
+	int checked = 0;
+#endif
+	if ( slot > 0 && slot <= commandList->NumObjects() ) {
+		++numcompares;
+		if ( !Q_stricmp( name, commandList->ObjectAt( slot )->c_str() ) ) {
+#ifdef ALICE_VITA_VERIFY_EVENTS
+			checked = slot;
+#else
+			lastevent = slot;
+			return slot;
+#endif
+		}
+	}
+#endif
+
 	l = 1;
 	r = sortedList->NumObjects();
 	while ( r >= l ) {
@@ -918,11 +943,21 @@ int Event::FindEvent( const char *name ) {
 		} else if ( diff > 0 ) {
 			l = index + 1;
 		} else {
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+#ifdef ALICE_VITA_VERIFY_EVENTS
+			if ( checked && checked != eventnum )
+				EVENT_Error( ERR_DROP, "Vita event command ID mismatch" );
+#endif
+			slot = eventnum;
+#endif
 			lastevent = eventnum;
 			return eventnum;
 		}
 	}
 
+#if defined(ALICE_VITA) && defined(GAME_DLL) && defined(ALICE_VITA_VERIFY_EVENTS)
+	if ( checked ) EVENT_Error( ERR_DROP, "Unexpected Vita event command" );
+#endif
 	return 0;
 }
 

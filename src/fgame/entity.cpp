@@ -1683,6 +1683,10 @@ void Entity::ProcessInitCommands( int index, qboolean cache ) {
 		for ( i = 0; i < cmds.num_cmds; i++ ) {
 			event = new Event( cmds.cmds[i].args[0] );
 			if ( !cache || ( event->GetFlags() & EV_CACHE ) ) {
+#ifdef ALICE_VITA
+				// The init record already gives the final argument count.
+				event->ReserveArguments( cmds.cmds[i].num_args - 1 );
+#endif
 				for ( j = 1; j < cmds.cmds[i].num_args; j++ ) {
 					event->AddToken( cmds.cmds[i].args[j] );
 				}

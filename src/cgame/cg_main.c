@@ -362,6 +362,10 @@ void CG_PrepRefresh( void ) {
 		Com_sprintf( name, sizeof( name ), "*%i", i );
 		cgs.inlineDrawModel[i] = cgi.R_RegisterModel( name );
 		cgi.R_ModelBounds( cgs.inlineDrawModel[i], mins, maxs );
+#ifdef ALICE_VITA
+		cgs.inlineClips[i].valid = cgi.CM_InlineTraceBounds( i, cgs.inlineClips[i].mins,
+			cgs.inlineClips[i].maxs, &cgs.inlineClips[i].contents );
+#endif
 
 		for ( j = 0; j < 3; j++ ) {
 			cgs.inlineModelMidpoints[i][j] = mins[j] + 0.5 * ( maxs[j] - mins[j] );

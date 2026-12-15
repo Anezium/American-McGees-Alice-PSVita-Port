@@ -388,6 +388,12 @@ typedef struct {
 	clientInfo_t clientinfo[MAX_CLIENTS];
 
 	media_t media;
+#ifdef ALICE_VITA
+	struct {
+		vec3_t mins, maxs;
+		int valid, contents;
+	} inlineClips[MAX_MODELS];
+#endif
 } cgs_t;
 
 //==============================================================================

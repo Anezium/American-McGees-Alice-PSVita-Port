@@ -266,6 +266,9 @@ typedef struct
 	const char *( *TIKI_Alias_FindDialog )( int tikihandle, const char *alias, int random, int entity_number );
 
 	qshared_t *( *GetSharedHandle )( void );
+#ifdef ALICE_VITA
+	int ( *CM_InlineTraceBounds )( int index, vec3_t mins, vec3_t maxs, int *contents );
+#endif
 
 } clientGameImport_t;
 

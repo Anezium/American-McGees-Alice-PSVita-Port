@@ -19,6 +19,7 @@ int			CM_NumClusters( void );
 int			CM_NumInlineModels( void );
 #ifdef ALICE_VITA
 int			CM_MapBrushContents( void );
+int			CM_InlineTraceBounds( int index, vec3_t mins, vec3_t maxs, int *contents );
 #endif
 char		*CM_EntityString( void );
 

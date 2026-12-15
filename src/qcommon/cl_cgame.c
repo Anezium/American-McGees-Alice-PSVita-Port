@@ -411,6 +411,9 @@ void CL_InitCGameDLL( clientGameImport_t *import, clientGameExport_t **exports )
 	import->UpdateLoadingScreen = CL_UpdateLoadingScreen;
 	import->CM_LoadMap = CL_CM_LoadMap;
 	import->CM_InlineModel = CM_InlineModel;
+#ifdef ALICE_VITA
+	import->CM_InlineTraceBounds = CM_InlineTraceBounds;
+#endif
 	import->CM_NumInlineModels = CM_NumInlineModels;
 	import->CM_PointContents = CM_PointContents;
 	import->CM_TransformedPointContents = CM_TransformedPointContents;

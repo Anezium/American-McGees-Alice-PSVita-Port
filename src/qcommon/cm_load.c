@@ -699,6 +699,23 @@ clipHandle_t	CM_InlineModel( int index ) {
 	return index;
 }
 
+#ifdef ALICE_VITA
+// Export the same brush bounds used by CM_TransformedBoxTrace, once
+// during cgame registration. Renderer bounds can omit invisible clips.
+int CM_InlineTraceBounds( int index, vec3_t mins, vec3_t maxs, int *contents ) {
+	const cmodel_t *model = CM_ClipHandleToModel( CM_InlineModel( index ) );
+	if ( !index || !model->traceBounded ) return 0;
+	VectorCopy( model->traceMin, mins );
+	VectorCopy( model->traceMax, maxs );
+	*contents = 0;
+	for ( int i = 0; i < model->leaf.numLeafBrushes; ++i ) {
+		int number = cm.leafbrushes[model->leaf.firstLeafBrush + i];
+		*contents |= cm.brushes[number].contents;
+	}
+	return 1;
+}
+#endif
+
 int		CM_NumClusters( void ) {
 	return cm.numClusters;
 }

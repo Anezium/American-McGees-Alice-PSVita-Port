@@ -95,12 +95,39 @@ static int CG_BodySweep( bodySweep_t *s, const vec3_t start, const vec3_t end,
 	return 1;
 }
 
-static int CG_MissesBody( const bodySweep_t *s, const vec3_t origin, int slot ) {
+static int CG_MissesBounds( const bodySweep_t *s, const vec3_t origin,
+                            const vec3_t mins, const vec3_t maxs ) {
 	for ( int i = 0; i < 3; ++i ) {
-		if ( s->high[i] - origin[i] < cg_boxes[slot].mins[i] - s->half[i] - 1 ||
-		     s->low[i] - origin[i] > cg_boxes[slot].maxs[i] + s->half[i] + 1 ) return 1;
+		if ( s->high[i] - origin[i] < mins[i] - s->half[i] - 1 ||
+		     s->low[i] - origin[i] > maxs[i] + s->half[i] + 1 ) return 1;
 	}
 	return 0;
+}
+
+// Clip handles for inline BSP models are their model indices. Never use
+// a cached pose. Queries run both before and after entity interpolation.
+static int CG_InlineMiss( int model, int mask, const bodySweep_t *s,
+                          const vec3_t origin, const vec3_t angles ) {
+	if ( model <= 0 || model >= cgs.numInlineModels || !cgs.inlineClips[model].valid )
+		return 0;
+	if ( !(mask & cgs.inlineClips[model].contents) ) return 1;
+	if ( !s || angles[0] || angles[1] || angles[2] ) return 0;
+	return CG_MissesBounds( s, origin, cgs.inlineClips[model].mins, cgs.inlineClips[model].maxs );
+}
+
+static int CG_InlineContents( const vec3_t point, int model, const entityState_t *ent, int mask ) {
+	bodySweep_t s;
+	VectorCopy( point, s.low );
+	VectorCopy( point, s.high );
+	VectorClear( s.half );
+	if ( CG_InlineMiss( model, mask, &s, ent->origin, ent->angles ) ) {
+#ifdef ALICE_VITA_VERIFY_TRACES
+		if ( cgi.CM_TransformedPointContents( point, model, ent->origin, ent->angles ) & mask )
+			cgi.Error( ERR_DROP, "Contents missed model %d", model );
+#endif
+		return 0;
+	}
+	return cgi.CM_TransformedPointContents( point, model, ent->origin, ent->angles ) & mask;
 }
 #endif
 
@@ -136,6 +163,22 @@ static void CG_ClipMoveToEntities( const vec3_t start, const vec3_t mins, const 
 			cmodel = cgi.CM_InlineModel( ent->modelindex );
 			if ( !cmodel )
 				continue;
+#ifdef ALICE_VITA
+			if ( prepared < 0 ) prepared = CG_BodySweep( &sweep, start, end, mins, maxs, cylinder );
+			if ( CG_InlineMiss( cmodel, mask, prepared ? &sweep : NULL, cent->lerpOrigin, cent->lerpAngles ) ) {
+#ifdef ALICE_VITA_VERIFY_TRACES
+				static unsigned skipped;
+				cgi.CM_TransformedBoxTrace( &trace, start, end, mins, maxs, cmodel, mask,
+				                            cent->lerpOrigin, cent->lerpAngles, cylinder );
+				if ( trace.allsolid || trace.startsolid || trace.fraction != 1 || trace.contents )
+					cgi.Error( ERR_DROP, "Inline sweep missed model %d", cmodel );
+				++skipped;
+				if ( skipped >= 4096 && !(skipped & (skipped - 1)) )
+					cgi.Printf( "INLINE PROOF: misses=%u\n", skipped );
+#endif
+				continue;
+			}
+#endif
 			VectorCopy( cent->lerpAngles, angles );
 			VectorCopy( cent->lerpOrigin, origin );
 		} else {
@@ -148,7 +191,7 @@ static void CG_ClipMoveToEntities( const vec3_t start, const vec3_t mins, const 
 				cg_boxes[i].valid = 1;
 			}
 			if ( prepared < 0 ) prepared = CG_BodySweep( &sweep, start, end, mins, maxs, cylinder );
-			if ( prepared && CG_MissesBody( &sweep, cent->lerpOrigin, i ) ) {
+			if ( prepared && CG_MissesBounds( &sweep, cent->lerpOrigin, cg_boxes[i].mins, cg_boxes[i].maxs ) ) {
 #ifdef ALICE_VITA_VERIFY_TRACES
 				static unsigned skipped;
 				cmodel = cgi.CM_TempBoxModel( cg_boxes[i].mins, cg_boxes[i].maxs, CONTENTS_BODY );
@@ -261,7 +304,11 @@ int CG_PointContents( const vec3_t point, int passEntityNum ) {
 			continue;
 		}
 
+#ifdef ALICE_VITA
+		contents |= CG_InlineContents( point, cmodel, ent, -1 );
+#else
 		contents |= cgi.CM_TransformedPointContents( point, cmodel, ent->origin, ent->angles );
+#endif
 	}
 
 	return contents;
@@ -299,7 +346,11 @@ static int CG_PlayerPointContents( const vec3_t point, int passEntityNum ) {
 			continue;
 		}
 
+#ifdef ALICE_VITA
+		contents |= CG_InlineContents( point, cmodel, ent, MASK_WATER );
+#else
 		contents |= cgi.CM_TransformedPointContents( point, cmodel, ent->origin, ent->angles ) & MASK_WATER;
+#endif
 	}
 
 	return contents;

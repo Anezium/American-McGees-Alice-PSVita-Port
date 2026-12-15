@@ -1,11 +1,50 @@
 // tr_marks.c -- polygon projection on the world polygons
 
 #include "tr_local.h"
+#ifdef ALICE_VITA
+#include "tr_vita_bounds.h"
+#endif
 //#include "assert.h"
 
 #define MAX_VERTS_ON_POLY		64
 
 #define MARKER_OFFSET			2
+
+#ifdef ALICE_VITA
+// Reject only after the BSP selected its (ordered, capped) surface list.
+// The mark's six clip planes include both depth limits. Unlike the leaf
+// query AABB they describe the exact projection used by the clipper.
+// The 2-unit guard exceeds the 0.5 clip epsilon and the rounding of six
+// float edge interpolations in the bounded coordinate range below.
+static int R_MarkBounds( const vec3_t *bounds, const vec3_t dir, vec3_t *normals,
+                         const float *dists ) {
+	vec3_t shifted[2];
+	VectorMA( bounds[0], -MARKER_OFFSET, dir, shifted[0] );
+	VectorMA( bounds[1], -MARKER_OFFSET, dir, shifted[1] );
+	for ( int i = 0; i < 3; ++i ) {
+		if ( !(shifted[0][i] >= -32768 && shifted[1][i] <= 32768 &&
+		       shifted[0][i] <= shifted[1][i]) ) return 0;
+	}
+	for ( int i = 0; i < 6; ++i ) {
+		if ( R_BoxDot( shifted, normals[i], 1 ) < dists[i] - 2.0f ) return -1;
+	}
+	return 1;
+}
+
+// Adjacent cells share their corners. A common outside bit rules out
+// both triangles of the cell, including the coplanar quad case.
+static void R_MarkRow( byte *row, const drawVert_t *dv, int width, const vec3_t dir,
+                       vec3_t *normals, const float *dists ) {
+	for ( int j = 0; j < width; ++j ) {
+		vec3_t p;
+		VectorMA( dv[j].xyz, -MARKER_OFFSET, dir, p );
+		unsigned outside = 0;
+		for ( int i = 0; i < 6; ++i )
+			outside |= (DotProduct(p, normals[i]) < dists[i] - 2.0f) << i;
+		row[j] = (byte)outside;
+	}
+}
+#endif
 
 /*
 =============
@@ -231,8 +270,9 @@ R_MarkFragments
 
 =================
 */
-int R_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projection,
-				   int maxPoints, vec3_t pointBuffer, int maxFragments, markFragment_t *fragmentBuffer ) {
+static int R_ProjectFragments( int numPoints, const vec3_t *points, const vec3_t projection,
+				   int maxPoints, vec3_t pointBuffer, int maxFragments, markFragment_t *fragmentBuffer,
+				   int coarse ) {
 	int				numsurfaces, numPlanes;
 	int				i, j, k, m, n;
 	surfaceType_t	*surfaces[64];
@@ -287,6 +327,11 @@ int R_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projectio
 	VectorInverse(normals[numPoints+1]);
 	dists[numPoints+1] = DotProduct(normals[numPoints+1], points[0]) - 20;
 	numPlanes = numPoints + 2;
+#ifdef ALICE_VITA
+	coarse = coarse && numPoints == 4;
+	for ( int p = 0; coarse && p < 6; ++p )
+		coarse = DotProduct( normals[p], normals[p] ) < 1.01f;
+#endif
 
 	numsurfaces = 0;
 	R_BoxSurfaces_r(tr.world->nodes, mins, maxs, surfaces, 64, &numsurfaces, projectionDir);
@@ -301,8 +346,22 @@ int R_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projectio
 		if (*surfaces[i] == SF_GRID) {
 
 			cv = (srfGridMesh_t *) surfaces[i];
+#ifdef ALICE_VITA
+			int visible = coarse ? R_MarkBounds( cv->meshBounds, projectionDir, normals, dists ) : 0;
+			if ( visible < 0 ) continue;
+			byte codes[2][MAX_GRID_SIZE];
+			int rows = visible && cv->width <= MAX_GRID_SIZE && cv->height > 1;
+			if ( rows ) R_MarkRow( codes[0], cv->verts, cv->width, projectionDir, normals, dists );
+#endif
 			for ( m = 0 ; m < cv->height - 1 ; m++ ) {
+#ifdef ALICE_VITA
+				byte *a = codes[m & 1], *b = codes[(m + 1) & 1];
+				if ( rows ) R_MarkRow( b, cv->verts + (m+1)*cv->width, cv->width, projectionDir, normals, dists );
+#endif
 				for ( n = 0 ; n < cv->width - 1 ; n++ ) {
+#ifdef ALICE_VITA
+					if ( rows && (a[n] & a[n+1] & b[n] & b[n+1]) ) continue;
+#endif
 					// We triangulate the grid and chop all triangles within
 					// the bounding planes of the to be projected polygon.
 					// LOD is not taken into account, not such a big deal though.
@@ -390,6 +449,9 @@ int R_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projectio
 		else if (*surfaces[i] == SF_FACE) {
 
 			surf = ( srfSurfaceFace_t * ) surfaces[i];
+#ifdef ALICE_VITA
+			if ( coarse && R_MarkBounds( surf->bounds, projectionDir, normals, dists ) < 0 ) continue;
+#endif
 			// check the normal of this face
 			if (DotProduct(surf->plane.normal, projectionDir) > -0.5) {
 				continue;
@@ -429,4 +491,29 @@ int R_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projectio
 		}
 	}
 	return returnedFragments;
+}
+
+int R_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projection,
+                     int maxPoints, vec3_t pointBuffer, int maxFragments, markFragment_t *fragmentBuffer ) {
+	int result = R_ProjectFragments( numPoints, points, projection, maxPoints, pointBuffer,
+	                                 maxFragments, fragmentBuffer, 1 );
+#ifdef ALICE_VITA_VERIFY_MARKS
+	static vec3_t original[1024];
+	static markFragment_t reference[128];
+	static unsigned tests;
+	if ( maxPoints <= 1024 && maxFragments <= 128 ) {
+		int count = R_ProjectFragments( numPoints, points, projection, maxPoints, original[0],
+		                                maxFragments, reference, 0 );
+		if ( count != result ) ri.Error( ERR_FATAL, "Mark count changed %d/%d", result, count );
+		for ( int i = 0; i < count; ++i ) {
+			// R_AddMarkFragments does not initialize entityNum.
+			if ( memcmp( &reference[i], &fragmentBuffer[i], offsetof(markFragment_t, entityNum) ) ||
+			     memcmp( original[reference[i].firstPoint], pointBuffer + 3*reference[i].firstPoint,
+			             reference[i].numPoints * sizeof(vec3_t) ) )
+				ri.Error( ERR_FATAL, "Mark projection changed at %d/%d", i, count );
+		}
+		if ( (++tests & 2047) == 0 ) ri.Printf( PRINT_ALL, "MARK VERIFY %u equal\n", tests );
+	}
+#endif
+	return result;
 }

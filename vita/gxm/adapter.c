@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Consume the renderer's existing qgl dispatch table, not a GL context.
 #include "tr_local.h"
+#include "tr_vita_face_batch.h"
 #include "device.h"
 #include "pack.h"
 #include "tr_vita_transform.h"
@@ -288,6 +289,29 @@ COMMAND(TexCoordPointer, GLint size, GLenum type, GLsizei stride, const GLvoid *
     Array *uv = &s.uv[s.client];
     *uv = (Array){data, stride ? stride : 8, uv->enabled};
 }
+static int face_stream(const glIndex_t *src, unsigned nv, unsigned ni, unsigned stride,
+                       Array color, const Array *uv, const byte *white, int repeat,
+                       uint8_t **v, uint16_t **idx) {
+    if (!rbVitaFaces.pass || src != tess.indexes || ni != (unsigned)tess.numIndexes ||
+        nv < 24 || nv > (unsigned)tess.numVertexes || !R_VitaFaceOnly()) return 0;
+    if (color.data != white && !(tess.currentStageIteratorFunc == RB_StageIteratorGeneric &&
+        color.data == (const byte *)tess.svars.colors && color.stride == 4))
+        return 0;
+    if (repeat) {
+        if (rbVitaFaces.pass != VITA_FACE_DETAIL || stride != PAINT_BYTES ||
+            uv[0].data != (const byte *)tess.svars.texcoords[0] || uv[0].stride != 8) return 0;
+    } else {
+        if (rbVitaFaces.pass != VITA_FACE_BASE || stride != sizeof(Vertex) ||
+            uv[0].data != (const byte *)tess.texCoords || uv[0].stride != 16 ||
+            uv[1].data != uv[0].data + 8 || uv[1].stride != 16) return 0;
+    }
+    FaceKey key = {rbVitaFaces.generation, 0, nv, ni, rbVitaFaces.count, rbVitaFaces.detail,
+                   {rbVitaFaces.scale[0], rbVitaFaces.scale[1]}, rbVitaFaces.faces};
+    int result = gxm_face_stream(&key, repeat, v, idx);
+    if (result < 0) Sys_Error("GXM immutable geometry upload failed");
+    return result;
+}
+
 COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *elements) {
     if (count <= 0) return;
     if (mode != GL_TRIANGLES || type != GL_INDEX_TYPE || count % 3 || !s.xyz.data)
@@ -301,17 +325,6 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
     uint8_t *v;
     uint16_t *idx;
     unsigned stride = current_stride();
-    stream(nv, count, stride, &v, &idx, repeat);
-    if (idx) stream_indices(idx, src, count);
-    if (same) rbVitaStageVertices = nv;
-#ifdef ALICE_VITA_VERIFY_STREAM
-    static const uint16_t *last;
-    if (idx) last = idx;
-    if (!last || hi != highest_index(src, count))
-        Sys_Error("GXM index range mismatch");
-    for (int i = 0; i < count; ++i)
-        if (last[i] != src[i]) Sys_Error("GXM index %d differs from client array", i);
-#endif
     static const byte white[] = {255,255,255,255};
     Array color = s.rgba, uv[2] = {s.uv[0], s.uv[1]};
     if ((s.texture[0] && s.env[0] == GL_REPLACE) ||
@@ -323,12 +336,27 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
             uv[j] = (Array){(byte *)s.vertex.uv[j], 0, 1};
     int padded = s.xyz.stride == sizeof(tess.xyz[0]) &&
                  sizeof(tess.xyz[0]) == 16 && s.xyz.data == (byte *)tess.xyz;
-    if (stride == PAINT_BYTES)
-        stream_paint(v, nv, s.xyz.data, s.xyz.stride, padded, color.data, color.stride,
-                     uv[0].data, uv[0].stride);
-    else
-        stream_vertices((Vertex *)v, nv, s.xyz.data, s.xyz.stride, padded, color.data, color.stride,
-                        uv[0].data, uv[0].stride, uv[1].data, uv[1].stride);
+    int resident = padded && rbVitaFaces.pass ? face_stream(src, nv, count, stride,
+        color, uv, white, repeat, &v, &idx) : 0;
+    if (!resident) stream(nv, count, stride, &v, &idx, repeat);
+    if (idx && resident != 2) stream_indices(idx, src, count);
+    rbVitaStageVertices = same ? nv : 0;
+#ifdef ALICE_VITA_VERIFY_STREAM
+    static const uint16_t *last;
+    if (idx) last = idx;
+    if (!last || hi != highest_index(src, count))
+        Sys_Error("GXM index range mismatch");
+    for (int i = 0; i < count; ++i)
+        if (last[i] != src[i]) Sys_Error("GXM index %d differs from client array", i);
+#endif
+    if (resident != 2) {
+        if (stride == PAINT_BYTES)
+            stream_paint(v, nv, s.xyz.data, s.xyz.stride, padded, color.data, color.stride,
+                         uv[0].data, uv[0].stride);
+        else
+            stream_vertices((Vertex *)v, nv, s.xyz.data, s.xyz.stride, padded, color.data, color.stride,
+                            uv[0].data, uv[0].stride, uv[1].data, uv[1].stride);
+    }
 #ifdef ALICE_VITA_VERIFY_STREAM
     for (unsigned i = 0; i < nv; ++i) {
         uint8_t *p = v + i * stride;

@@ -3,6 +3,7 @@
 #include "tr_local.h"
 #ifdef ALICE_VITA
 #include "tr_vita_project.h"
+#include "tr_vita_face_batch.h"
 #endif
 
 /*
@@ -355,6 +356,9 @@ to overflow.
 ==============
 */
 void RB_BeginSurface( shader_t *shader, int fogNum ) {
+#ifdef ALICE_VITA
+	R_VitaFaceBegin();
+#endif
 	tess.numIndexes = 0;
 	tess.numVertexes = 0;
 	tess.shader = shader;
@@ -410,6 +414,30 @@ static int DirectTexCoords( const textureBundle_t *bundle ) {
 		if ( bundle->tcGen == TCGEN_LIGHTMAP ) return 1;
 	}
 	return -1;
+}
+
+// Only immutable plane batches with white vertex modulation qualify.
+// The first pass is raw diffuse + lightmap. A following single detail
+// scale shares the original index upload and may also retain its vertices.
+static int R_VitaWhitePass( const shaderStage_t *p ) {
+	return p->rgbGen == CGEN_IDENTITY && !p->adjustColorsForFog &&
+	       ( p->alphaGen == AGEN_IDENTITY || p->alphaGen == AGEN_SKIP );
+}
+
+static void R_VitaBasePass( const shaderStage_t *stage ) {
+	if ( tess.numVertexes < 24 || !R_VitaFaceOnly() || !R_VitaWhitePass(stage) ||
+	     DirectTexCoords(&stage->bundle[0]) != 0 || DirectTexCoords(&stage->bundle[1]) != 1 ) return;
+	rbVitaFaces.pass = VITA_FACE_BASE;
+	rbVitaFaces.detail = 0;
+	if ( tess.numPasses > 1 && tess.xstages[1] ) {
+		const shaderStage_t *next = tess.xstages[1];
+		const textureBundle_t *b = &next->bundle[0];
+		if ( R_VitaWhitePass(next) && !next->bundle[1].image[0] && b->image[0] &&
+		     b->tcGen == TCGEN_TEXTURE && b->numTexMods == 1 && b->texMods[0].type == TMOD_SCALE ) {
+			rbVitaFaces.detail = 1;
+			memcpy( rbVitaFaces.scale, b->texMods[0].scale, sizeof(rbVitaFaces.scale) );
+		}
+	}
 }
 #endif
 
@@ -1109,6 +1137,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 	// All deformations have finished. The passes can change colors and
 	// coordinates, but they draw the same triangles. Exclude lighting
 	// projections and any other draws outside this loop.
+	rbVitaFaces.detail = rbVitaFaces.pass = 0;
 	rbVitaStageVertices = 0;
 	rbVitaStageIndexes = input->numPasses > 1 ? input->indexes : NULL;
 #endif
@@ -1137,6 +1166,10 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 
 		ComputeColors( pStage );
 		ComputeTexCoords( pStage );
+#ifdef ALICE_VITA
+		if ( !stage ) R_VitaBasePass( pStage );
+		else if ( stage == 1 && rbVitaFaces.detail ) rbVitaFaces.pass = VITA_FACE_DETAIL;
+#endif
 
 		if ( !setArraysOnce ) {
 			qglEnableClientState( GL_COLOR_ARRAY );
@@ -1174,6 +1207,9 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 			//
 			R_DrawElements( input->numIndexes, input->indexes );
 		}
+#ifdef ALICE_VITA
+		rbVitaFaces.pass = 0;
+#endif
 		// allow skipping out to show just lightmaps during development
 		if ( r_lightmap->integer && ( pStage->bundle[0].isLightmap || pStage->bundle[1].isLightmap || pStage->bundle[0].vertexLightmap ) ) {
 			break;
@@ -1439,7 +1475,16 @@ void RB_StageIteratorLightmappedMultitextureUnfogged( void ) {
 		GLimp_LogComment( "glLockArraysEXT\n" );
 	}
 
+#ifdef ALICE_VITA
+	if ( tess.numVertexes >= 24 && R_VitaFaceOnly() ) {
+		rbVitaFaces.pass = VITA_FACE_BASE;
+		rbVitaFaces.detail = 0;
+	}
+#endif
 	R_DrawElements( input->numIndexes, input->indexes );
+#ifdef ALICE_VITA
+	rbVitaFaces.pass = 0;
+#endif
 
 	//
 	// disable texturing on TEXTURE1, then select TEXTURE0

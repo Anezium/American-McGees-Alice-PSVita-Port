@@ -2,6 +2,9 @@
 #include "tr_local.h"
 #ifdef ALICE_VITA
 #include "tr_vita_face.h"
+#include "tr_vita_face_batch.h"
+
+vitaFaceBatch_t rbVitaFaces;
 #endif
 
 /*
@@ -766,6 +769,7 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 #ifdef ALICE_VITA
 	const float *faceNormal = ( tess.shader->needsNormal || tess.shader->needsLighting ||
 	                            tr.refdef.num_dlights ) ? surf->plane.normal : NULL;
+	R_VitaFaceRecord( surf, Bob, tess.numIndexes );
 	R_VitaFaceIndices( tessIndexes, indices, surf->numIndices, Bob );
 	R_VitaFaceVertices( surf->numPoints, surf->points[0], faceNormal, tess.xyz + Bob,
 	                    tess.normal + Bob, tess.texCoords + Bob, tess.vertexColors + Bob,
@@ -832,6 +836,7 @@ int RB_VitaFaceRun( const drawSurf_t *draw, int count ) {
 			__builtin_prefetch( (const byte *)next + next->ofsIndices, 0, 1 );
 		}
 		const unsigned *idx = (const unsigned *)((const byte *)surf + surf->ofsIndices);
+		R_VitaFaceRecord( surf, nv, ni );
 		R_VitaFaceIndices( tess.indexes + ni, idx, surf->numIndices, nv );
 		R_VitaFaceVertices( surf->numPoints, surf->points[0], needsNormal ? surf->plane.normal : NULL,
 		                    tess.xyz + nv, tess.normal + nv, tess.texCoords + nv,

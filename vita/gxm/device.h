@@ -2,6 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "face_cache.h"
 
 // The SDK uses short enums. Only pass fixed-layout data across this boundary.
 enum { AG_WIDTH = 960, AG_HEIGHT = 544, AG_TEXTURES = 2560 };
@@ -33,6 +34,7 @@ int gxm_filter(unsigned id, int magnify, int linear, int mips, int trilinear);
 void gxm_delete(unsigned id);
 // A NULL output value in *indices means the preceding index upload was reused.
 int gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **vertices, uint16_t **indices, int repeat);
+int gxm_face_stream(FaceKey *key, int repeat, uint8_t **v, uint16_t **idx);
 int gxm_draw(const Draw *draw);
 int gxm_present(void);
 int gxm_read_rgb(unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *dest);

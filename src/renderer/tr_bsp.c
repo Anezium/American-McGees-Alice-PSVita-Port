@@ -1,6 +1,9 @@
 // tr_map.c
 
 #include "tr_local.h"
+#ifdef ALICE_VITA
+#include "tr_vita_face_batch.h"
+#endif
 
 /*
 
@@ -1906,6 +1909,11 @@ void RE_LoadWorldMap( const char *name ) {
 	CL_UpdateLoadingScreen();
 	R_LoadLump( h, &header.lumps[ LUMP_DRAWINDEXES ], &lump3 );
 	CL_UpdateLoadingScreen();
+#ifdef ALICE_VITA
+	static unsigned faceGeneration;
+	rbVitaFaces.generation = 0;
+	R_VitaFaceBegin();
+#endif
 	R_LoadSurfaces( &lump, &lump2, &lump3 );
 	R_FreeLump( &lump3 );
 	R_FreeLump( &lump2 );
@@ -1935,6 +1943,11 @@ void RE_LoadWorldMap( const char *name ) {
 
 	R_LoadLump( h, &header.lumps[ LUMP_MODELS ], &lump );
 	R_LoadSubmodels( &lump );
+#ifdef ALICE_VITA
+	// The hunk may recycle every address from a previous level.
+	if ( faceGeneration != ~0u ) rbVitaFaces.generation = ++faceGeneration;
+	R_VitaFaceBegin();
+#endif
 	R_FreeLump( &lump );
 	CL_UpdateLoadingScreen();
 

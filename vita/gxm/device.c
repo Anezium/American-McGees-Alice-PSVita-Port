@@ -98,6 +98,9 @@ static struct {
     unsigned overflow_pages, live_pages;
     unsigned retired, serial, index_count, index_serial;
     StreamSpan span;
+    FaceCache faces;
+    uint8_t *face_pool;
+    unsigned face_id;
 #ifdef ALICE_DEVICE_TEST
     unsigned peak_pages, chains, trimmed;
 #endif
@@ -325,6 +328,8 @@ static int init_frames(void) {
     Block *pixels = reserve(VRAM, TEX_BYTES);
     VALID(stream && pixels);
     g.stream = stream->base;
+    Block *faces = reserve(GPU, FACE_PAGES * FACE_UNIT);
+    if (faces) g.face_pool = faces->base;
     g.pixels = pixels->base;
     g.serial = 1;
     return 0;
@@ -616,6 +621,7 @@ int gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **vertices, ui
         TRY(acquire_resources(0));
         VALID(stream_take(&g.span, STREAM_BYTES, bytes, &offset));
     }
+    g.face_id = 0;
     g.stride = stride;
     *vertices = g.vertices = g.stream + offset;
     if (reuse) {
@@ -626,6 +632,40 @@ int gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **vertices, ui
         g.index_serial = g.serial;
     }
     return 0;
+}
+
+// Return 0 for ordinary streaming, 1 for a new resident range, 2 for
+// identical immutable bytes. The index retention of the active batch is
+// unchanged. This routine runs solely on the producer thread.
+int gxm_face_stream(FaceKey *key, int repeat, uint8_t **v, uint16_t **idx) {
+    if (!g.face_pool || !key->nv || key->nv > 65535 || !key->ni || key->ni > 1048576) return 0;
+    TRY(acquire_resources(1));
+    key->last = g.serial;
+    int at, hit;
+    if (repeat) {
+        if (!g.face_id || g.index_serial != g.serial || g.index_count != key->ni ||
+            !key->detail) return 0;
+        at = g.face_id - 1;
+        FaceSlot *entry = &g.faces.slots[at];
+        if (entry->last != g.serial || !face_matches(&g.faces, at, key)) return 0;
+        *v = g.vertices = g.face_pool + at*FACE_UNIT + key->nv * sizeof(Vertex);
+        *idx = NULL;
+        g.stride = PAINT_BYTES;
+        hit = entry->ready;
+        entry->ready = 1;
+        g.face_id = 0;
+    } else {
+        unsigned bytes = key->nv * (sizeof(Vertex) + (key->detail ? PAINT_BYTES : 0));
+        at = face_take(&g.faces, key, bytes + 2 * key->ni, &hit);
+        if (at < 0) return 0;
+        *v = g.vertices = g.face_pool + at*FACE_UNIT;
+        *idx = g.indices = (uint16_t *)(g.vertices + bytes);
+        g.face_id = at + 1;
+        g.index_count = key->ni;
+        g.index_serial = g.serial;
+        g.stride = sizeof(Vertex);
+    }
+    return 1 + hit;
 }
 
 static int begin_scene(void) {

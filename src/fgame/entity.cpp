@@ -2723,12 +2723,20 @@ void Entity::StopLoopSound( void ) {
 }
 
 void Entity::Sound( Event *ev ) {
+#ifdef ALICE_VITA
+	// GetString returns the argument's own token. The remaining reads
+	// address different arguments and never resize the event.
+	const char *sound_name = "";
+#else
 	str   sound_name;
+#endif
 	float volume;
 	int   channel;
 	float min_dist;
 	int   i;
+#ifndef ALICE_VITA
 	str   min_dist_string;
+#endif
 
 
 	// Set defaults
@@ -2751,9 +2759,13 @@ void Entity::Sound( Event *ev ) {
 			volume = ev->GetFloat( i );
 			break;
 		case 3:
+#ifdef ALICE_VITA
+			if ( !strcmp( ev->GetString( i ), LEVEL_WIDE_STRING ) )
+#else
 			min_dist_string = ev->GetString( i );
 
 			if ( min_dist_string == LEVEL_WIDE_STRING )
+#endif
 				min_dist = LEVEL_WIDE_MIN_DIST;
 			else
 				min_dist = ev->GetFloat( i );
@@ -3064,7 +3076,13 @@ void Entity::RegisterAliasAndCache( Event *ev ) {
 void Entity::Sound( str sound_name, int channel, float volume, float min_dist, Vector *sound_origin ) {
 	const char *name = NULL;
 	vec3_t      org;
+#ifdef ALICE_VITA
+	// Keep the alias alive with str's shared ownership. Alias resolution
+	// (including a second global lookup on a local miss) stays ordered.
+	str         random_alias = sound_name;
+#else
 	str         random_alias;
+#endif
 
 
 	if ( sound_name.length() > 0 ) {
@@ -3073,7 +3091,11 @@ void Entity::Sound( str sound_name, int channel, float volume, float min_dist, V
 		name = gi.GlobalAlias_FindRandom( sound_name.c_str() );
 
 		if ( !name ) {
+#ifdef ALICE_VITA
+			random_alias = GetRandomAlias( sound_name );
+#else
 			random_alias = GetRandomAlias( sound_name ).c_str();
+#endif
 
 			if ( random_alias.length() > 0 )
 				name = random_alias.c_str();

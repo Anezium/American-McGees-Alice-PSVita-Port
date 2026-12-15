@@ -793,6 +793,10 @@ void RB_CalcModulateAlphasByFog_Alpha( unsigned char *colors ) {
 	}
 }
 
+#ifdef ALICE_VITA
+#include "tr_vita_fogblend.h"
+#endif
+
 void RB_CalcAlphaFogBlend( unsigned char *colors ) {
 	fog_t		*fog;
 	int			i;
@@ -803,7 +807,14 @@ void RB_CalcAlphaFogBlend( unsigned char *colors ) {
 		fog = tr.world->fogs + tess.fogNum;
 	}
 
-	for ( i = 0; i < tess.numVertexes; i++, colors += 4 ) {
+	i = 0;
+#ifdef ALICE_VITA
+	if ( colors == (unsigned char *)tess.svars.colors && tess.numVertexes >= 8 ) {
+		i = R_VitaFogBlend( tess.numVertexes, tess.alphaFogDensities, fog->colorInt, colors );
+		colors += i * 4;
+	}
+#endif
+	for ( ; i < tess.numVertexes; i++, colors += 4 ) {
 		* ( int * )colors = fog->colorInt;
 		colors[3] = tess.alphaFogDensities[i] * 255.0;
 	}

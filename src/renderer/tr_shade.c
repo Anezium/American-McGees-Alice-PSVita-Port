@@ -943,6 +943,10 @@ static void ComputeColors( shaderStage_t *pStage ) {
 ComputeTexCoords
 ===============
 */
+#ifdef ALICE_VITA
+#include "tr_vita_detail.h"
+#endif
+
 static void ComputeTexCoords( shaderStage_t *pStage ) {
 	int i;
 	int b;
@@ -955,6 +959,18 @@ static void ComputeTexCoords( shaderStage_t *pStage ) {
 		}
 #ifdef ALICE_VITA
 		if ( DirectTexCoords( &pStage->bundle[b] ) >= 0 ) continue;
+		const textureBundle_t *bundle = &pStage->bundle[b];
+		if ( bundle->tcGen == TCGEN_TEXTURE && bundle->numTexMods == 1 &&
+		     bundle->texMods[0].type == TMOD_SCALE ) {
+			const float s = bundle->texMods[0].scale[0], t = bundle->texMods[0].scale[1];
+			vec2_t *out = tess.svars.texcoords[b];
+			i = R_VitaScaledDetails( tess.numVertexes, tess.texCoords, bundle->texMods[0].scale, out );
+			for ( ; i < tess.numVertexes; ++i ) {
+				out[i][0] = tess.texCoords[i][0][0] * s;
+				out[i][1] = tess.texCoords[i][0][1] * t;
+			}
+			continue;
+		}
 #endif
 
 		//

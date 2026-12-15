@@ -22,6 +22,61 @@ static struct {
 	int packed, valid;
 	vec3_t mins, maxs;
 } cg_boxes[MAX_ENTITIES_IN_SNAPSHOT];
+
+// CG_BuildSolidList can use nextSnap before currentState is installed.
+// Select the inline models after CG_ProcessSnapshots, using the very
+// currentState.solid that shadow, target and contents queries test.
+// Preserve order and duplicates. Never cache pose or model bounds here.
+static int cg_effectCount = -1;
+static centity_t *cg_effectSolids[MAX_ENTITIES_IN_SNAPSHOT];
+
+void CG_EffectSolidList( int enable ) {
+	cg_effectCount = -1;
+	if ( !enable || cg_numSolidEntities < 4 ) return;
+	int n = 0;
+	for ( int i = 0; i < cg_numSolidEntities; ++i ) {
+		centity_t *cent = cg_solidEntities[i];
+		if ( cent->currentState.solid == SOLID_BMODEL )
+			cg_effectSolids[n++] = cent;
+	}
+	cg_effectCount = n;
+}
+
+static inline centity_t **CG_EffectSolids( int *count ) {
+	if ( cg_effectCount < 0 ) return cg_solidEntities;
+#ifdef ALICE_VITA_VERIFY_EFFECT_SOLIDS
+	static unsigned calls, visited, selected;
+	int k = 0;
+	for ( int i = 0; i < cg_numSolidEntities; ++i ) {
+		centity_t *cent = cg_solidEntities[i];
+		if ( cent->currentState.solid == SOLID_BMODEL &&
+		     ( k >= cg_effectCount || cg_effectSolids[k++] != cent ) )
+			cgi.Error( ERR_DROP, "Effect solids changed during submission" );
+	}
+	if ( k != cg_effectCount )
+		cgi.Error( ERR_DROP, "Effect solid count changed during submission" );
+	visited += cg_numSolidEntities;
+	selected += k;
+	if ( !(++calls & 2047u) )
+		cgi.Printf( "SOLID PROOF: queries=%u full=%u inline=%u\n", calls, visited, selected );
+#endif
+	*count = cg_effectCount;
+	return cg_effectSolids;
+}
+
+// CM_InlineModel validates an index and returns that exact index.
+// During this pass cgs.numInlineModels is the bound from CM_NumInlineModels.
+// Let the engine report invalid indices at the original call sites.
+static inline clipHandle_t CG_EffectHandle( int index ) {
+	if ( cg_effectCount >= 0 && (unsigned)index < (unsigned)cgs.numInlineModels ) {
+#ifdef ALICE_VITA_VERIFY_EFFECT_SOLIDS
+		if ( cgi.CM_InlineModel( index ) != index )
+			cgi.Error( ERR_DROP, "Effect inline model index changed" );
+#endif
+		return index;
+	}
+	return cgi.CM_InlineModel( index );
+}
 #endif
 static int        cg_numTriggerEntities;
 //static	centity_t	*cg_triggerEntities[MAX_ENTITIES_IN_SNAPSHOT];
@@ -42,6 +97,9 @@ void CG_BuildSolidList( void ) {
 	entityState_t *ent;
 
 	cg_numSolidEntities = 0;
+#ifdef ALICE_VITA
+	cg_effectCount = -1;
+#endif
 
 	if ( cg.nextSnap && !cg.nextFrameTeleport && !cg.thisFrameTeleport && !cg.nextFrameCameraCut ) {
 		snap = cg.nextSnap;
@@ -176,7 +234,7 @@ typedef struct {
 } moveWindow_t;
 static moveWindow_t cg_moveWindow;
 // Private to this TU. CG_Trace still handles world contact and all other
-// callers retain the full list, including CLIP_BMODELS_ONLY.
+// callers retain the full list, except inline-only effect queries.
 enum { CG_CLIP_PMOVE = CLIP_ENTITIES | 4 };
 
 static int CG_MoveCovered( const bodySweep_t *outer, const bodySweep_t *s ) {
@@ -236,6 +294,8 @@ static void CG_ClipMoveToEntities( const vec3_t start, const vec3_t mins, const 
 #ifdef ALICE_VITA
 	int count = cg_numSolidEntities;
 	const int *indices = NULL;
+	centity_t **solids = cg_solidEntities;
+	if ( cliptoentities & CLIP_BMODELS_ONLY ) solids = CG_EffectSolids( &count );
 	if ( cliptoentities == CG_CLIP_PMOVE && count >= 4 ) {
 		moveWindow_t *w = &cg_moveWindow;
 		prepared = CG_BodySweep( &sweep, start, end, mins, maxs, cylinder );
@@ -249,10 +309,11 @@ static void CG_ClipMoveToEntities( const vec3_t start, const vec3_t mins, const 
 	}
 	for ( int j = 0; j < count; ++j ) {
 		i = indices ? indices[j] : j;
+		cent = solids[i];
 #else
 	for ( i = 0; i < cg_numSolidEntities; i++ ) {
-#endif
 		cent = cg_solidEntities[i];
+#endif
 		ent = &cent->currentState;
 
 		if ( ent->number == skipNumber )
@@ -260,7 +321,11 @@ static void CG_ClipMoveToEntities( const vec3_t start, const vec3_t mins, const 
 
 		if ( ent->solid == SOLID_BMODEL ) {
 			// special value for bmodel
+#ifdef ALICE_VITA
+			cmodel = CG_EffectHandle( ent->modelindex );
+#else
 			cmodel = cgi.CM_InlineModel( ent->modelindex );
+#endif
 			if ( !cmodel )
 				continue;
 #ifdef ALICE_VITA
@@ -387,8 +452,15 @@ int CG_PointContents( const vec3_t point, int passEntityNum ) {
 
 	contents = cgi.CM_PointContents( point, 0 );
 
+#ifdef ALICE_VITA
+	int count = cg_numSolidEntities;
+	centity_t **solids = CG_EffectSolids( &count );
+	for ( i = 0; i < count; i++ ) {
+		cent = solids[i];
+#else
 	for ( i = 0; i < cg_numSolidEntities; i++ ) {
 		cent = cg_solidEntities[i];
+#endif
 		ent = &cent->currentState;
 
 		if ( ent->number == passEntityNum ) {
@@ -399,7 +471,11 @@ int CG_PointContents( const vec3_t point, int passEntityNum ) {
 			continue;
 		}
 
+#ifdef ALICE_VITA
+		cmodel = CG_EffectHandle( ent->modelindex );
+#else
 		cmodel = cgi.CM_InlineModel( ent->modelindex );
+#endif
 		if ( !cmodel ) {
 			continue;
 		}

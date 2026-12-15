@@ -685,6 +685,11 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 								   // no entities should be marked as interpolating
 	}
 
+#ifdef ALICE_VITA
+	// Snapshot membership is final now. Poses are still interpolated below.
+	extern void CG_EffectSolidList( int enable );
+	CG_EffectSolidList( 1 );
+#endif
 	// update cg.predicted_player_state
 	CG_PredictPlayerState();
 
@@ -733,6 +738,9 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 		CG_AddTempModels();
 
 	CG_AddBeams();
+#ifdef ALICE_VITA
+	CG_EffectSolidList( 0 );
+#endif
 
 	// actually issue the rendering calls
 	CG_DrawActive( stereoView );

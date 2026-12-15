@@ -3,6 +3,7 @@
 // discards unrelated renderer functions. No GL context or assets are needed.
 #include "../src/renderer/tr_backend.c"
 #include "../src/renderer/tr_shader.c"
+#include "../src/renderer/tr_vita_pvs.h"
 #include <assert.h>
 
 glconfig_t glConfig;
@@ -109,7 +110,50 @@ static void merge(int first, int add) {
     }
 }
 
+static void portals(void) {
+    world_t w = {0};
+    mnode_t nodes[3] = {0};
+    byte areas[MAX_MAP_AREA_BYTES] = {0};
+    w.nodes = nodes;
+    w.numnodes = 3;
+    // Alternate between the main camera and the sky room.
+    assert(!R_VitaReusePVS(&w, 42, areas, 0));
+    nodes[0].visframe |= w.pvs.current;
+    nodes[2].visframe |= w.pvs.current;
+    assert(!R_VitaReusePVS(&w, 21, areas, 0));
+    nodes[1].visframe |= w.pvs.current;
+    for (int i = 0; i < 2048; ++i) {
+        assert(R_VitaReusePVS(&w, i & 1 ? 21 : 42, areas, 0));
+        assert(!!(nodes[0].visframe & w.pvs.current) == !(i & 1));
+        assert(!!(nodes[1].visframe & w.pvs.current) == (i & 1));
+    }
+
+    areas[sizeof(areas)-1] = 128;
+    assert(!R_VitaReusePVS(&w, 42, areas, 0));
+    assert(!(nodes[0].visframe & w.pvs.current));
+    assert(!R_VitaReusePVS(&w, 42, areas, 1));
+    assert(!R_VitaReusePVS(&w, -1, areas, 0));
+    areas[sizeof(areas)-1] = 0;
+    assert(R_VitaReusePVS(&w, 42, areas, 0));
+    assert(w.pvs.current == 1 && w.pvs.used == 5);
+
+    for (int pass = 0; pass < 3; ++pass) {
+        while (w.pvs.used < VITA_PVS_SLOTS) {
+            unsigned i = w.pvs.used;
+            assert(!R_VitaReusePVS(&w, 100+i, areas, 0));
+            assert(w.pvs.current == (1u << i));
+            nodes[0].visframe |= w.pvs.current;
+        }
+        assert(R_VitaReusePVS(&w, 131, areas, 0));
+        assert(w.pvs.current == (1u << 31));
+        assert(!R_VitaReusePVS(&w, 600+pass, areas, 0));
+        assert(w.pvs.current == 1 && w.pvs.used == 1);
+        for (int i = 0; i < 3; ++i) assert(!nodes[i].visframe);
+    }
+}
+
 int main(void) {
+    portals();
     transitions();
     for (int i = 0; i+1 < MAX_SHADER_STAGES; ++i) {
         merge(i, 0);

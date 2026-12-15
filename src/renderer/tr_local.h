@@ -643,7 +643,11 @@ typedef struct spherel_t spherel_t;
 typedef struct mnode_s {
 	// common with leaf and node
 	int             contents;   // -1 for nodes, to differentiate from leafs
+#ifdef ALICE_VITA
+	unsigned        visframe;   // one bit per cached set of visible leaves
+#else
 	int             visframe;   // node needs to be traversed if current
+#endif
 	vec3_t          mins, maxs; // for bounding box culling
 	struct mnode_s *parent;
 
@@ -692,6 +696,18 @@ typedef struct {
 	qboolean hasSurface;
 } fog_t;
 
+#ifdef ALICE_VITA
+enum { VITA_PVS_SLOTS = 32 };
+typedef struct {
+	int cluster, noVis;
+	byte areas[MAX_MAP_AREA_BYTES];
+} vitaPvsKey_t;
+typedef struct {
+	unsigned current, used;
+	vitaPvsKey_t keys[VITA_PVS_SLOTS];
+} vitaPvs_t;
+#endif
+
 typedef struct {
 	char name[MAX_QPATH];     // ie: maps/tim_dm2.bsp
 	char baseName[MAX_QPATH]; // ie: tim_dm2
@@ -709,6 +725,9 @@ typedef struct {
 	int      numnodes; // includes leafs
 	int      numDecisionNodes;
 	mnode_t *nodes;
+#ifdef ALICE_VITA
+	vitaPvs_t pvs;
+#endif
 
 	int         numsurfaces;
 	msurface_t *surfaces;

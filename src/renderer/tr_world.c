@@ -2,7 +2,26 @@
 #ifdef ALICE_VITA
 #include "tr_vita_bounds.h"
 #include "tr_vita_frustum.h"
+#include "tr_vita_pvs.h"
 #endif
+
+static int R_NodeMarked( const mnode_t *node ) {
+#ifdef ALICE_VITA
+	// r_lockpvs can prevent the very first mark on a new world.
+	if ( tr.world->pvs.current ) return ( node->visframe & tr.world->pvs.current ) != 0;
+	return node->visframe == (unsigned)tr.visCount;
+#else
+	return node->visframe == tr.visCount;
+#endif
+}
+
+static void R_MarkNode( mnode_t *node ) {
+#ifdef ALICE_VITA
+	node->visframe |= tr.world->pvs.current;
+#else
+	node->visframe = tr.visCount;
+#endif
+}
 
 /*
 =================
@@ -359,7 +378,7 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits )
 
 	do {
 		// if the node wasn't marked as potentially visible, exit
-		if ( node->visframe != tr.visCount ) {
+		if ( !R_NodeMarked( node ) ) {
 			return;
 		}
 
@@ -571,10 +590,16 @@ static void R_MarkLeaves (void) {
 	tr.visCount++;
 	tr.viewCluster = cluster;
 
+#ifdef ALICE_VITA
+	if ( R_VitaReusePVS( tr.world, cluster, tr.refdef.areamask, !!r_novis->integer ) ) {
+		return;
+	}
+#endif
+
 	if ( r_novis->integer || tr.viewCluster == -1 ) {
 		for (i=0 ; i<tr.world->numnodes ; i++) {
 			if (tr.world->nodes[i].contents != CONTENTS_SOLID) {
-				tr.world->nodes[i].visframe = tr.visCount;
+				R_MarkNode( &tr.world->nodes[i] );
 			}
 		}
 		return;
@@ -600,9 +625,9 @@ static void R_MarkLeaves (void) {
 
 		parent = leaf;
 		do {
-			if (parent->visframe == tr.visCount)
+			if (R_NodeMarked( parent ))
 				break;
-			parent->visframe = tr.visCount;
+			R_MarkNode( parent );
 			parent = parent->parent;
 		} while (parent);
 	}

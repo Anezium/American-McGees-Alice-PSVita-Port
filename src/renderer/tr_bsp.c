@@ -312,6 +312,15 @@ void R_LoadSphereLightVis( gamelump_t *l ) {
 		}
 	}
 
+#ifdef ALICE_VITA
+	// Each leaf owns a slice of the world-lifetime array of pointers.
+	// -1 terminates each list in the file only. Runtime lists are counted.
+	int refs = 0;
+	for ( i = 0; i < count; ++i ) {
+		if ( vis[i] != -1 ) ++refs;
+	}
+	spherel_t **next = refs ? ri.Hunk_Alloc( refs * sizeof( *next ) ) : NULL;
+#endif
 	leaf = &s_worldData.nodes[ s_worldData.numDecisionNodes ];
 	while ( count ) {
 		for ( i = 0; i < count && vis[ i ] != -1; i++ ) {
@@ -328,9 +337,14 @@ void R_LoadSphereLightVis( gamelump_t *l ) {
 			count--;
 			vis++;
 		} else {
+#ifdef ALICE_VITA
+			leaf->lights = next;
+			next += i;
+#else
 			leaf->lights = ri.Hunk_Alloc( i * sizeof( spherel_t ) );
+#endif
 			leaf->numlights = i;
-			for ( j = 0; vis[ j ] != -1; j++ ) {
+			for ( j = 0; j < i; j++ ) {
 				leaf->lights[ j ] = &tr.sLights[ vis[ j ] ];
 			}
 			vis += j + 1;

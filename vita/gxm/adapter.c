@@ -522,7 +522,37 @@ static void draw_vertex_stage(void) {
     s.rgba = (Array){(byte *)tess.svars.colors, 4, 1};
     s.uv[s.client] = (Array){(byte *)tess.texCoords, sizeof(tess.texCoords[0]), 1};
     s.xyz = (Array){(byte *)tess.xyz, sizeof(tess.xyz[0]), 1};
-    cmdDrawElements(GL_TRIANGLES, tess.numIndexes, GL_INDEX_TYPE, tess.indexes);
+    // This iterator has one unmodified, vertex-coloured texture. Keep
+    // portals, replacement colour and every possible stream reuse on
+    // the general path. Never infer the maximum from the vertex count.
+    if (s.client || !s.texture[0] || s.env[0] == GL_REPLACE || s.texture[1] ||
+        s.portalEnabled || rbVitaStageIndexes || rbVitaFaces.pass || rbVitaSuffix.pending || rbVitaLightRuns.indices ||
+        tess.numIndexes <= 0 || tess.numIndexes % 3) {
+        cmdDrawElements(GL_TRIANGLES, tess.numIndexes, GL_INDEX_TYPE, tess.indexes);
+        return;
+    }
+    _Static_assert(sizeof(tess.xyz[0]) == 16, "Vita vertex-stage positions");
+    unsigned count = tess.numIndexes;
+    unsigned hi = highest_index(tess.indexes, count);
+    if (hi >= SHADER_MAX_VERTEXES) Sys_Error("GXM index out of range");
+    uint8_t *v;
+    uint16_t *idx;
+    stream(hi + 1, count, PAINT_BYTES, &v, &idx, 0);
+    // Write consecutive bytes of the same stream span, including its
+    // trailing indices. A non-repeating allocation always supplies idx.
+    stream_paint(v, hi + 1, s.xyz.data, 16, 1, s.rgba.data, 4,
+                 s.uv[0].data, sizeof(tess.texCoords[0]));
+    stream_indices(idx, tess.indexes, count);
+#ifdef ALICE_VITA_VERIFY_STREAM
+    for (unsigned j = 0; j < count; ++j)
+        if (idx[j] != tess.indexes[j]) Sys_Error("GXM vertex stage index %u", j);
+    for (unsigned i = 0; i <= hi; ++i) {
+        uint8_t *p = v + i * PAINT_BYTES;
+        if (memcmp(p, tess.xyz[i], 12) || memcmp(p+12, tess.svars.colors[i], 4) ||
+            memcmp(p+16, tess.texCoords[i], 8)) Sys_Error("GXM vertex stage %u", i);
+    }
+#endif
+    submit(count, 1);
 }
 
 COMMAND(Begin, GLenum mode) { s.primitive = mode; s.count = 0; }

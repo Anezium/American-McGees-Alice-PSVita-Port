@@ -5,6 +5,40 @@
 #include <stdint.h>
 #include <string.h>
 
+// Archive version 1 serializes individual fields through the game's file
+// interface. Batch adjacent writes. The caller drains before seeks, tells
+// and close, including the nested object length fixups.
+class VitaArchivePage {
+	unsigned char bytes[4096];
+	unsigned used;
+public:
+	VitaArchivePage() : used(0) {}
+
+	template<typename Write>
+	void Flush( Write write ) {
+		if ( used ) {
+			write( bytes, used );
+			used = 0;
+		}
+	}
+
+	template<typename Write>
+	void Append( const void *src, size_t count, Write write ) {
+		if ( count > sizeof(bytes) - used ) {
+			Flush( write );
+			if ( count > sizeof(bytes) ) {
+				write( src, count );
+				return;
+			}
+		}
+		if ( count ) {
+			if ( count == 4 ) memcpy( bytes + used, src, 4 );
+			else memcpy( bytes + used, src, count );
+			used += count;
+		}
+	}
+};
+
 // Keep the archive's original 1-based encounter order. The table stores
 // indices only, so growing the underlying list cannot invalidate a slot.
 class VitaArchiveIndex {

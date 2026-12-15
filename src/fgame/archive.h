@@ -64,8 +64,12 @@ private:
 	Container<Class *>           classpointerList;
 #ifdef ALICE_VITA
 	VitaArchiveIndex             pointerIndex;
+	VitaArchivePage              page;
 	void WritePointer( Class *obj, int &counter );
 #endif
+	void WriteBytes( const void *data, size_t size );
+	void FlushBytes();
+	long WritePosition();
 	Container<pointer_fixup_t *> fixupList;
 
 protected:

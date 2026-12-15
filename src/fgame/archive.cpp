@@ -173,6 +173,25 @@ Archiver::Archiver() {
 	assert( ( sizeof( typenames ) / sizeof( typenames[0] ) ) == ARC_NUMTYPES );
 }
 
+inline void Archiver::WriteBytes( const void *data, size_t size ) {
+#ifdef ALICE_VITA
+	page.Append( data, size, [this]( const void *p, size_t n ) { gi.FS_Write( p, n, file ); } );
+#else
+	gi.FS_Write( data, size, file );
+#endif
+}
+
+inline void Archiver::FlushBytes() {
+#ifdef ALICE_VITA
+	page.Flush( [this]( const void *p, size_t n ) { gi.FS_Write( p, n, file ); } );
+#endif
+}
+
+inline long Archiver::WritePosition() {
+	FlushBytes();
+	return gi.FS_FTell( file );
+}
+
 void Archiver::Close( void ) {
 #ifdef ALICE_VITA
 	pointerIndex.Clear();
@@ -182,10 +201,12 @@ void Archiver::Close( void ) {
 			int numobjects;
 
 			// write out the number of classpointers
+			FlushBytes();
 			gi.FS_FSeek( file, numclassespos, FS_SEEK_SET );
 			numclassespos = gi.FS_FTell( file );
 			numobjects = classpointerList.NumObjects();
 			ArchiveInteger( &numobjects );
+			FlushBytes();
 		}
 
 		gi.FS_FCloseFile( file );
@@ -362,7 +383,7 @@ qboolean Archiver::Create( const char *name, qboolean harderror ) {
 	info = ArchiveInfo;
 	ArchiveString( &info );
 
-	numclassespos = gi.FS_FTell( file );
+	numclassespos = WritePosition();
 	ArchiveInteger( &numZero );
 
 	return qtrue;
@@ -410,7 +431,7 @@ inline void Archiver::CheckSize( int type, size_t size ) {
 }
 
 inline void Archiver::WriteSize( size_t size ) {
-	gi.FS_Write( &size, sizeof( size ), file );
+	WriteBytes( &size, sizeof( size ) );
 }
 
 inline int Archiver::ReadType( void ) {
@@ -428,7 +449,7 @@ inline int Archiver::ReadType( void ) {
 }
 
 inline void Archiver::WriteType( int type ) {
-	gi.FS_Write( &type, sizeof( type ), file );
+	WriteBytes( &type, sizeof( type ) );
 }
 
 inline void Archiver::CheckType( int type ) {
@@ -473,7 +494,7 @@ inline void Archiver::ArchiveData( int type, void *data, size_t size ) {
 #endif
 
 		if ( !fileerror && size ) {
-			gi.FS_Write( data, size, file );
+			WriteBytes( data, size );
 		}
 	}
 }
@@ -548,7 +569,7 @@ void Archiver::WritePointer( Class *obj, int &counter ) {
 	int index = obj ? pointerIndex.Add( classpointerList, obj ) : ARCHIVE_NULL_POINTER;
 	char record[32];
 	unsigned bytes = VitaArchivePointer( record, obj != NULL, obj ? counter++ : 0, index );
-	gi.FS_Write( record, bytes, file );
+	WriteBytes( record, bytes );
 }
 #endif
 
@@ -770,7 +791,7 @@ void Archiver::ArchiveString( str *string ) {
 		WriteType( ARC_String );
 #endif
 		WriteSize( string->length() );
-		gi.FS_Write( string->m_data->data, string->length(), file );
+		WriteBytes( string->m_data->data, string->length() );
 	}
 }
 
@@ -949,7 +970,7 @@ void Archiver::ArchiveObject( Class *obj ) {
 			WriteType( ARC_Object );
 		}
 
-		sizepos = gi.FS_FTell( file );
+		sizepos = WritePosition();
 		size = 0;
 		WriteSize( size );
 
@@ -974,15 +995,16 @@ void Archiver::ArchiveObject( Class *obj ) {
 		ArchiveInteger( &index );
 
 		if ( !fileerror ) {
-			objstart = gi.FS_FTell( file );
+			objstart = WritePosition();
 			obj->Archive( *this );
 		}
 
 		if ( !fileerror ) {
-			endpos = gi.FS_FTell( file );
+			endpos = WritePosition();
 			size = endpos - objstart;
 			gi.FS_FSeek( file, sizepos, FS_SEEK_SET );
 			WriteSize( size );
+			FlushBytes();
 
 			if ( !fileerror ) {
 				gi.FS_FSeek( file, endpos, FS_SEEK_SET );

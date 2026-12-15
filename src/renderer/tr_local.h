@@ -524,6 +524,10 @@ typedef struct {
 	surfaceType_t surfaceType;
 	cplane_t      plane;
 
+#ifdef ALICE_VITA
+	// Conservative coverage of this planar face, including every point.
+	vec3_t bounds[2];
+#endif
 	// dynamic lighting information
 	int dlightBits[SMP_FRAMES];
 

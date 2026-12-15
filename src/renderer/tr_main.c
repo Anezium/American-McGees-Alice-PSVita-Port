@@ -1,6 +1,9 @@
 // tr_main.c -- main control flow for each frame
 
 #include "tr_local.h"
+#ifdef ALICE_VITA
+#include "tr_vita_bounds.h"
+#endif
 
 trGlobals_t	tr;
 
@@ -176,6 +179,27 @@ int R_CullLocalBoxOffset (vec3_t offset, vec3_t bounds[2]) {
 	if ( r_nocull->integer ) {
 		return CULL_CLIP;
 	}
+
+#ifdef ALICE_VITA
+	// Exact translation-only case. A rotated or scaled bmodel still needs
+	// all eight transformed corners and the original crossing tests.
+	if ( tr.or.axis[0][0] == 1 && tr.or.axis[1][1] == 1 && tr.or.axis[2][2] == 1 &&
+	     tr.or.axis[1][0] == 0 && tr.or.axis[2][0] == 0 && tr.or.axis[0][1] == 0 &&
+	     tr.or.axis[2][1] == 0 && tr.or.axis[0][2] == 0 && tr.or.axis[1][2] == 0 ) {
+		vec3_t pair[2];
+		VectorAdd( tr.or.origin, offset, v );
+		VectorAdd( v, bounds[0], pair[0] );
+		VectorAdd( v, bounds[1], pair[1] );
+		anyBack = 0;
+		for ( i = 0; i < tr.viewParms.extraFrustumPlanes + 4; ++i ) {
+			frust = &tr.viewParms.frustum[i];
+			if ( R_BoxDot( pair, frust->normal, 1 ) <= frust->dist )
+				return CULL_OUT;
+			anyBack |= R_BoxDot( pair, frust->normal, 0 ) <= frust->dist;
+		}
+		return anyBack ? CULL_CLIP : CULL_IN;
+	}
+#endif
 
 	// transform into world space
 	for (i = 0 ; i < 8 ; i++) {

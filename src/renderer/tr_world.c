@@ -1,4 +1,7 @@
 #include "tr_local.h"
+#ifdef ALICE_VITA
+#include "tr_vita_bounds.h"
+#endif
 
 /*
 =================
@@ -262,6 +265,24 @@ static void R_AddWorldSurface( msurface_t *surf, int dlightBits ) {
 	if ( R_CullSurface( surf->data, surf->shader ) ) {
 		return;
 	}
+
+#ifdef ALICE_VITA
+	// A visible BSP leaf can reference faces behind the player or outside
+	// the view. Test only static, undeformed world faces in the main view.
+	// Keep portals and sky surfaces for their additional views. Leave a
+	// guard band at the screen edges for projection and raster rounding.
+	if ( *surf->data == SF_FACE && tr.currentEntityNum == ENTITYNUM_WORLD &&
+	     !r_nocull->integer && !tr.skyRendering && !tr.viewParms.isPortal &&
+	     surf->shader->sort > SS_PORTALSKY && !surf->shader->numDeforms &&
+	     !surf->shader->isPortalSky && !surf->shader->isSky ) {
+		const srfSurfaceFace_t *face = (const srfSurfaceFace_t *)surf->data;
+		for ( int i = 0; i < 4; ++i ) {
+			const cplane_t *plane = &tr.viewParms.frustum[i];
+			if ( R_BoxDot( face->bounds, plane->normal, 1 ) < plane->dist - 2.0f )
+				return;
+		}
+	}
+#endif
 
 	// check for dlighting
 	dlightBits = R_DlightSurface( surf, dlightBits );

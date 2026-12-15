@@ -426,11 +426,17 @@ static void ParseFace( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, int 
 	cv->numIndices = numIndexes;
 	cv->ofsIndices = ofsIndexes;
 
+#ifdef ALICE_VITA
+	ClearBounds( cv->bounds[0], cv->bounds[1] );
+#endif
 	verts += LittleLong( ds->firstVert );
 	for ( i = 0 ; i < numPoints ; i++ ) {
 		for ( j = 0 ; j < 3 ; j++ ) {
 			cv->points[i][j] = LittleFloat( &verts[i].xyz[j] );
 		}
+#ifdef ALICE_VITA
+		AddPointToBounds( cv->points[i], cv->bounds[0], cv->bounds[1] );
+#endif
 		for ( j = 0 ; j < 2 ; j++ ) {
 			cv->points[i][3+j] = LittleFloat( &verts[i].st[j] );
 			cv->points[i][5+j] = LittleFloat( &verts[i].lightmap[j] );

@@ -641,8 +641,32 @@ void CG_AddCEntity( centity_t *cent ) {
 		return;
 	}
 
-	// calculate the current origin
-	CG_CalcEntityLerpPositions( cent );
+#ifdef ALICE_VITA
+	// CG_AddPacketEntities has just interpolated the full snapshot. Reuse
+	// direct snapshot poses only. Player prediction and trajectories that
+	// can adjust their ground mover keep their ordinary second evaluation.
+	if ( cent->currentState.number != cg.snap->ps.clientNum &&
+	     ( cent->currentState.pos.trType == TR_LERP ||
+	       ( cent->currentState.pos.trType == TR_INTERPOLATE && cent->interpolate ) ) ) {
+#ifdef ALICE_VITA_VERIFY_POSES
+		vec3_t pos, ang;
+		static unsigned saved, turns;
+		memcpy( pos, cent->lerpOrigin, sizeof( pos ) );
+		memcpy( ang, cent->lerpAngles, sizeof( ang ) );
+		CG_CalcEntityLerpPositions( cent );
+		if ( memcmp( pos, cent->lerpOrigin, sizeof( pos ) ) ||
+		     memcmp( ang, cent->lerpAngles, sizeof( ang ) ) )
+			cgi.Error( ERR_DROP, "Pose changed before submission for entity %d", cent->currentState.number );
+		turns += cent->currentState.pos.trType == TR_LERP && cent->interpolate &&
+		         memcmp( cent->currentState.angles, cent->nextState.angles, sizeof( vec3_t ) );
+		if ( !(++saved & 4095u) )
+			cgi.Printf( "POSE PROOF: reused=%u rotating=%u\n", saved, turns );
+#endif
+	} else
+#endif
+	{
+		CG_CalcEntityLerpPositions( cent );
+	}
 
 	// add automatic effects
 	CG_EntityEffects( cent );

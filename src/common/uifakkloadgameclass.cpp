@@ -243,17 +243,21 @@ void FAKKLoadGameItem::DrawListItem( int index, const UIRect2D &drawRect, bool s
 
 str FAKKLoadGameItem::getListItemString( int index ) {
 	str         result;
+#ifndef ALICE_VITA
 	str         timestring;
+#endif
 	int         seconds;
 	int         hours;
 	int         minutes;
 	int         hmsec;
 	time_t      t;
+#ifndef ALICE_VITA
 	const char *oldlocale;
 	const char *newlocale;
-	char        buffer[128];
 	int         len;
 	int         i;
+#endif
+	char        buffer[128];
 
 	switch ( index ) {
 	case 0:
@@ -286,6 +290,21 @@ str FAKKLoadGameItem::getListItemString( int index ) {
 
 	case 2:
 		t = (unsigned int)atol( m_strings[2].c_str() );
+#ifdef ALICE_VITA
+		{
+			// Newlib has no Windows language locales. Some emulated RTCs
+			// also return an epoch date for a valid contemporary save.
+			struct tm local, utc;
+			if ( gmtime_r( &t, &utc ) ) {
+				bool valid = localtime_r( &t, &local ) &&
+				             abs( local.tm_year - utc.tm_year ) <= 1;
+				if ( strftime( buffer, sizeof( buffer ), valid ? "%Y-%m-%d %H:%M" : "%Y-%m-%d %H:%M UTC",
+				              valid ? &local : &utc ) ) {
+					result = buffer;
+				}
+			}
+		}
+#else
 		oldlocale = setlocale( LC_TIME, NULL );
 		Com_Printf( "DEFAULT TIME LOCALE: %s \n", oldlocale );
 		switch ( g_eLanguage ) {
@@ -326,6 +345,7 @@ str FAKKLoadGameItem::getListItemString( int index ) {
 
 			result = timestring;
 		}
+#endif
 		break;
 	}
 

@@ -5,15 +5,18 @@
 
 // Two refreshes at 59.94 Hz. Each display callback publishes a fresh
 // anchor, so this estimate is extrapolated by at most a couple of frames.
-enum { PACE_PERIOD = 33367, PACE_MAX_LEAD = 8000 };
+enum {
+    PACE_PERIOD = 33367, PACE_MAX_LEAD = 8500,
+    PACE_HEADROOM = 3450, PACE_DECAY = 55
+};
 
-// Leave a little room for variable render time on busy views. Decay the
-// allowance over about two seconds when the scene gets cheaper. Start
-// sampling earlier instead of queuing an additional frame of input.
+// The recurring server burst in the schools is about 39 frames apart.
+// Retain ~1.3 ms of headroom across that gap, then return to the ordinary
+// sampling time within six seconds. No extra frame of input in the queue.
 static inline unsigned pace_lead(unsigned old, unsigned ready) {
-    unsigned goal = ready > PACE_PERIOD - 2800 ? ready - (PACE_PERIOD - 2800) : 0;
+    unsigned goal = ready > PACE_PERIOD - PACE_HEADROOM ? ready - (PACE_PERIOD - PACE_HEADROOM) : 0;
     if (goal > PACE_MAX_LEAD) goal = PACE_MAX_LEAD;
-    if (old > goal + 125) return old - 125;
+    if (old > goal + PACE_DECAY) return old - PACE_DECAY;
     return goal;
 }
 

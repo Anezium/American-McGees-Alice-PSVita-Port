@@ -7,17 +7,22 @@ int main(void) {
     uint32_t now = 0xfff00000, serial = 0xffff0000;
     unsigned lead = 0;
     assert(!pace_delay(0, 0, 0));
+    for (unsigned i = 0; i < 390; ++i) {
+        if (i && !(i % 39)) assert(lead + PACE_PERIOD > 34000 + 1100);
+        lead = pace_lead(lead, i % 39 ? 24400 : 34000);
+    }
+    lead = 0;
     for (unsigned i = 0; i < 500000; ++i) {
         // Include sparse missed refreshes, the two possible callback
         // positions relative to sampling, and clock and serial rollover.
-        now += PACE_PERIOD + (i % 79 ? 0u : 16683u);
+        now += PACE_PERIOD + (i % 173 ? 0u : 16683u);
         serial++;
-        unsigned ready = i % 79 ? 22532 : (i % 5 ? 36222 : 67000);
+        unsigned ready = i % 173 ? 22532 : (i % 5 ? 36222 : 67000);
         unsigned previous = lead;
         lead = pace_lead(lead, ready);
         assert(lead <= PACE_MAX_LEAD);
-        assert(lead + 125 >= previous);
-        if (i % 79 == 78) assert(!lead);
+        assert(lead + PACE_DECAY >= previous);
+        if (i % 173 == 172) assert(!lead);
         uint32_t anchor = pace_anchor(now, serial, lead);
         assert(anchor);
         // Already displayed. No more than 1 us due to the sentinel bit.

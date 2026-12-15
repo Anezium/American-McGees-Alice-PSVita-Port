@@ -25,6 +25,15 @@ int main() {
 	}
 	assert( !filter.rebuilding() );
 	for ( int &o : owners ) assert( filter.empty( &o ) );
+	// Place a single live listener among enough addresses to cause
+	// collisions in each slice. All different addresses here must
+	// still be rejected. The test only relies on 5000 consecutive ints.
+	for ( unsigned i = 0; i < 5000; i += 67 ) {
+		filter.attach( &owners[i] );
+		for ( unsigned j = 0; j < 5000; ++j )
+			assert( filter.empty( &owners[j] ) == ( i != j ) );
+		filter.detach( &owners[i] );
+	}
 	filter.suspend();
 	for ( int &o : owners ) assert( !filter.empty( &o ) );
 	filter.reset();

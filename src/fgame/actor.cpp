@@ -4294,9 +4294,7 @@ void Actor::LoadStateMap( Event *ev ) {
 void Actor::ProcessActorStateMachine( void ) {
 	int         count;
 	ClassDef   *cls = NULL;
-	str         behavior_arg;
 	const char *currentanim;
-	str         behavior_name;
 	State      *laststate;
 
 	count = 0;
@@ -4337,10 +4335,10 @@ void Actor::ProcessActorStateMachine( void ) {
 
 			// Setup the new behavior
 
-			behavior_name = currentState->getBehaviorName();
+			const char *behavior_name = currentState->getBehaviorName();
 
-			if ( behavior_name.length() )
-				cls = getClass( currentState->getBehaviorName() );
+			if ( behavior_name[0] )
+				cls = getClass( behavior_name );
 
 			if ( cls ) {
 				if ( currentState->numBehaviorParms() ) {
@@ -4354,8 +4352,8 @@ void Actor::ProcessActorStateMachine( void ) {
 				} else {
 					SetBehavior( (Behavior *)cls->newInstance() );
 				}
-			} else if ( behavior_name.length() ) {
-				gi.DPrintf( "Invalid behavior name %s\n", behavior_name.c_str() );
+			} else if ( behavior_name[0] ) {
+				gi.DPrintf( "Invalid behavior name %s\n", behavior_name );
 			}
 
 			// Initialize some stuff for changing states

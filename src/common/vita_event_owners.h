@@ -4,15 +4,22 @@
 #include <stdint.h>
 #include <string.h>
 
-// A zero count proves the listener has no pending event of any kind.
-// Colliding pointers share a count and take the normal queue path. No
-// pointer is retained and neither the save format nor object sizes change.
+// Every pending event contributes to both counts. A zero in either
+// proves the listener has no pending event. Split the mixed pointer
+// into independent slices so one collision rarely costs a queue walk.
+// No pointer is retained. Saturation is sticky until reset.
 class VitaEventOwners {
-	uint16_t counts[2048];
+	uint16_t counts[2][2048];
 	bool suspended;
 
-	static unsigned bucket( const void *owner ) {
-		return (uint32_t)( ( (uintptr_t)owner >> 2 ) * 2654435761u ) >> 21;
+	static unsigned mix( const void *owner ) {
+		return (uint32_t)( ( (uintptr_t)owner >> 2 ) * 2654435761u );
+	}
+	static void add( uint16_t &n ) {
+		if ( n != UINT16_MAX ) ++n;
+	}
+	static void remove( uint16_t &n ) {
+		if ( n != UINT16_MAX ) --n;
 	}
 
 public:
@@ -23,17 +30,25 @@ public:
 	void suspend() { suspended = true; }
 	bool rebuilding() const { return suspended; }
 	bool empty( const void *owner ) const {
-		return !suspended && counts[bucket( owner )] == 0;
+		unsigned h = mix( owner );
+		return !suspended && ( !counts[0][h >> 21] || !counts[1][(h >> 10) & 2047] );
 	}
 	void attach( const void *owner ) {
-		uint16_t &n = counts[bucket( owner )];
-		if ( n != UINT16_MAX ) ++n;
+		unsigned h = mix( owner );
+		add( counts[0][h >> 21] );
+		add( counts[1][(h >> 10) & 2047] );
 	}
 	void detach( const void *owner ) {
-		uint16_t &n = counts[bucket( owner )];
-		// Saturation is sticky until reset. Fall back on any unexpected
-		// removal, including a reference cleared while loading a save.
-		if ( !owner || !n ) suspend();
-		else if ( n != UINT16_MAX ) --n;
+		unsigned h = mix( owner );
+		uint16_t &a = counts[0][h >> 21];
+		uint16_t &b = counts[1][(h >> 10) & 2047];
+		// Fall back on any unexpected removal, including a reference
+		// cleared while loading a save.
+		if ( !owner || !a || !b ) {
+			suspend();
+			return;
+		}
+		remove( a );
+		remove( b );
 	}
 };

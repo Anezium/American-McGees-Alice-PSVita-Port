@@ -455,6 +455,9 @@ void Animate::EndAnim( bodypart_t part ) {
 			PostEvent( *animDoneEvent, 0 );
 		}
 		ev = new Event( EV_NewAnim );
+#ifdef ALICE_VITA
+		ev->ReserveArguments( 2 );
+#endif
 		ev->AddInteger( edict->s.anim );
 		ev->AddInteger( part );
 		if ( legs_animtime > legs_frametime )
@@ -467,6 +470,9 @@ void Animate::EndAnim( bodypart_t part ) {
 			PostEvent( *torso_animDoneEvent, 0 );
 		}
 		ev = new Event( EV_NewAnim );
+#ifdef ALICE_VITA
+		ev->ReserveArguments( 2 );
+#endif
 		ev->AddInteger( edict->s.torso_anim );
 		ev->AddInteger( part );
 		if ( torso_animtime > torso_frametime )

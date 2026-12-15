@@ -30,6 +30,10 @@ engine: $(BUILD)/engine.o
 
 $(cg): CPPFLAGS += -DCGAME_DLL
 $(fg): CPPFLAGS += -DGAME_DLL
+# Spend code space on the hot vertex loops. Keep strict floating point and
+# the server simulation's original optimization level.
+$(filter $(BUILD)/engine/renderer/%,$(engine)): CFLAGS += -O3
+$(filter $(BUILD)/engine/renderer/%,$(engine)): CXXFLAGS += -O3
 define compile
 $(BUILD)/$(1)/%.c.o: ../src/%.c Makefile compat.h
 	@mkdir -p $$(@D)

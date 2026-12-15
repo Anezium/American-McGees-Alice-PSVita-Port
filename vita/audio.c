@@ -195,6 +195,10 @@ void Vita_PreloadCues( const char *map ) {
 		// The two observatory cues can play together after returning from the gym.
 		{ "maps/skool1.bsp", "sound/character/gnome/elder/vanish.wav" },
 		{ "maps/skool1.bsp", "sound/ambience/special/observatory_lift.wav" },
+		// The turtle cut starts these cues on a cold reload of the lake.
+		{ "maps/potears1.bsp", "sound/character/shared/soft_land.wav" },
+		{ "maps/potears1.bsp", "sound/character/alice/vo/alcz2001.wav" },
+		{ "maps/potears1.bsp", "sound/ambience/special/leaf_hit.wav" },
 	};
 	unsigned start = Sys_Milliseconds(), loaded = 0, bytes = 0;
 	for ( unsigned i = 0; i < sizeof( cues ) / sizeof( cues[0] ); ++i ) {

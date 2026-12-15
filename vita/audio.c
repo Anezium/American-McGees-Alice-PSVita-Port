@@ -24,6 +24,7 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/gvillage.bsp", "sound/character/cheshire_cat/appear.wav" },
 		{ "maps/gvillage.bsp", "sound/character/alice/vo/alcz1001.wav" },
 		{ "maps/wchess1.bsp", "sound/ambience/special/slow scrape.wav" },
+		{ "maps/keep.bsp", "sound/character/cheshire_cat/disappear.wav" },
 		{ "maps/jlair2.bsp", "sound/character/alice/vo/alcz4008.wav" },
 		{ "maps/jlair2.bsp", "sound/character/jabberwock/vo/jbwk002.wav" }
 	};

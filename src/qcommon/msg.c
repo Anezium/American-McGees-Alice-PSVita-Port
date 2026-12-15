@@ -522,6 +522,9 @@ int LookupChangeVector( byte *changeVector ) {
 		for ( j = 0 ; j < 10 ; j++ ) {
 			if ( changeVector[j] != changeVectorLog[i].changeVector[j] ) {
 				match = qfalse;
+#ifdef ALICE_VITA
+				break;
+#endif
 			}
 		}
 		if ( match ) {
@@ -686,6 +689,15 @@ void MSG_WriteDeltaEntity( msg_t *msg, struct entityState_s *from, struct entity
 		Com_Error (ERR_FATAL, "MSG_WriteDeltaEntity: Bad entity number: %i", to->number );
 	}
 
+#ifdef ALICE_VITA
+	// Many visible entities are static. Full equality is sufficient,
+	// never required: local-only fields can differ without a delta.
+	if ( !force && !memcmp( from, to, sizeof( *to ) ) ) return;
+	byte changedFields[sizeof(entityStateFields) / sizeof(entityStateFields[0])];
+	_Static_assert( sizeof( changedFields ) <= 8 * sizeof( changeVector ), "entity field mask too small" );
+	_Static_assert( MAX_MODEL_SURFACES <= 32, "surface mask too small" );
+	int changedCount = 0;
+#endif
 	Com_Memset( changeVector, 0, sizeof( changeVector ) );
 
 	// build the change vector as bytes so it is endien independent
@@ -694,13 +706,21 @@ void MSG_WriteDeltaEntity( msg_t *msg, struct entityState_s *from, struct entity
 		toF = (int *)( (byte *)to + field->offset );
 		if ( *fromF != *toF ) {
 			changeVector[ i >> 3 ] |= 1 << ( i & 7 );
+#ifdef ALICE_VITA
+			changedFields[changedCount++] = i;
+#endif
 		}
 	}
 
 	surfaceMask = 0;
-	for ( i = 0 ; i < MAX_MODEL_SURFACES ; i++ ) {
-		if ( to->surfaces[ i ] != from->surfaces[ i ] ) {
-			surfaceMask |= 1 << i;
+#ifdef ALICE_VITA
+	if ( memcmp( to->surfaces, from->surfaces, sizeof( to->surfaces ) ) )
+#endif
+	{
+		for ( i = 0 ; i < MAX_MODEL_SURFACES ; i++ ) {
+			if ( to->surfaces[ i ] != from->surfaces[ i ] ) {
+				surfaceMask |= 1u << i;
+			}
 		}
 	}
 
@@ -737,6 +757,12 @@ changed:
 		MSG_WriteBits( m, changeVector[ i >> 3 ], numFields % 8 );
 	}
 
+#ifdef ALICE_VITA
+	// Emit in the same field order without re-reading every unchanged pair.
+	for ( i = 0 ; i < changedCount ; i++ ) {
+		field = &entityStateFields[changedFields[i]];
+		toF = (int *)( (byte *)to + field->offset );
+#else
 	for ( i = 0, field = entityStateFields ; i < numFields ; i++, field++ ) {
 		fromF = (int *)( (byte *)from + field->offset );
 		toF = (int *)( (byte *)to + field->offset );
@@ -744,6 +770,7 @@ changed:
 		if ( *fromF == *toF ) {
 			continue;
 		}
+#endif
 
 		if ( field->bits == 0 ) {
 			// float
@@ -770,7 +797,7 @@ changed:
 		MSG_WriteBits( m, 1, 1 );
 		MSG_WriteLong( m, surfaceMask );
 		for ( i = 0 ; i < MAX_MODEL_SURFACES ; i++ ) {
-			if ( surfaceMask & ( 1 << i ) ) {
+			if ( surfaceMask & ( 1u << i ) ) {
 				MSG_WriteByte( m, to->surfaces[ i ] );
 			}
 		}
@@ -906,7 +933,7 @@ void MSG_ReadDeltaEntity( msg_t *msg, entityState_t *from, entityState_t *to,
 	if ( MSG_ReadBits( msg, 1 ) ) {
 		surfaceMask = MSG_ReadLong( msg );
 		for ( i = 0 ; i < MAX_MODEL_SURFACES ; i++ ) {
-			if ( surfaceMask & ( 1 << i ) ) {
+			if ( surfaceMask & ( 1u << i ) ) {
 				to->surfaces[ i ] = MSG_ReadByte( msg );
 			}
 		}

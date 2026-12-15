@@ -86,3 +86,18 @@ check: $(BUILD)/combined.o $(BUILD)/probe.vpk
 
 include game.mk
 include gxm.mk
+
+# These are native Linux checks, independent of the Vita link and game data.
+HOST_CC ?= cc
+HOST_CXX ?= c++
+HOST_FLAGS = -O3 -ffp-contract=off -Wall -Wextra -Werror
+.PHONY: host-check
+host-check:
+	@mkdir -p $(BUILD)/host
+	@set -e; for src in angle_test thumbnail_test gxm/bounds_test gxm/mip_test gxm/submit_test; do \
+	  out=$(BUILD)/host/$$(basename $$src); \
+	  $(HOST_CC) $(HOST_FLAGS) -std=c11 -pthread $$src.c -lm -o $$out; \
+	  $$out; \
+	done
+	$(HOST_CXX) $(HOST_FLAGS) -std=c++11 archive_test.cpp -o $(BUILD)/host/archive_test
+	$(BUILD)/host/archive_test

@@ -365,12 +365,12 @@ static int measure_frame( void ) {
 	for ( unsigned i = 0; i < sampleCount; ++i ) {
 		VitaFrameCost *cost = &costs[i];
 		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u vb=%u idle_us=%u scan_us=%u "
-		            "sv=%u cl=%u scr=%u bk=%u snd=%u log=%u view=%u world=%u ref=%u read=%u slow=%u file=%s\n",
+		            "sv=%u cl=%u scr=%u bk=%u snd=%u log=%u view=%u world=%u ref=%u join_us=%u issued=%u read=%u slow=%u file=%s\n",
 		            intervals[i], timing[i].scene_us, timing[i].finish_us, timing[i].queue_us,
 		            gxm_display_interval( timing[i].submission ), timing[i].idle_us,
 		            gxm_display_time( timing[i].submission ), cost->server, cost->client, cost->screen,
 		            cost->backend, cost->audio, cost->log, cost->view, cost->world, cost->scene,
-		            cost->reads, cost->longest, cost->file );
+		            timing[i].join_us, timing[i].issued, cost->reads, cost->longest, cost->file );
 		if ( cost->count )
 			Com_Printf( "DETAIL: i=%u brush=%u tiki=%u skel=%u mesh=%u batch=%u sky=%u draw=%u n=%u "
 			            "snapshot=%u predict=%u entities=%u temp=%u marks=%u beams=%u "

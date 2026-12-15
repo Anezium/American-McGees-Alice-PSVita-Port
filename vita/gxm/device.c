@@ -8,6 +8,7 @@
 #include <psp2/display.h>
 #include <psp2/gxm.h>
 #include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/dmac.h>
 #include <stddef.h>
 #include <psp2/kernel/clib.h>
@@ -61,6 +62,14 @@ typedef struct {
     unsigned short w, h;
     unsigned char levels, uploaded;
 } Texture;
+
+typedef struct {
+    Draw state;
+    SceGxmTexture texture[2];
+    const Vertex *vertices;
+    const uint16_t *indices;
+    unsigned count;
+} Packet;
 
 static struct {
     int initialized, in_scene, pending;
@@ -153,6 +162,9 @@ static int rejected(const char *where, int code, int line) {
 }
 #define TRY(call) do { int rc_ = (call); if (rc_ < 0) return rejected(#call, rc_, __LINE__); } while (0)
 #define VALID(test) do { if (!(test)) return rejected(#test, -1, __LINE__); } while (0)
+
+static int issue(const Packet *packet);
+#include "submit.h"
 
 static Block *reserve(enum Usage kind, unsigned bytes) {
     if (g.nblocks == MAX_BLOCKS) return NULL;
@@ -504,7 +516,9 @@ int gxm_open(void) {
     TRY(init_frames());
     TRY(init_programs());
     const uint32_t white = 0xffffffff;
-    return gxm_upload(0, 1, 1, &white, 0, 0);
+    TRY(gxm_upload(0, 1, 1, &white, 0, 0));
+    draw_start();
+    return 0;
 }
 
 int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices) {
@@ -533,6 +547,31 @@ static int begin_scene(void) {
 }
 
 int gxm_draw(const Draw *d) {
+    TRY(begin_scene());
+    // The geometry stream is append-only until the GPU fence. Snapshot
+    // descriptors too, since a texture may be rebound or even deleted
+    // while an earlier batch is still waiting for the submission thread.
+    int parallel = queue.thread >= 0 && (g.pacing || queue.count);
+    if (parallel && queue.count == DRAW_CHUNK) TRY(draw_flush(0));
+    Packet direct;
+    Packet *packet = parallel ? &queue.chunks[queue.producing].packets[queue.count] : &direct;
+    packet->vertices = g.vertices;
+    packet->indices = g.indices;
+    packet->count = g.index_count;
+    packet->state = *d;
+    for (unsigned i = 0; i <= !!d->texture[1]; ++i) {
+        Texture *t = &g.textures[d->texture[i]];
+        VALID(t->capacity);
+        t->last_use = g.serial;
+        packet->texture[i] = t->descriptor;
+    }
+    if (!parallel) return issue(packet);
+    ++queue.count;
+    return 0;
+}
+
+static int issue(const Packet *packet) {
+    const Draw *d = &packet->state;
     static const SceGxmDepthFunc depths[] = {
         SCE_GXM_DEPTH_FUNC_ALWAYS, SCE_GXM_DEPTH_FUNC_LESS_EQUAL, SCE_GXM_DEPTH_FUNC_EQUAL
     };
@@ -540,7 +579,6 @@ int gxm_draw(const Draw *d) {
     unsigned v = d->texture[1] ? WORLD : PAINT;
     unsigned f = (v == WORLD ? LIGHT : FLAT) + (d->compare[0] != 0);
     if (d->fog[3] > 0) f += FOG_FLAT - FLAT;
-    TRY(begin_scene());
     TRY(bind_pipeline(d, v, f));
     const float *a = d->viewport;
     sceGxmSetViewport(g.ctx, a[0], a[1], a[2], a[3], a[4], a[5]);
@@ -557,21 +595,19 @@ int gxm_draw(const Draw *d) {
         if (g.fog[f]) TRY(sceGxmSetUniformDataF(buf, g.fog[f], 0, 4, d->fog));
     }
     for (unsigned i = 0; i <= v; ++i) {
-        Texture *t = &g.textures[d->texture[i]];
-        VALID(t->capacity);
-        t->last_use = g.serial;
-        SceGxmTexture texture = t->descriptor;
+        SceGxmTexture texture = packet->texture[i];
         TRY(sceGxmTextureSetUAddrMode(&texture, d->clamp[i] & 1 ? SCE_GXM_TEXTURE_ADDR_CLAMP : SCE_GXM_TEXTURE_ADDR_REPEAT));
         TRY(sceGxmTextureSetVAddrMode(&texture, d->clamp[i] & 2 ? SCE_GXM_TEXTURE_ADDR_CLAMP : SCE_GXM_TEXTURE_ADDR_REPEAT));
         TRY(sceGxmSetFragmentTexture(g.ctx, i, &texture));
     }
-    TRY(sceGxmSetVertexStream(g.ctx, 0, g.vertices));
-    TRY(sceGxmDraw(g.ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, g.indices, g.index_count));
+    TRY(sceGxmSetVertexStream(g.ctx, 0, packet->vertices));
+    TRY(sceGxmDraw(g.ctx, SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_INDEX_FORMAT_U16, packet->indices, packet->count));
     return 0;
 }
 
 int gxm_present(void) {
     TRY(begin_scene());
+    TRY(draw_flush(1));
     Frame *f = &g.frames[g.back];
     Flip flip = { .base=f->pixels, .paced=g.pacing, .started=g.frame_vcount };
 #ifdef ALICE_DEVICE_TEST
@@ -592,6 +628,9 @@ int gxm_present(void) {
     gxm_last_timing.queue_us = sceKernelGetProcessTimeWide() - submitted;
     gxm_last_timing.submission = g.serial;
     gxm_last_timing.idle_us = idle_us;
+    gxm_last_timing.join_us = queue.join_us;
+    gxm_last_timing.issued = queue.submitted;
+    queue.join_us = queue.submitted = 0;
     wait_us = 0;
 #endif
     g.front = g.back;
@@ -633,6 +672,7 @@ int gxm_read_rgb(unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *dest) 
 
 void gxm_close(void) {
     if (!g.initialized) return;
+    draw_stop();
     if (g.in_scene) sceGxmEndScene(g.ctx, NULL, NULL);
     if (g.ctx) sceGxmFinish(g.ctx);
     sceGxmDisplayQueueFinish();

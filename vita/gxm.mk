@@ -65,7 +65,7 @@ $(BUILD)/hardware/cgame.o: $(cg) gxm.mk ../vs2026/cgamex86.vcxproj
 	$(OBJCOPY) -G GetCGameAPI $(addprefix -G ,$(cg_trace)) $@.tmp $@
 
 timed := $(cg_trace) gxm_stream Com_Frame SV_Frame CL_Frame SCR_UpdateScreen RB_ExecuteRenderCommands S_Update Sys_Print FS_ReadFile \
-  FS_FreeDiskSpaceKB Vita_SaveBegin FS_CopyGameFile Vita_SaveThumbnail Vita_SaveEnd \
+  FS_ReadFileEx FS_FreeDiskSpaceKB Vita_SaveBegin FS_CopyGameFile Vita_SaveThumbnail Vita_SaveEnd \
   RE_RegisterModel R_FindShader S_RegisterSound FS_FOpenFileRead \
   R_RenderView R_AddWorldSurfaces RE_RenderScene R_AddBrushModelSurfaces R_AddTikiSurfaces \
   RB_SkelMesh RB_TikiMesh RB_EndSurface RB_StageIteratorSky gxm_draw \

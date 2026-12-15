@@ -128,10 +128,12 @@ TRACE_SURFACE(SF_POLY, poly)
 TRACE_SURFACE(SF_SPRITE, sprite)
 
 static unsigned stream_start;
-extern int __real_gxm_stream(unsigned, unsigned, unsigned, uint8_t **, uint16_t **);
-int __wrap_gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **v, uint16_t **idx) {
+// Keep index reuse identical to the normal renderer even if the compiler
+// cannot turn the call into a tail call.
+extern __typeof__(gxm_stream) __real_gxm_stream, __wrap_gxm_stream;
+int __wrap_gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **v, uint16_t **idx, int repeat) {
     if (sample) stream_start = sceKernelGetProcessTimeLow();
-    return __real_gxm_stream(nv, ni, stride, v, idx);
+    return __real_gxm_stream(nv, ni, stride, v, idx, repeat);
 }
 extern int __real_gxm_draw(const Draw *draw);
 int __wrap_gxm_draw(const Draw *draw) {
@@ -147,10 +149,12 @@ int __wrap_gxm_draw(const Draw *draw) {
 
 // Sys_Print can also be called from a worker. Charge only the engine thread.
 static SceUID engine = -1;
+static int in_read;
 extern void __real_Com_Frame(void);
 void __wrap_Com_Frame(void) {
     __atomic_store_n(&engine, sceKernelGetThreadId(), __ATOMIC_RELAXED);
     memset(&vita_cost, 0, sizeof(vita_cost));
+    in_read = 0;
     sample = details && ++frame % 23 == 0;
     if (sample) {
         stream_start = 0;
@@ -296,15 +300,38 @@ void __wrap_Sys_Print(const char *msg) {
         vita_cost.log += sceKernelGetProcessTimeLow() - start;
 }
 
-extern int __real_FS_ReadFile(const char *path, void **out);
-int __wrap_FS_ReadFile(const char *path, void **out) {
-    unsigned start = sceKernelGetProcessTimeLow();
-    int result = __real_FS_ReadFile(path, out);
+// The game module imports ReadFileEx directly. Measure both entry points
+// and charge a nested read only once, on the engine thread.
+static int measure_read(void) {
+    if (__atomic_load_n(&engine, __ATOMIC_RELAXED) != sceKernelGetThreadId() || in_read) return 0;
+    in_read = 1;
+    return 1;
+}
+
+static void record_read(const char *path, unsigned start) {
     unsigned cost = sceKernelGetProcessTimeLow() - start;
+    in_read = 0;
     vita_cost.reads += cost;
     if (cost > vita_cost.longest) {
         vita_cost.longest = cost;
         Q_strncpyz(vita_cost.file, path, sizeof(vita_cost.file));
     }
+}
+
+extern int __real_FS_ReadFile(const char *path, void **out);
+int __wrap_FS_ReadFile(const char *path, void **out) {
+    if (!measure_read()) return __real_FS_ReadFile(path, out);
+    unsigned start = sceKernelGetProcessTimeLow();
+    int result = __real_FS_ReadFile(path, out);
+    record_read(path, start);
+    return result;
+}
+
+extern int __real_FS_ReadFileEx(const char *path, void **out, qboolean quiet);
+int __wrap_FS_ReadFileEx(const char *path, void **out, qboolean quiet) {
+    if (!measure_read()) return __real_FS_ReadFileEx(path, out, quiet);
+    unsigned start = sceKernelGetProcessTimeLow();
+    int result = __real_FS_ReadFileEx(path, out, quiet);
+    record_read(path, start);
     return result;
 }

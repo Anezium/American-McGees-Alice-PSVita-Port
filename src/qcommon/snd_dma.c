@@ -181,6 +181,12 @@ S_BeginRegistration
 =====================
 */
 void S_BeginRegistration( void ) {
+#ifdef ALICE_VITA
+	// A new registration may have different search paths. Retry misses
+	// now, never while replaying the same cue in the middle of a fight.
+	for ( int i = 0; i < s_numSfx; ++i )
+		if ( !s_knownSfx[i].data ) s_knownSfx[i].defaultSound = qfalse;
+#endif
 	s_registrationSequence++;
 	s_knownSfx[0].registration_sequence = s_registrationSequence;
 }
@@ -210,6 +216,11 @@ int S_RegisterSound( const char *name ) {
 		return 0;
 	}
 
+#ifdef ALICE_VITA
+	// A failed file lookup has no PCM buffer. Keep the same silent
+	// result instead of reopening it on every scripted pain event.
+	if ( sfx->defaultSound && !sfx->data ) return 0;
+#endif
 	if ( sfx->data ) {
 		if ( sfx->defaultSound ) {
 			return 0;

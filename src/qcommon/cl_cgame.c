@@ -545,6 +545,30 @@ void CL_InitCGame( void ) {
 	// the loading screen is still active, before its first snapshot.
 	extern void Vita_PreloadCues( const char *map );
 	Vita_PreloadCues( cl.mapname );
+	// The HUD and the first hit create these renderer handles lazily.
+	// Use ordinary registration, without spawning any server entities,
+	// executing emitter commands or changing the player's inventory.
+	re.RegisterModel( "models/hud_foldout_knife.tik" );
+	re.RegisterModel( "blood1_decal.spr" );
+	if ( !Q_stricmp( cl.mapname, "maps/hatter2.bsp" ) ) {
+		re.RegisterModel( "models/w_eyestaff_blade.tik" );
+		re.RegisterModel( "models/altar_flash.tik" );
+	}
+	if ( !Q_stricmp( cl.mapname, "maps/jlair2.bsp" ) ||
+	     !Q_stricmp( cl.mapname, "maps/grounds1.bsp" ) ) {
+		// fx_catchfire precaches the first two sprites explicitly and
+		// uses numbered fire/smoke frames from its two emitter lists.
+		re.RegisterModel( "models/fx_catchfire.tik" );
+		re.RegisterModel( "fthrow.spr" );
+		re.RegisterModel( "firesmoke.spr" );
+		for ( int i = 1; i <= 8; ++i ) {
+			char sprite[MAX_QPATH];
+			Com_sprintf( sprite, sizeof(sprite), "rfire%d.spr", i );
+			re.RegisterModel( sprite );
+			Com_sprintf( sprite, sizeof(sprite), "gsmoke%d.spr", i );
+			re.RegisterModel( sprite );
+		}
+	}
 	// Match the UI's no-mipmap registration. The first autosave used to
 	// read these from the card while trying to present its notification.
 	re.RegisterShaderNoMip( "notification_dialog.tga" );

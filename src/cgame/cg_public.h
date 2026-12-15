@@ -268,6 +268,7 @@ typedef struct
 	qshared_t *( *GetSharedHandle )( void );
 #ifdef ALICE_VITA
 	int ( *CM_InlineTraceBounds )( int index, vec3_t mins, vec3_t maxs, int *contents );
+	unsigned ( *R_SpriteAxes )( qhandle_t model );
 #endif
 
 } clientGameImport_t;

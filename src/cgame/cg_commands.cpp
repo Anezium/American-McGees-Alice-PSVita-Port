@@ -1833,6 +1833,9 @@ qboolean ClientGameCommandManager::LerpTempModel( refEntity_t *newEnt, ctempmode
 	} else if ( ( p->cgd.flags & ( T_ALIGN | T_RANDOMROLL | T_PARENTLINK | T_HARDLINK ) ) || ( p->cgd.flags2 & T2_AMOVE ) ) {
 		// Lerp axis
 		for ( i = 0; i < 3; i++ ) {
+#ifdef ALICE_VITA
+			if ( !( p->spriteAxes & ( 1u << i ) ) ) continue;
+#endif
 			for ( j = 0; j < 3; j++ ) {
 				newEnt->axis[i][j] = p->lastEnt.axis[i][j] + frac * ( p->ent.axis[i][j] - p->lastEnt.axis[i][j] );
 			}
@@ -4097,6 +4100,13 @@ void ClientGameCommandManager::SpawnTempModel( int mcount, int timeAlive ) {
 		p->seed = m_seed++;                   // For use with randomizations
 		p->cgd.velocity = Vector( 0, 0, 0 );  // Zero out the velocity
 		p->touchfcn = m_spawnthing->touchfcn; // Set up the touchfunction
+#ifdef ALICE_VITA
+		// Animated models and attached emitters can inspect the complete
+		// transform. Only skip presentation work on standalone sprites.
+		p->spriteAxes = ent.reType == RT_SPRITE && p->cgd.tikihandle < 0 &&
+		                !( p->cgd.flags2 & T2_TRAIL ) && !p->touchfcn ?
+		                cgi.R_SpriteAxes( ent.hModel ) : 7u;
+#endif
 		p->perp.x = crandom();                // Create a random perp vector for waves
 		p->perp.y = crandom();
 		p->perp.z = 0;

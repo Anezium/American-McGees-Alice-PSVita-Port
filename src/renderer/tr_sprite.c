@@ -2,6 +2,20 @@
 #ifdef ALICE_VITA
 #include "../fgame/vita_angle_pair.h"
 
+// Exact input rows consumed by RB_DrawSprite. Parallel sprites get both
+// axes from the view, including when a second camera draws the same list.
+unsigned R_VitaSpriteAxes( qhandle_t handle ) {
+	const model_t *model = R_GetModelByHandle( handle );
+	if ( !model || !model->sprite || !model->sprite->shader ) return 7;
+	switch ( model->sprite->shader->sprite.type ) {
+	case SPRITE_PARALLEL:
+	case SPRITE_PARALLEL_UPRIGHT: return 0;
+	case SPRITE_PARALLEL_ORIENTED: return 2;
+	case SPRITE_ORIENTED: return 6;
+	default: return 7;
+	}
+}
+
 // RB_DrawSprite only needs to know whether the quad was rejected.
 // One front corner is sufficient to move to the next plane, with the
 // original strict comparison even for a sprite touching a plane.
@@ -111,6 +125,9 @@ void RB_DrawSprite( refSprite_t *spr ) {
 			right[i] = cr * backEnd.viewParms.or.axis[1][i] + sr * backEnd.viewParms.or.axis[2][i];
 			up[i] = cr * backEnd.viewParms.or.axis[2][i] - sr * backEnd.viewParms.or.axis[1][i];
 		}
+	} else {
+		// An unknown orientation leaves both basis vectors undefined.
+		return;
 	}
 
 	VectorScale( up, scale, up );

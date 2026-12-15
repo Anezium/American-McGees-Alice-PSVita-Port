@@ -412,7 +412,9 @@ void CL_InitCGameDLL( clientGameImport_t *import, clientGameExport_t **exports )
 	import->CM_LoadMap = CL_CM_LoadMap;
 	import->CM_InlineModel = CM_InlineModel;
 #ifdef ALICE_VITA
+	extern unsigned R_VitaSpriteAxes( qhandle_t model );
 	import->CM_InlineTraceBounds = CM_InlineTraceBounds;
+	import->R_SpriteAxes = R_VitaSpriteAxes;
 #endif
 	import->CM_NumInlineModels = CM_NumInlineModels;
 	import->CM_PointContents = CM_PointContents;

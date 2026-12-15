@@ -222,6 +222,9 @@ public:
 
 	TempModelPose lastEnt;
 	refEntity_t   ent;
+#ifdef ALICE_VITA
+	unsigned      spriteAxes;
+#endif
 
 	int      number;
 	int      lastAnimTime;

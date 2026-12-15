@@ -3,12 +3,77 @@
 // discards unrelated renderer functions. No GL context or assets are needed.
 #include "../src/renderer/tr_backend.c"
 #include "../src/renderer/tr_shader.c"
+#include "../src/renderer/tr_sprite.c"
 #include "../src/renderer/tr_vita_pvs.h"
 #include <assert.h>
 
 glconfig_t glConfig;
 glstate_t glState;
 refimport_t ri;
+shaderCommands_t tess;
+static model_t sprite_model;
+
+model_t *R_GetModelByHandle(qhandle_t model) {
+    return model == 1 ? &sprite_model : NULL;
+}
+
+void RB_CheckOverflow(int vertices, int indexes) {
+    assert(vertices == 4 && indexes == 6 && !tess.numVertexes && !tess.numIndexes);
+}
+
+vec_t VectorNormalize(vec3_t v) {
+    vec_t norm = sqrtf(DotProduct(v, v));
+    if (norm) { VectorScale(v, 1.f / norm, v); }
+    return norm;
+}
+
+static void sprites(void) {
+    static sprite_t billboard;
+    static shader_t material;
+    const spriteType_t types[] = {
+        SPRITE_PARALLEL, SPRITE_PARALLEL_UPRIGHT, SPRITE_PARALLEL_ORIENTED, SPRITE_ORIENTED
+    };
+    const unsigned masks[] = {0, 0, 2, 6};
+    assert(R_VitaSpriteAxes(0) == 7 && R_VitaSpriteAxes(1) == 7);
+    sprite_model.sprite = &billboard;
+    assert(R_VitaSpriteAxes(1) == 7);
+    billboard.shader = &material;
+    billboard.origin_x = 3;
+    billboard.origin_y = 5;
+    billboard.scale = 1;
+    for (int i = 0; i < 4; ++i) backEnd.viewParms.frustum[i].dist = -10000;
+    VectorSet(backEnd.viewParms.or.axis[0], 1, 0, 0);
+    VectorSet(backEnd.viewParms.or.axis[1], 0, 1, 0);
+    VectorSet(backEnd.viewParms.or.axis[2], 0, 0, 1);
+    for (int m = 0; m < 2; ++m) {
+        backEnd.viewParms.isMirror = m;
+        for (int j = 0; j < 4; ++j) {
+            material.sprite.type = types[j];
+            unsigned mask = R_VitaSpriteAxes(1);
+            assert(mask == masks[j]);
+            refSprite_t item = { .hModel = 1, .scale = 2 };
+            VectorSet(item.axis[0], 1, 0, 0);
+            VectorSet(item.axis[1], 0, .8f, .6f);
+            VectorSet(item.axis[2], 0, -.6f, .8f);
+            vec3_t corners[4];
+            for (int pass = 0; pass < 2; ++pass) {
+                if (pass) {
+                    for (int k = 0; k < 3; ++k)
+                        if (!(mask & (1u << k))) {
+                            VectorSet(item.axis[k], 42 + k, -6, 70);
+                        }
+                }
+                tess.numVertexes = tess.numIndexes = 0;
+                RB_DrawSprite(&item);
+                assert(tess.numVertexes == 4 && tess.numIndexes == 6);
+                for (int i = 0; i < 4; ++i) {
+                    if (pass) assert(!memcmp(corners[i], tess.xyz[i], sizeof(vec3_t)));
+                    else memcpy(corners[i], tess.xyz[i], sizeof(vec3_t));
+                }
+            }
+        }
+    }
+}
 
 static GLenum last_mode;
 static float last_ref;
@@ -153,6 +218,7 @@ static void portals(void) {
 }
 
 int main(void) {
+    sprites();
     portals();
     transitions();
     for (int i = 0; i+1 < MAX_SHADER_STAGES; ++i) {

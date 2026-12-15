@@ -256,7 +256,56 @@ static void vertex_stages(void) {
 #undef EXCLUDE
 }
 
+// Production qsortFast swaps two 32-bit words. Drive the permutation
+// cache with a host-width sort that deliberately reverses equal keys.
+static int key_order(const void *p, const void *q) {
+    unsigned a = ((const drawSurf_t *)p)->sort, b = ((const drawSurf_t *)q)->sort;
+    return (a > b) - (a < b);
+}
+
+static void qsortFast(drawSurf_t *draw, unsigned n, unsigned width) {
+    assert(width == sizeof(*draw));
+    qsort(draw, n, width, key_order);
+    for (unsigned i = 0, end; i < n; i = end) {
+        end = i + 1;
+        while (end < n && draw[i].sort == draw[end].sort) ++end;
+        for (unsigned j = 0; j < (end - i) / 2; ++j) {
+            drawSurf_t saved = draw[i + j];
+            draw[i + j] = draw[end - 1 - j];
+            draw[end - 1 - j] = saved;
+        }
+    }
+}
+
+#include "../src/renderer/tr_vita_order.h"
+
+static void surface_order(void) {
+    static drawSurf_t draw[VITA_ORDER_MAX + 1], expected[VITA_ORDER_MAX + 1];
+    static int objects[4][VITA_ORDER_MAX + 1];
+    const int sizes[] = {0, 79, 80, 81, 1024, 1025, 2169, 2304, 2305};
+    for (unsigned k = 0; k < sizeof(sizes) / sizeof(*sizes); ++k) {
+        int n = sizes[k];
+        for (int pass = 0; pass < 4; ++pass) {
+            for (int i = 0; i < n; ++i) {
+                draw[i].sort = (unsigned)i * 13 % 15;
+                draw[i].surface = &objects[pass][i];
+            }
+            // Index 3 is not in the quick rejection sample.
+            if (pass == 3 && n > 3) draw[3].sort ^= 0x80000000u;
+            memcpy(expected, draw, n * sizeof(*draw));
+            int reuse = R_VitaOrder(draw, n);
+            assert(reuse == (n >= 80 && n <= VITA_ORDER_MAX && (pass == 1 || pass == 2)));
+            if (reuse) qsortFast(expected, n, sizeof(*expected));
+            for (int i = 0; i < n; ++i) {
+                assert(draw[i].sort == expected[i].sort);
+                assert(draw[i].surface == expected[i].surface);
+            }
+        }
+    }
+}
+
 int main(void) {
+    surface_order();
     vertex_stages();
     sprites();
     portals();

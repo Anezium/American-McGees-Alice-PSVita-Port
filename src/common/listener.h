@@ -731,6 +731,9 @@ extern Event *EventQueue;
 
 void L_ClearEventList( void );
 #if defined( GAME_DLL )
+#ifdef ALICE_VITA
+void L_ForgetQueuePositions( void );
+#endif
 void L_ShutdownEvents( void );
 void L_ArchiveEvents( Archiver &arc );
 void L_UnarchiveEvents( Archiver &arc );

@@ -673,6 +673,9 @@ void Level::DeadTime( float time ) {
 
 	level.dead_time_end = level.time + time;
 
+#ifdef ALICE_VITA
+	L_ForgetQueuePositions();
+#endif
 	for ( event = EventQueue->prev; event != EventQueue; event = next ) {
 		next = event->prev;
 		if ( event->GetSourceObject()->allowDeadTime() ) {

@@ -97,7 +97,13 @@ Event *ActiveEvents = &ActiveEventHead;
 
 #if defined(ALICE_VITA) && defined(GAME_DLL)
 #include "vita_event_owners.h"
+#include "vita_queue_hints.h"
 static VitaEventOwners pendingOwners;
+static VitaQueueHints<Event> queueHints;
+
+void L_ForgetQueuePositions( void ) {
+	queueHints.reset();
+}
 
 static bool NoPendingEvents( Listener *owner ) {
 	if ( !pendingOwners.empty( owner ) ) return false;
@@ -786,6 +792,7 @@ void Event::InitializeEventLists( void ) {
 	int    i;
 
 #if defined(ALICE_VITA) && defined(GAME_DLL)
+	queueHints.reset();
 	pendingOwners.reset();
 #endif
 	numEvents = 0;
@@ -811,6 +818,9 @@ void Event::InitializeEventLists( void ) {
 void Event::ShutdownEventLists( void ) {
 	Event *event, *next;
 
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	queueHints.reset();
+#endif
 	// free queued events
 	for ( event = EventQueue->next; event != EventQueue; event = next ) {
 		next = event->next;
@@ -2118,6 +2128,11 @@ void Listener::PostSequenceEvent( Event *ev, float time, int flags, Event **curs
 
 	LL_Remove( ev, next, prev );
 
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	// A posted copy normally comes from ActiveEvents. Also handle a
+	// direct repost before changing the time used to key its old hint.
+	if ( ev->GetSourceObject() ) queueHints.forget( ev, ev->time );
+#endif
 	ev->SetSourceObject( this );
 	ev->flags = flags;
 
@@ -2135,12 +2150,14 @@ void Listener::PostSequenceEvent( Event *ev, float time, int flags, Event **curs
 	// Everything preceding the last insertion compared <= that event's
 	// final time. This remains a valid prefix even if the rest of the
 	// queue is unordered. For a backwards step start at the head again.
-	if ( cursor && *cursor && ev->time >= (*cursor)->time ) {
-		event = (*cursor)->next;
-	}
+	Event *after = queueHints.prior( ev->time );
+	if ( cursor && *cursor && ev->time >= (*cursor)->time &&
+	     ( !after || (*cursor)->time >= after->time ) )
+		after = *cursor;
+	if ( after ) event = after->next;
 #ifdef ALICE_VITA_VERIFY_EVENTS
 	static unsigned checked, fast, full;
-	if ( cursor ) {
+	{
 		Event *reference = EventQueue->next;
 		while ( reference != EventQueue && ev->time >= reference->time ) {
 			reference = reference->next;
@@ -2164,6 +2181,7 @@ void Listener::PostSequenceEvent( Event *ev, float time, int flags, Event **curs
 	LL_Add( event, ev, next, prev );
 	numEvents++;
 #if defined(ALICE_VITA) && defined(GAME_DLL)
+	queueHints.remember( ev, ev->time );
 	pendingOwners.attach( this );
 	if ( cursor ) *cursor = ev;
 #endif
@@ -2182,6 +2200,9 @@ qboolean Listener::PostponeEvent( Event &ev, float time ) {
 	event = EventQueue->next;
 	while ( event != EventQueue ) {
 		if ( ( event->GetSourceObject() == this ) && ( (int)*event == eventnum ) ) {
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+			queueHints.reset();
+#endif
 			event->time += time;
 
 			node = event->next;
@@ -2219,6 +2240,7 @@ void Listener::CancelEventsOfType( Event *ev ) {
 		if ( ( event->GetSourceObject() == this ) && ( (int)*event == eventnum ) ) {
 			LL_Remove( event, next, prev );
 #if defined(ALICE_VITA) && defined(GAME_DLL)
+			queueHints.forget( event, event->time );
 			pendingOwners.detach( this );
 #endif
 			numEvents--;
@@ -2245,6 +2267,7 @@ void Listener::CancelFlaggedEvents( int flags ) {
 		if ( ( event->GetSourceObject() == this ) && ( event->flags & flags ) ) {
 			LL_Remove( event, next, prev );
 #if defined(ALICE_VITA) && defined(GAME_DLL)
+			queueHints.forget( event, event->time );
 			pendingOwners.detach( this );
 #endif
 			numEvents--;
@@ -2271,6 +2294,7 @@ void Listener::CancelPendingEvents( void ) {
 		if ( event->GetSourceObject() == this ) {
 			LL_Remove( event, next, prev );
 #if defined(ALICE_VITA) && defined(GAME_DLL)
+			queueHints.forget( event, event->time );
 			pendingOwners.detach( this );
 #endif
 			numEvents--;
@@ -2312,6 +2336,7 @@ qboolean Listener::ProcessPendingEvents( void ) {
 			// the event is removed from its list and temporarily added to the active list
 			LL_Remove( event, next, prev );
 #if defined(ALICE_VITA) && defined(GAME_DLL)
+			queueHints.forget( event, event->time );
 			pendingOwners.detach( obj );
 #endif
 			numEvents--;
@@ -2338,6 +2363,9 @@ Listener::~Listener() {
 void L_ClearEventList( void ) {
 	Event *event;
 
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	queueHints.reset();
+#endif
 	// go through active and event queue lists
 	while ( !LL_Empty( EventQueue, next, prev ) ) {
 		event = EventQueue->next;
@@ -2537,6 +2565,7 @@ void L_ProcessPendingEvents( void ) {
 		// the event is removed from its list and temporarily added to the active list
 		LL_Remove( event, next, prev );
 #if defined(ALICE_VITA) && defined(GAME_DLL)
+		queueHints.forget( event, event->time );
 		pendingOwners.detach( obj );
 #endif
 		numEvents--;

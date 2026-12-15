@@ -20,6 +20,8 @@ TRACE(CL_Frame, (int ms), (ms), client)
 TRACE(SCR_UpdateScreen, (void), (), screen)
 TRACE(RB_ExecuteRenderCommands, (const void *cmd), (cmd), backend)
 TRACE(S_Update, (void), (), audio)
+TRACE(R_RenderView, (void *parms), (parms), view)
+TRACE(R_AddWorldSurfaces, (void), (), world)
 
 // Sys_Print can also be called from a worker. Charge only the engine thread.
 static SceUID engine = -1;

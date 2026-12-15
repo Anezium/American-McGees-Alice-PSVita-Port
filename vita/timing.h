@@ -5,6 +5,7 @@
 // of the other phases. Only the private device harness links these probes.
 typedef struct {
     unsigned server, client, screen, backend, audio, log, reads, longest;
+    unsigned view, world;
     char file[96];
 } VitaFrameCost;
 

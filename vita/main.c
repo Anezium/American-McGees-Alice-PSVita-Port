@@ -137,11 +137,12 @@ static int measure_frame( void ) {
 	for ( unsigned i = 0; i < sampleCount; ++i ) {
 		VitaFrameCost *cost = &costs[i];
 		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u vb=%u idle_us=%u scan_us=%u "
-		            "sv=%u cl=%u scr=%u bk=%u snd=%u log=%u read=%u slow=%u file=%s\n",
+		            "sv=%u cl=%u scr=%u bk=%u snd=%u log=%u view=%u world=%u read=%u slow=%u file=%s\n",
 		            intervals[i], timing[i].scene_us, timing[i].finish_us, timing[i].queue_us,
 		            gxm_display_interval( timing[i].submission ), timing[i].idle_us,
 		            gxm_display_time( timing[i].submission ), cost->server, cost->client, cost->screen,
-		            cost->backend, cost->audio, cost->log, cost->reads, cost->longest, cost->file );
+		            cost->backend, cost->audio, cost->log, cost->view, cost->world,
+		            cost->reads, cost->longest, cost->file );
 	}
 	return 1;
 }

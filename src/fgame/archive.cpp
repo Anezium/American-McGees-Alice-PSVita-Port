@@ -174,6 +174,9 @@ Archiver::Archiver() {
 }
 
 void Archiver::Close( void ) {
+#ifdef ALICE_VITA
+	pointerIndex.Clear();
+#endif
 	if ( file ) {
 		if ( archivemode == ARCHIVE_WRITE ) {
 			int numobjects;
@@ -539,7 +542,23 @@ void Archiver::ArchiveVec4( vec4_t vec ) {
 	}
 }
 
+#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+void Archiver::WritePointer( Class *obj, int &counter ) {
+	if ( fileerror ) return;
+	int index = obj ? pointerIndex.Add( classpointerList, obj ) : ARCHIVE_NULL_POINTER;
+	char record[32];
+	unsigned bytes = VitaArchivePointer( record, obj != NULL, obj ? counter++ : 0, index );
+	gi.FS_Write( record, bytes, file );
+}
+#endif
+
 void Archiver::ArchiveObjectPointer( Class **ptr ) {
+#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+	if ( archivemode == ARCHIVE_WRITE ) {
+		WritePointer( *ptr, num_objectpointers );
+		return;
+	}
+#endif
 	int    index = 0;
 	str    name;
 	Class *obj = *ptr;
@@ -584,6 +603,12 @@ void Archiver::ArchiveObjectPointer( Class **ptr ) {
 }
 
 void Archiver::ArchiveSafePointer( SafePtrBase *ptr ) {
+#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+	if ( archivemode == ARCHIVE_WRITE ) {
+		WritePointer( ptr->Pointer(), num_safepointers );
+		return;
+	}
+#endif
 	int    index = 0;
 	str    name;
 	Class *obj = ptr->Pointer();
@@ -941,7 +966,11 @@ void Archiver::ArchiveObject( Class *obj ) {
 		}
 
 		// write out pointer index for this class pointer
+#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+		index = pointerIndex.Add( classpointerList, obj );
+#else
 		index = classpointerList.AddUniqueObject( obj );
+#endif
 		ArchiveInteger( &index );
 
 		if ( !fileerror ) {

@@ -15,6 +15,9 @@
 #include "container.h"
 #include "str.h"
 #include "listener.h"
+#ifdef ALICE_VITA
+#include "vita_archive.h"
+#endif
 
 #define ARCHIVE_NULL_POINTER ( -654321 )
 #define ARCHIVE_POINTER_VALID ( 0 )
@@ -59,6 +62,10 @@ public:
 class Archiver : public Class {
 private:
 	Container<Class *>           classpointerList;
+#ifdef ALICE_VITA
+	VitaArchiveIndex             pointerIndex;
+	void WritePointer( Class *obj, int &counter );
+#endif
 	Container<pointer_fixup_t *> fixupList;
 
 protected:

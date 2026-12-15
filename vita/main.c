@@ -295,26 +295,25 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 				pad->ly = stick_byte( -dy * scale );
 			}
 		} else {
-			// Follow the perimeter of the raised platform. Keep a
-			// margin at both edges to absorb knockback after attacks.
-			float x = cl.snap.ps.origin[0], y = cl.snap.ps.origin[1];
-			if ( elapsed < 6100 ) {
-				if ( x > -1050 ) pad->ly = 255;
-				if ( y < 880 ) pad->lx = 0;
+			// Circle the spawn point instead of waiting at the corners.
+			// A timed reversal into the boss can pin Alice to the ledge.
+			float x = cl.snap.ps.origin[0] + 848.f;
+			float y = cl.snap.ps.origin[1] - 416.f;
+			float radius = sqrtf(x*x + y*y);
+			if ( radius < 85.f ) {
+				pad->ly = pad->lx = 255;
 			} else {
-				unsigned loop = (elapsed - 6100) % 14700;
-				float nx = loop < 4330 || loop >= 12000 ? -1070 : -680;
-				float ny = loop < 7300 ? 70 : 915;
-				if ( x < nx - 48 ) pad->ly = 0;
-				if ( x > nx + 48 ) pad->ly = 255;
-				if ( y < ny - 40 ) pad->lx = 0;
-				if ( y > ny + 40 ) pad->lx = 255;
+				float correction = (381.f - radius) / 95.f;
+				float dx = y + x * correction;
+				float dy = -x + y * correction;
+				float scale = 127.f / sqrtf(dx*dx + dy*dy);
+				pad->lx = stick_byte( -dy * scale );
+				pad->ly = stick_byte( -dx * scale );
 			}
 		}
 		face_opponent( pad );
 		if ( elapsed % 1000 < 700 ) pad->buttons = SCE_CTRL_RTRIGGER;
-		if ( elapsed % (bridge ? 3700 : 2560) < 160 &&
-		     (bridge || (cl.snap.ps.origin[0] < -600 && cl.snap.ps.origin[0] > -1160)) )
+		if ( bridge && elapsed % 3700 < 160 )
 			pad->buttons |= SCE_CTRL_CROSS;
 		return;
 	}
@@ -370,10 +369,14 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 		// Move sideways to the open lane before jumping, then correct drift
 		// from contact while following the same forward/backward route.
 		if ( leg->lane ) {
-			float offset = cl.snap.ps.origin[1] - leg->lane;
+			// Strafe across the open space on each turn. Repeating the
+			// same line under fire sometimes ends in the load menu.
+			int lane = !returning && pos > -865 ? -230 : leg->lane;
+			float offset = cl.snap.ps.origin[1] - lane;
 			if ( offset < -21 ) pad->lx = 0;
 			if ( offset > 21 ) pad->lx = 255;
 			if ( pos < -1000 && fabsf(offset) > 40 ) pad->ly = 128;
+			if ( returning && pos > -565 ) pad->buttons |= SCE_CTRL_CROSS;
 		}
 		if ( leg->swim && cl.snap.ps.origin[2] < 590 ) pad->buttons |= SCE_CTRL_CROSS;
 		if ( leg->jumpUntil && pos < leg->jumpUntil && !returning && pad->ly != 128 )

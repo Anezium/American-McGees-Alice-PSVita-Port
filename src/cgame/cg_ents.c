@@ -554,7 +554,7 @@ void CG_CalcEntityLerpPositions( centity_t *cent ) {
 	}
 }
 
-void CG_GetOrigin( centity_t *cent, vec3_t origin ) {
+static void CG_GetOriginHinted( centity_t *cent, vec3_t origin, cgTagHint_t *hint ) {
 	if ( cent->currentState.parent == ENTITYNUM_NONE ) {
 		VectorCopy( cent->lerpOrigin, origin );
 	} else {
@@ -574,7 +574,21 @@ void CG_GetOrigin( centity_t *cent, vec3_t origin ) {
 
 		// lerp the tag
 		if ( r_lerpmodels->integer ) {
+			// Capture the inputs *before* evaluating the first tag.
+#ifdef ALICE_VITA
+			if ( hint ) {
+				hint->handle = tikihandle;
+				hint->tagnum = cent->currentState.tag_num;
+				memcpy( &hint->pose, parent, sizeof(*parent) );
+			}
+#endif
 			or = cgi.Tag_LerpedOrientation( tikihandle, parent, cent->currentState.tag_num );
+#ifdef ALICE_VITA
+			if ( hint && ( or.origin[0] || or.origin[1] || or.origin[2] ) ) {
+				hint->orientation = or;
+				hint->parent = parent;
+			}
+#endif
 		} else {
 			or = cgi.Tag_Orientation( tikihandle, parent->anim, parent->frame, cent->currentState.tag_num, parent->scale,
 				parent->bonemod );
@@ -588,12 +602,16 @@ void CG_GetOrigin( centity_t *cent, vec3_t origin ) {
 	}
 }
 
+void CG_GetOrigin( centity_t *cent, vec3_t origin ) {
+	CG_GetOriginHinted( cent, origin, NULL );
+}
+
 /*
 ======================
 CG_SetEntitySoundPosition
 ======================
 */
-void CG_SetEntitySoundPosition( centity_t *cent ) {
+static void CG_SetEntitySoundPositionHinted( centity_t *cent, cgTagHint_t *hint ) {
 	vec3_t origin;
 
 	if ( cent->currentState.solid == SOLID_BMODEL ) {
@@ -623,10 +641,14 @@ void CG_SetEntitySoundPosition( centity_t *cent ) {
 
 			cgi.S_UpdateEntity( cent->currentState.number, origin, velocity, qtrue );
 		} else {
-			CG_GetOrigin( cent, origin );
+			CG_GetOriginHinted( cent, origin, hint );
 			cgi.S_UpdateEntity( cent->currentState.number, origin, cent->currentState.pos.trDelta, qfalse );
 		}
 	}
+}
+
+void CG_SetEntitySoundPosition( centity_t *cent ) {
+	CG_SetEntitySoundPositionHinted( cent, NULL );
 }
 
 /*
@@ -636,6 +658,10 @@ CG_AddCEntity
 ===============
 */
 void CG_AddCEntity( centity_t *cent ) {
+	cgTagHint_t *hint = NULL;
+#ifdef ALICE_VITA
+	cgTagHint_t attachment;
+#endif
 	// event-only entities will have been dealt with already
 	if ( cent->currentState.eType >= ET_EVENTS ) {
 		return;
@@ -671,7 +697,15 @@ void CG_AddCEntity( centity_t *cent ) {
 	// add automatic effects
 	CG_EntityEffects( cent );
 
-	CG_SetEntitySoundPosition( cent );
+#ifdef ALICE_VITA
+	// Direct callers and developer level 2 keep the full path. TIKI assets
+	// are immutable for this call. No cross-entity or cross-frame cache.
+	if ( cent->currentState.parent != ENTITYNUM_NONE && developer && developer->integer < 2 ) {
+		attachment.parent = NULL;
+		hint = &attachment;
+	}
+#endif
+	CG_SetEntitySoundPositionHinted( cent, hint );
 
 	switch ( cent->currentState.eType ) {
 	default:
@@ -682,11 +716,11 @@ void CG_AddCEntity( centity_t *cent ) {
 		// intentional fallthrough
 	case ET_MODELANIM:
 		CG_Splash( cent );
-		CG_ModelAnim( cent );
+		CG_ModelAnimHinted( cent, hint );
 		break;
 	case ET_ITEM:
 		CG_Item( cent );
-		CG_ModelAnim( cent );
+		CG_ModelAnimHinted( cent, hint );
 		break;
 	case ET_GENERAL:
 		CG_General( cent );

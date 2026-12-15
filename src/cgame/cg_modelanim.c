@@ -492,14 +492,31 @@ Modifies the entities position and axis by the given
 tag location
 ======================
 */
-void CG_AttachEntity( refEntity_t *entity, refEntity_t *parent, int tikihandle, int tagnum, qboolean use_angles, vec3_t attach_offset ) {
+static void CG_AttachEntityHinted( refEntity_t *entity, refEntity_t *parent, int tikihandle, int tagnum, qboolean use_angles, vec3_t attach_offset, const cgTagHint_t *hint ) {
 	int           i;
 	orientation_t or;
 	vec3_t        tempAxis[3];
 
 	// lerp the tag
 	if ( r_lerpmodels->integer ) {
-		or = cgi.Tag_LerpedOrientation( tikihandle, parent, tagnum );
+#ifdef ALICE_VITA
+		// Include signed zeros, bone controllers, torso, old pose and all
+		// blend inputs, even when the parent entity number is unchanged.
+		if ( hint && hint->parent == parent && hint->handle == tikihandle &&
+		     hint->tagnum == tagnum && !memcmp( &hint->pose, parent, sizeof(*parent) ) ) {
+			or = hint->orientation;
+#ifdef ALICE_VITA_VERIFY_TAGS
+			static unsigned reused;
+			orientation_t ref = cgi.Tag_LerpedOrientation( tikihandle, parent, tagnum );
+			if ( memcmp( &ref, &or, sizeof(or) ) || memcmp( &hint->pose, parent, sizeof(*parent) ) )
+				cgi.Error( ERR_DROP, "Attachment orientation mismatch %d %d", tikihandle, tagnum );
+			if ( !( ++reused & 1023u ) ) cgi.Printf( "TAG PROOF: count=%u\n", reused );
+#endif
+		} else
+#endif
+		{
+			or = cgi.Tag_LerpedOrientation( tikihandle, parent, tagnum );
+		}
 	} else {
 		//FIXME
 		// doesn't handle torso animations
@@ -535,7 +552,15 @@ void CG_AttachEntity( refEntity_t *entity, refEntity_t *parent, int tikihandle, 
 	VectorCopy( parent->lightingOrigin, entity->lightingOrigin );
 }
 
+void CG_AttachEntity( refEntity_t *entity, refEntity_t *parent, int tikihandle, int tagnum, qboolean use_angles, vec3_t attach_offset ) {
+	CG_AttachEntityHinted( entity, parent, tikihandle, tagnum, use_angles, attach_offset, NULL );
+}
+
 void CG_ModelAnim( centity_t *cent ) {
+	CG_ModelAnimHinted( cent, NULL );
+}
+
+void CG_ModelAnimHinted( centity_t *cent, const cgTagHint_t *hint ) {
 	entityState_t *s1;
 	refEntity_t    model;
 	int            thandle;
@@ -890,7 +915,7 @@ void CG_ModelAnim( centity_t *cent ) {
 		}
 
 		tikihandle = cgi.TIKI_GetHandle( parent->hModel );
-		CG_AttachEntity( &model, parent, tikihandle, s1->tag_num & TAG_MASK, s1->attach_use_angles, s1->attach_offset );
+		CG_AttachEntityHinted( &model, parent, tikihandle, s1->tag_num & TAG_MASK, s1->attach_use_angles, s1->attach_offset, hint );
 
 		if ( s1->loopSound ) {
 			cgi.S_AddLoopingSound( model.origin, vec3_origin, cgs.sound_precache[s1->loopSound], s1->loopSoundVolume, s1->loopSoundMinDist );

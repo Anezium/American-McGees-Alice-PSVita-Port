@@ -460,6 +460,18 @@ extern "C" {
 //
 // cg_modelanim.cpp
 //
+// One parent pose, private to the current CG_AddCEntity call. No stored
+// pointer to a previous frame, nor any reuse across resets or errors.
+typedef struct cgTagHint_s cgTagHint_t;
+#ifdef ALICE_VITA
+struct cgTagHint_s {
+	const refEntity_t *parent;
+	int handle, tagnum;
+	refEntity_t pose;
+	orientation_t orientation;
+};
+#endif
+void CG_ModelAnimHinted( centity_t *cent, const cgTagHint_t *hint );
 void CG_ModelAnim( centity_t *cent );
 void CG_ClearModelAnimation( int tikihandle, animstate_t *state, int animationNumber, int time, vec3_t origin, int entnum );
 void CG_AttachEntity( refEntity_t *entity, refEntity_t *parent, int tikihandle, int tagnum, qboolean use_angles, vec3_t attach_offset );

@@ -58,7 +58,7 @@ $(BUILD)/hardware/runtime.o: runtime.c gxm.mk
 # client module. The ordinary cgame.o still exports only GetCGameAPI.
 cg_trace := CG_ProcessSnapshots CG_PredictPlayerState CG_AddPacketEntities \
   CG_AddTempModels CG_AddMarks CG_AddBeams CG_Trace CG_PointContents \
-  CG_ModelAnim CG_Emitter CG_Splash CG_UpdateEntity CG_Rope
+  CG_ModelAnim CG_ModelAnimHinted CG_Emitter CG_Splash CG_UpdateEntity CG_Rope
 $(BUILD)/hardware/cgame.o: $(cg) gxm.mk ../vs2026/cgamex86.vcxproj
 	@mkdir -p $(@D)
 	$(LD) -r --force-group-allocation $(addprefix --wrap=,$(cg_trace)) -o $@.tmp $(cg)

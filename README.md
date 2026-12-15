@@ -4,6 +4,10 @@ A reconstruction of the source code of American McGee's Alice, decompiled from t
 
 The goal is to preserve the game and let the community study, fix and mod its code.
 
+The [PlayStation Vita port](vita/README.md) runs this engine, client and game
+on the handheld using native GXM at 960 × 544. See the port notes for private
+game data, controls, build instructions and test coverage.
+
 ## How It Was Rebuilt
 
 The code was reconstructed from the 2011 binaries. The files, names and layout follow the original source tree as closely as possible, so it reads like the game's own code. This was made possible by:

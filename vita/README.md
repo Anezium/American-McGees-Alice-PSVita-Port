@@ -1,8 +1,58 @@
-# Vita development port
+# Alice on PlayStation Vita
 
-This ports the existing source at `5c71707`. The engine VPK runs the real
-client, local server and game modules. It is an emulator-tested development
-build, not a release. No hardware connection is needed for these checks.
+This development port uses the reconstructed PC engine at `5c71707`. The local
+server, cgame and fgame run in one native ARM application. The GXM renderer
+draws the live game at **960 × 544**. The Linux tests need no console.
+
+## Play
+
+Install **`vita/build/gxm.vpk`** (`ALDCP0002`). Keep the original PC files.
+The VPK includes the executable, application metadata and license. Supply
+your own data from the 2011 PC release with the English interface.
+
+From the repository root, choose a **new output folder**. The staging tool
+refuses an existing folder and verifies the copied files by SHA-256.
+
+```sh
+python3 vita/stage_data.py "/path/to/PC/base" ./private/alice-decomp
+```
+
+Copy the resulting `alice-decomp` directory to `ux0:data/`. Check that
+`ux0:data/alice-decomp/base/pak0.pk3` exists. If all six archives are
+already under `ux0:data/alice/base`, use the smaller staging command instead.
+
+```sh
+python3 vita/stage_data.py "/path/to/PC/base" ./private/alice-decomp --reuse-packs
+```
+
+This second mode stages only the 28 loose UI and configuration files. The
+engine searches the shared directory for assets only when its own
+`base/pak0.pk3` is absent. Avoid partial sets of packs. Save slots, settings,
+logs and generated navigation data belong to `ux0:data/alice-decomp`. Keep
+that folder private and back it up before updating. The Rust port's saves
+are separate. The hardware test executable in `build/hardware` is only for a
+controlled benchmark.
+
+The normal startup requests **444 MHz ARM, 222 MHz bus, 222 MHz GPU and
+166 MHz crossbar** for this process. Check `CLOCKS: phase=startup` in
+`engine.log` for the effective settings. An external clock override can
+change the result. Gameplay targets one frame per two refreshes by default.
+Hold **R while launching** to request one frame per refresh for that session.
+Release R after startup. This leaves the saved frame cap and movie clock
+untouched. The higher rate varies considerably by scene.
+
+| Action | Default control |
+|---|---|
+| Move, walk or run | Left stick, with a radial dead zone and a run threshold |
+| Look | Right stick |
+| Jump, ascend / descend | Cross / Circle |
+| Interact | Square |
+| Primary / alternate action | R / L |
+| Previous / next item | D-pad left / right |
+| Cheshire Cat / inventory | D-pad up / down |
+| Camera look / pause | Select / Start |
+| Menu navigation | D-pad, Cross to confirm, Circle to go back |
+| Skip a skippable scene / continue after death | Triangle |
 
 ## Reproduce
 
@@ -11,11 +61,13 @@ with GCC 15.2.0), vitaGL, vitaShaRK, SceShaccCgExt and mathneon:
 
 ```sh
 export VITASDK="$HOME/vitasdk"
-make -C vita -j6 check game gxm
+make -C vita -j6 host-check check gxm
+python3 -B -m unittest discover -s vita -p '*_test.py'
 ```
 
-For the runtime test use the SDL frontend of Vita3K, Python 3, Vulkan and
-`xvfb-run`. Point `VITA3K` to an absolute executable path. On alice-gates:
+For runtime tests use the SDL frontend of Vita3K, Python 3, Vulkan and
+`xvfb-run`. Point `VITA3K` to an absolute executable path. One WSL setup uses
+the following environment.
 
 ```sh
 export VITA3K="$HOME/wemino-gxm-2601213/AppDir/AppRun"
@@ -25,8 +77,11 @@ bash vita/smoke.sh
 # Native GXM: local data, no guest shader compiler.
 export ALICE_BASE=/mnt/e/alice-host/alice1-ref/bin/base
 BOOT_MAP=hatter1 BOOT_TIMEOUT=180 bash vita/smoke.sh gxm
+python3 vita/campaign.py --jobs 2 --vpk vita/build/gxm.vpk --out /tmp/alice-private-qa
+python3 vita/music/check.py
 
 # Reference only: vitaGL requires a guest shader compiler.
+make -C vita -j6 game
 export SHACCCG="$HOME/wemino-gxm-2601213/fs/ur0/data/libshacccg.suprx"
 bash vita/boot.sh
 BOOT_MAP=gvillage BOOT_TIMEOUT=150 bash vita/boot.sh
@@ -79,13 +134,15 @@ come from the local GPL-2.0-only wemino-gxm prototype at `b5579bb`.
 The build embeds the precompiled GXP files, not the Cg text. Shader edits
 require recompilation before packaging. No scene dumps are used.
 
-The 12 MiB stream is fenced at presentation. The 88 MiB texture pool reuses
-pages only after the last referencing scene finishes. This first path uses
-linear base-level filtering, modulation and a subset of alpha comparisons.
-Multi-texture cutouts have a fixed 0.5 threshold. Extended texture combiners,
-fixed-function fog, stencil shadows, user clip planes, scissor, debug lines
-and synchronous framebuffer readback are not implemented. Long sessions,
-map transitions and worst-case memory usage still need qualification.
+The submission worker issues the frame's ordered draw packets on a second
+core. It drains before the scene ends. The 12 MiB stream and retired texture
+pages wait for GPU completion before reuse. The texture allocator has an
+88 MiB pool and up to 16 MiB of overflow storage. It supports mip chains,
+alpha comparisons after modulation, linear distance fog and depth bias.
+The save path takes a private copy of a completed frame for thumbnails.
+Desktop debug states, user clip planes, scissor, stencil shadows, extended
+combiners and general-purpose pixel readback remain incomplete. Inspect
+mirrors, fog, sky and flares on the target when changing the renderer.
 
 The native map test requires multiple completed presents with indexed,
 textured perspective draws after the first active snapshot. `ten_ms` is
@@ -94,21 +151,46 @@ the engine cap and emulator overhead, not GPU time. Optional `CAPTURE_AT=45`
 writes one private `display.png` in the ignored run directory once at least
 45 snapshots and a non-flat frame are observed. Leave it unset for timing.
 
+## Hardware testing
+
+`make -C vita -j6 gxm-device` builds an instrumented SELF with a separate
+entry point and scripted controller input. The test target can start on a
+map by name, walk routes, exercise the Hatter and Jabberwock fights or run
+a save and reload. It records display callbacks and effective clocks. It
+shares the engine and renderer with the normal package. Keep test data and
+logs isolated. The normal VPK starts at the title screen.
+
+Use the following commands on logs retrieved from the test build.
+
+```sh
+python3 vita/measure.py --require-clocks run/engine.log
+python3 vita/qualify.py --pack "$ALICE_BASE/pak0.pk3" --samples samples.json \
+    run30*/engine.log run60*/engine.log > coverage.csv
+```
+
+The second command requires exactly one input window at each target per
+map in the local archive. It reports the opening separately from the
+20-second measurement, preserves deaths, cutscenes and map changes, and
+counts the physical refresh intervals between frames. Each map starts
+directly, so equipment and world state can differ from a campaign save.
+The 39-visit loading exercise includes three revisits in a single process.
+These checks do not certify every puzzle, transition or fight in the game.
+
 ## Boundaries
 
 The linker resolves each module's COMDATs before localizing all definitions
 except its API entry point. This isolates its class and event registries, but
 unloading a static module does not reset its storage or rerun constructors.
-Map changes still need lifecycle tests. Game code uses 32-bit enums because
+The travel test exercises repeated starts and shutdowns. Game code uses 32-bit enums because
 the SDK default truncates some animation flags stored in `qboolean`. The SDK
 objects use variable-width enums; the resulting linker warning is expected.
 Audit any SDK structs containing enums before passing them across that boundary.
 
-The default data root is `ux0:data/alice-decomp`, separate from the Rust port.
-Both graphics targets render at 960x544. The loading screen uses a clear instead of embedded
-PC art. Debug stipple, desktop launch, external networking and PC achievements
-are unavailable. The audio thread consumes stereo PCM from the software WAV
-mixer at 48 kHz; MP3, streamed music and cinematic audio are not implemented.
-The port maps pad state to key and mouse events. Pad feel, menus, saves,
-sleep/resume, full campaign, audio quality and hardware performance still
-need verification.
+The audio thread mixes WAV effects, music and cinematic sound at 48 kHz.
+The MP3 decoder is [minimp3](third_party/minimp3), with its license included.
+The SD-card files are read outside the audio callback. The PC startup movie
+is skipped. Some optional assets and dialogue lip files are missing from the
+tested data. Vita3K can return black thumbnails from guest display memory.
+Check an actual handheld when verifying these. Desktop launch, external
+networking and PC achievements are unavailable. Long play sessions,
+suspend/resume and end-to-end progression still need hands-on testing.

@@ -71,6 +71,36 @@ void CMod_LoadShaders( gamelump_t *l ) {
 CMod_LoadSubmodels
 =================
 */
+#ifdef ALICE_VITA
+// Only use a bound proven by the six planes the trace clips against.
+// Curved meshes and other plane layouts keep the full trace.
+static void CM_VitaBoundModel( cmodel_t *model ) {
+	const cLeaf_t *leaf = &model->leaf;
+	model->traceBounded = 0;
+	if ( !leaf->numLeafBrushes ) return;
+	for ( int i = 0; i < leaf->numLeafSurfaces; ++i ) {
+		if ( cm.surfaces[cm.leafsurfaces[leaf->firstLeafSurface + i]] ) return;
+	}
+	for ( int i = 0; i < leaf->numLeafBrushes; ++i ) {
+		const cbrush_t *brush = cm.brushes + cm.leafbrushes[leaf->firstLeafBrush + i];
+		if ( brush->numsides < 6 ) return;
+		for ( int j = 0; j < 6; ++j ) {
+			const cplane_t *plane = brush->sides[j].plane;
+			for ( int k = 0; k < 3; ++k ) {
+				if ( plane->normal[k] != ( k == j / 2 ? (j & 1 ? 1 : -1) : 0 ) ) return;
+			}
+		}
+		for ( int k = 0; k < 3; ++k ) {
+			float lo = brush->bounds[0][k], hi = brush->bounds[1][k];
+			if ( !( lo >= -65536 && hi <= 65536 && lo <= hi ) ) return;
+			if ( !i || lo < model->traceMin[k] ) model->traceMin[k] = lo;
+			if ( !i || hi > model->traceMax[k] ) model->traceMax[k] = hi;
+		}
+	}
+	model->traceBounded = 1;
+}
+#endif
+
 void CMod_LoadSubmodels( gamelump_t *l ) {
 	dmodel_t	*in;
 	cmodel_t	*out;
@@ -132,6 +162,9 @@ void CMod_LoadSubmodels( gamelump_t *l ) {
 		} else {
 			out->leaf.firstLeafSurface = -1;
 		}
+#ifdef ALICE_VITA
+		CM_VitaBoundModel( out );
+#endif
 	}
 }
 
@@ -737,6 +770,11 @@ clipHandle_t CM_TempBoxModel( const vec3_t mins, const vec3_t maxs, int contents
 	VectorCopy( mins, box_brush->bounds[0] );
 	VectorCopy( maxs, box_brush->bounds[1] );
 	box_brush->contents = contents;
+#ifdef ALICE_VITA
+	VectorCopy( mins, box_model.traceMin );
+	VectorCopy( maxs, box_model.traceMax );
+	box_model.traceBounded = 1;
+#endif
 
 	return BOX_MODEL_HANDLE;
 }

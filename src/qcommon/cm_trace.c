@@ -768,6 +768,10 @@ void CM_TransformedBoxTrace( trace_t *results, const vec3_t start, const vec3_t 
 	VectorSubtract( start_l, origin, start_l );
 	VectorSubtract( end_l, origin, end_l );
 
+#ifdef ALICE_VITA
+	cmodel_t *local = CM_ClipHandleToModel( model );
+#endif
+
 	// rotate start and end into the models frame of reference
 	if ( model != BOX_MODEL_HANDLE &&
 		(angles[0] || angles[1] || angles[2]) ) {
@@ -790,7 +794,20 @@ void CM_TransformedBoxTrace( trace_t *results, const vec3_t start, const vec3_t 
 		//		 the bounding box or the bmodel because that would make all the brush
 		//		 bevels invalid.
 		//		 However this is correct for capsules since a capsule itself is rotated too.
+#ifdef ALICE_VITA
+		// Moving models are queried many times between pose updates.
+		// Keep the full input bits, including signed zeros.
+		if ( !local->haveAxis || memcmp( angles, local->lastAngles, sizeof(vec3_t) ) ) {
+			VectorCopy( angles, local->lastAngles );
+			AngleVectors( angles, local->lastAxis[0], local->lastAxis[1], local->lastAxis[2] );
+			local->haveAxis = 1;
+		}
+		VectorCopy( local->lastAxis[0], forward );
+		VectorCopy( local->lastAxis[1], left );
+		VectorCopy( local->lastAxis[2], up );
+#else
 		AngleVectors( angles, forward, left, up );
+#endif
 
 		VectorCopy( start_l, temp );
 		start_l[0] = DotProduct( temp, forward );
@@ -812,7 +829,42 @@ void CM_TransformedBoxTrace( trace_t *results, const vec3_t start, const vec3_t 
 	}
 
 	// sweep the box through the model
+#ifdef ALICE_VITA
+	if ( model && local->traceBounded ) {
+		for ( i = 0; i < 3; ++i ) {
+			float extent = symetricSize[1][i];
+			// Only skip when recentering in CM_BoxTrace is exact. Keep
+			// the unrotated box for position tests and include both
+			// rotated capsule endpoints for sweeps.
+			if ( extent != -symetricSize[0][i] || extent < 0 ) continue;
+			if ( cylinder ) {
+				float cap = sphere.radius + fabsf( sphere.offset[i] );
+				if ( cap > extent ) extent = cap;
+			}
+			if ( extent > 65536 ) continue;
+			// One full unit covers the 1/8-unit clip epsilon as well
+			// as float rounding at the largest supported local extent.
+			float lo = local->traceMin[i] - extent - 1;
+			float hi = local->traceMax[i] + extent + 1;
+			if ( ( start_l[i] < lo && end_l[i] < lo ) ||
+			     ( start_l[i] > hi && end_l[i] > hi ) ) {
+#ifdef ALICE_VITA_VERIFY_TRACES
+				CM_BoxTrace( &trace, start_l, end_l, symetricSize[0], symetricSize[1], model, brushmask, cylinder );
+				if ( trace.startsolid || trace.allsolid || trace.fraction != 1 || trace.contents ) {
+					Com_Error( ERR_FATAL, "Vita bound missed model %d on axis %d", model, i );
+				}
+#endif
+				Com_Memset( &trace, 0, sizeof( trace ) );
+				trace.fraction = 1;
+				goto finishTrace;
+			}
+		}
+	}
+#endif
 	CM_BoxTrace( &trace, start_l, end_l, symetricSize[0], symetricSize[1], model, brushmask, cylinder );
+#ifdef ALICE_VITA
+finishTrace:
+#endif
 	sphere.use = qfalse;
 
 	// if the bmodel was rotated and there was a collision

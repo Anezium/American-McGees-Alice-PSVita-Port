@@ -27,6 +27,13 @@ typedef struct {
 typedef struct cmodel_s {
 	vec3_t		mins, maxs;
 	cLeaf_t		leaf;			// submodels don't reference the main tree
+#ifdef ALICE_VITA
+	// Collision planes may extend beyond the display model's bounds.
+	vec3_t		traceMin, traceMax;
+	int			traceBounded;
+	vec3_t		lastAngles, lastAxis[3];
+	int			haveAxis;
+#endif
 } cmodel_t;
 
 typedef struct {

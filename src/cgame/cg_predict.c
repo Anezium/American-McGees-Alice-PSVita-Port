@@ -419,6 +419,14 @@ int CG_PointContents( const vec3_t point, int passEntityNum ) {
 CG_PlayerPointContents
 ================
 */
+#ifdef ALICE_VITA
+static struct {
+	const snapshot_t *snap;
+	int count;
+	unsigned short index[MAX_ENTITIES_IN_SNAPSHOT];
+} cg_moveWater;
+#endif
+
 static int CG_PlayerPointContents( const vec3_t point, int passEntityNum ) {
 	int            i;
 	snapshot_t    *snap;
@@ -434,12 +442,33 @@ static int CG_PlayerPointContents( const vec3_t point, int passEntityNum ) {
 		snap = cg.snap;
 	}
 
+#ifdef ALICE_VITA
+	// One prediction replays multiple commands over the same snapshots.
+	// Record eligible indices on demand. A camera/teleport change can
+	// select a different snapshot, even during the same prediction.
+	if ( cg_moveWater.snap != snap ) {
+		cg_moveWater.snap = snap;
+		cg_moveWater.count = 0;
+		for ( i = 0; i < snap->numEntities; i++ ) {
+			ent = &snap->entities[i];
+			int model = ent->modelindex;
+			if ( ent->solid || !model || model >= cgs.numInlineModels ) continue;
+			if ( model > 0 && cgs.inlineClips[model].valid &&
+			     !( cgs.inlineClips[model].contents & MASK_WATER ) ) continue;
+			cg_moveWater.index[cg_moveWater.count++] = i;
+		}
+	}
+	for ( i = 0; i < cg_moveWater.count; i++ ) {
+		ent = &snap->entities[cg_moveWater.index[i]];
+		if ( ent->number == passEntityNum ) continue;
+#else
 	for ( i = 0; i < snap->numEntities; i++ ) {
 		ent = &snap->entities[i];
 
 		if ( ent->number == passEntityNum || ent->solid || !ent->modelindex || ent->modelindex >= cgs.numInlineModels ) {
 			continue;
 		}
+#endif
 
 		cmodel = cgi.CM_InlineModel( ent->modelindex );
 		if ( !cmodel ) {
@@ -641,6 +670,10 @@ void CG_PredictPlayerState( void ) {
 	}
 
 	// prepare for pmove
+#ifdef ALICE_VITA
+	// The snapshot buffers may have been recycled since the last frame.
+	cg_moveWater.snap = NULL;
+#endif
 	cg_pmove.ps = &cg.predicted_player_state;
 	cg_pmove.trace = CG_PlayerTrace;
 	cg_pmove.pointcontents = CG_PlayerPointContents;

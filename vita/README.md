@@ -182,6 +182,12 @@ directly, so equipment and world state can differ from a campaign save.
 The 39-visit loading exercise includes three revisits in a single process.
 These checks do not certify every puzzle, transition or fight in the game.
 
+The device log also reports three times from the same tick, after pacing
+and before reading input. `submit_us` ends at scene submission, `ready_us`
+at the display callback before its waits and `scan_us` at the display
+refresh. The gap between submission and callback can include queued frames
+and scheduler delays. Use `vb` for the actual display cadence.
+
 To exercise the server's campaign transitions and automatic saves under
 Vita3K, run the following in a fresh emulator profile. The harness creates
 the profile on launch.

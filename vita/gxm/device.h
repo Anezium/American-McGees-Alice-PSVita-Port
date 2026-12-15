@@ -34,10 +34,11 @@ int gxm_pace(unsigned refreshes);
 #ifdef ALICE_DEVICE_TEST
 void gxm_texture_stats(unsigned *pages, unsigned *chains, unsigned *trimmed, unsigned *overflow);
 typedef struct {
-    unsigned scene_us, finish_us, queue_us, submission, idle_us, join_us, issued;
+    unsigned scene_us, finish_us, queue_us, submission, idle_us, join_us, issued, submit_us;
 } GxmTiming;
 extern GxmTiming gxm_last_timing;
 int gxm_drain_display(void);
 unsigned gxm_display_interval(unsigned submission);
 unsigned gxm_display_time(unsigned submission);
+unsigned gxm_display_ready(unsigned submission);
 #endif

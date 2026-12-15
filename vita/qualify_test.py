@@ -5,6 +5,7 @@ import tempfile
 import unittest
 import zipfile
 
+import measure
 import qualify
 
 
@@ -31,6 +32,20 @@ def fixture(target=30):
 
 
 class Tours(unittest.TestCase):
+    def test_device_callback_timestamps(self):
+        marker = "scan_us=33367 submit_us=20000 ready_us=24500"
+        line = "DEVICE: interval_us=33333"
+        log = fixture().replace(line, line + " " + marker)
+        path = Path("device.log")
+        row = measure.summarize_section(path, log, True)
+        self.assertEqual(row["callback_tail_ms"], 4.5)
+        self.assertEqual(row["p95_ready_ms"], 24.5)
+        self.assertNotIn("ready_ms", measure.summarize_section(path, fixture()))
+        for bad in ("", "submit_us=0 ready_us=123", "submit_us=400 ready_us=300 scan_us=401",
+                    "submit_us=400 ready_us=600 scan_us=500"):
+            with self.assertRaisesRegex(ValueError, "display timestamps"):
+                measure.summarize_section(path, log.replace(marker, bad, 1), True)
+
     def test_count_refreshes(self):
         slow = qualify.cadence([2, 1, 3, 3, 2, 4], 30)
         self.assertEqual(slow["early"], 1)

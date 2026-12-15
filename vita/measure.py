@@ -66,9 +66,16 @@ def summarize_section(path, text, require_clocks=False):
     if segment:
         result.update(segment=int(segment[1]), target=int(segment[2]), walk=int(segment[3]))
     for key in ("scene_us", "finish_us", "queue_us", "idle_us", "server_us", "front_us",
-                "backend_us", "pcm_us", "pack_us", "draw_us", "scan_us"):
+                "backend_us", "pcm_us", "pack_us", "draw_us", "scan_us", "submit_us", "ready_us"):
         if all(key in r for r in rows):
             result[key[:-3] + "_ms"] = statistics.mean(r[key] for r in rows) / 1000
+    if any("ready_us" in r or "submit_us" in r for r in rows):
+        if not all(0 < r.get("submit_us", 0) <= r.get("ready_us", 0) <= r.get("scan_us", 0) for r in rows):
+            raise ValueError(f"{path}: incomplete or unordered display timestamps")
+        # Includes previous work in flight and scheduler delays before the callback.
+        tail = [r["ready_us"] - r["submit_us"] for r in rows]
+        result.update(callback_tail_ms=statistics.mean(tail) / 1000,
+                      p95_ready_ms=percentile([r["ready_us"] for r in rows], .95) / 1000)
     counts = [r["vb"] for r in rows if "vb" in r]
     if counts:
         if len(counts) != len(rows) or min(counts) <= 0:

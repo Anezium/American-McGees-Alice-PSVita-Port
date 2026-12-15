@@ -108,7 +108,7 @@ static atomic_uint display_anchor;
 // Keep the full two-minute opening and the 20 s walk at 60 Hz. The
 // benchmark reads these only after the last callback in each segment.
 enum { DISPLAY_HISTORY = 9216 };
-static struct { unsigned submission, vcount, elapsed; } displayed[DISPLAY_HISTORY];
+static struct { unsigned submission, vcount, elapsed, ready; } displayed[DISPLAY_HISTORY];
 static uint64_t scene_start, frame_start;
 static unsigned wait_us, idle_us;
 GxmTiming gxm_last_timing;
@@ -130,6 +130,13 @@ unsigned gxm_display_interval(unsigned submission) {
 unsigned gxm_display_time(unsigned submission) {
     unsigned i = submission % DISPLAY_HISTORY;
     return displayed[i].submission == submission ? displayed[i].elapsed : 0;
+}
+
+// From the start of this tick to the callback, before the display waits.
+// Includes any queue backlog or scheduling delay. This is not a GPU timer.
+unsigned gxm_display_ready(unsigned submission) {
+    unsigned i = submission % DISPLAY_HISTORY;
+    return displayed[i].submission == submission ? displayed[i].ready : 0;
 }
 #endif
 
@@ -158,11 +165,13 @@ int gxm_pace(unsigned refreshes) {
         return 0;
     }
     g.frame_vcount = sceDisplayGetVcount();
-    g.start_us = sceKernelGetProcessTimeLow();
     g.pacing = refreshes;
 #ifdef ALICE_DEVICE_TEST
     frame_start = sceKernelGetProcessTimeWide();
+    g.start_us = (unsigned)frame_start;
     idle_us = frame_start - before;
+#else
+    g.start_us = sceKernelGetProcessTimeLow();
 #endif
     return 1;
 }
@@ -215,10 +224,17 @@ static void display(const void *payload) {
     // the next simulation tick relative to the actual flip instead.
     int rc = 0;
     unsigned now = sceDisplayGetVcount();
+    unsigned ready = 0;
     if (flip->paced == 2 && g.display_paced == 2) {
-        g.lead = pace_lead(g.lead, sceKernelGetProcessTimeLow() - flip->start_us);
+        ready = sceKernelGetProcessTimeLow() - flip->start_us;
+        g.lead = pace_lead(g.lead, ready);
         if (now == g.display_vcount) rc = sceDisplayWaitVblankStart();
-    } else g.lead = 0;
+    } else {
+        g.lead = 0;
+#ifdef ALICE_DEVICE_TEST
+        if (flip->paced) ready = sceKernelGetProcessTimeLow() - flip->start_us;
+#endif
+    }
     if (rc >= 0) rc = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
     if (rc >= 0) rc = sceDisplayWaitVblankStart();
     if (rc < 0) atomic_store(&display_error, rc);
@@ -230,6 +246,7 @@ static void display(const void *payload) {
 #ifdef ALICE_DEVICE_TEST
     unsigned slot = flip->submission % DISPLAY_HISTORY;
     displayed[slot].submission = flip->submission;
+    displayed[slot].ready = ready;
     displayed[slot].vcount = g.display_vcount;
     displayed[slot].elapsed = flip->frame_start ? sceKernelGetProcessTimeWide() - flip->frame_start : 0;
 #endif
@@ -650,6 +667,7 @@ int gxm_present(void) {
     TRY(sceGxmDisplayQueueAddEntry(g.frames[g.front].sync, f->sync, &flip));
 #ifdef ALICE_DEVICE_TEST
     gxm_last_timing.scene_us = submitted - scene_start;
+    gxm_last_timing.submit_us = flip.paced ? submitted - flip.frame_start : 0;
     gxm_last_timing.finish_us = wait_us;
     gxm_last_timing.queue_us = sceKernelGetProcessTimeWide() - submitted;
     gxm_last_timing.submission = g.serial;

@@ -1474,6 +1474,7 @@ void RB_CalcRotateTexCoords( float degsPerSecond, float *st )
 #ifdef ALICE_VITA
 #include "tr_vita_tiki.h"
 #include "tr_vita_skin.h"
+#include "tr_vita_face.h"
 #include "tr_vita_pose.h"
 #endif
 
@@ -1732,9 +1733,13 @@ void RB_TikiMesh( tiki_tess_data_t *tiki_tess ) {
 
 	if ( numVerts == surface->numVerts ) {
 		tessIndexes = tess.indexes + tess.numIndexes;
+#ifdef ALICE_VITA
+		R_VitaFaceIndices( tessIndexes, (const unsigned *)triangles, indexes, tess.numVertexes );
+#else
 		for ( i = 0 ; i < indexes ; i++ ) {
 			tessIndexes[ i ] = triangles[ i ] + tess.numVertexes;
 		}
+#endif
 		tess.numIndexes += indexes;
 	} else {
 		for ( i = 0 ; i < numVerts ; i++ ) {
@@ -2013,7 +2018,6 @@ static void CurvedPNTriangle( int lod, int baseIndex, int indexCount, int baseVe
 }
 
 #ifdef ALICE_VITA
-#include "tr_vita_face.h"
 #endif
 
 void RB_SkelMesh( skelSurface_t *surf ) {

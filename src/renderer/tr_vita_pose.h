@@ -18,7 +18,7 @@ typedef struct {
 
 static struct {
 	SceUID worker, gate, done;
-	int initialized, pending;
+	int initialized, pending, nextPose;
 	int count;
 	vitaRequest_t jobs[POSE_REQUESTS];
 	atomic_int available;
@@ -216,6 +216,7 @@ void RB_VitaQueueSkin( const drawSurf_t *surfs, int n, const drawSurfsCommand_t 
 	atomic_store_explicit( &prep.available, 0, memory_order_relaxed );
 	atomic_store_explicit( &prep.published, prep.count, memory_order_release );
 	if ( sceKernelSignalSema( prep.gate, 1 ) < 0 ) return;
+	prep.nextPose = 0;
 	prep.pending = 1;
 #ifdef ALICE_VITA_VERIFY_SKIN
 	prep.covering += used;
@@ -229,14 +230,37 @@ static int R_VitaReadPose( const skelVertex_t *v, const skelBoneCache_t *b, floa
 #endif
 	if ( prep.pending != 1 || count < 48 ) return 0;
 	int ready = atomic_load_explicit( &prep.available, memory_order_acquire );
-	for ( int i = 0; i < ready; ++i ) {
+	int i = prep.nextPose;
+	for ( int left = ready; left > 0; --left, ++i ) {
+		if ( i >= ready ) i = 0;
 		const vitaRequest_t *job = &prep.jobs[i];
 		if ( job->vertices != v || job->bones != b || job->count != count ||
 			 memcmp(&job->scale, &scale, sizeof(scale)) ) continue;
-		memcpy( xyz, prep.xyz + job->base, count * sizeof(*xyz) );
-		memcpy( normals, prep.normals + job->base, count * sizeof(*normals) );
-		const vec2_t (*src)[2] = prep.uv + job->base;
-		for ( int k = 0; k < count; ++k ) vst1_f32( uv[k][0], vld1_f32(src[k][0]) );
+		// Usually the next mesh is the very next pose in draw order.
+		// Duplicate keys have identical immutable sources in this view.
+		prep.nextPose = i + 1;
+		const vec4_t *p = prep.xyz + job->base;
+		const vec4_t *n = prep.normals + job->base;
+		const vec2_t (*st)[2] = prep.uv + job->base;
+		int k = 0;
+		// Copy two complete positions and normals; only the base texture
+		// coordinates belong to this mesh. Preserve the secondary UV.
+		for ( ; count - k >= 2; k += 2 ) {
+			float32x4_t p0 = vld1q_f32( p[k] ), p1 = vld1q_f32( p[k+1] );
+			float32x4_t n0 = vld1q_f32( n[k] ), n1 = vld1q_f32( n[k+1] );
+			float32x2_t t0 = vld1_f32( st[k][0] ), t1 = vld1_f32( st[k+1][0] );
+			vst1q_f32( xyz[k], p0 );
+			vst1q_f32( xyz[k+1], p1 );
+			vst1q_f32( normals[k], n0 );
+			vst1q_f32( normals[k+1], n1 );
+			vst1_f32( uv[k][0], t0 );
+			vst1_f32( uv[k+1][0], t1 );
+		}
+		if ( k < count ) {
+			vst1q_f32( xyz[k], vld1q_f32(p[k]) );
+			vst1q_f32( normals[k], vld1q_f32(n[k]) );
+			vst1_f32( uv[k][0], vld1_f32(st[k][0]) );
+		}
 #ifdef ALICE_VITA_VERIFY_SKIN
 		++prep.hits;
 		prep.recovered += count;

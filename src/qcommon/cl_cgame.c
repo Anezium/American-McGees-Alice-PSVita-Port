@@ -553,6 +553,15 @@ void CL_InitCGame( void ) {
 	if ( !Q_stricmp( cl.mapname, "maps/hatter2.bsp" ) ) {
 		re.RegisterModel( "models/w_eyestaff_blade.tik" );
 		re.RegisterModel( "models/altar_flash.tik" );
+		re.RegisterModel( "steam.spr" );
+	}
+	if ( !Q_stricmp( cl.mapname, "maps/garden1.bsp" ) )
+		re.RegisterModel( "models/fx_splashsmall.tik" );
+	if ( !Q_stricmp( cl.mapname, "maps/qlair.bsp" ) )
+		re.RegisterModel( "queenbeam2.spr" );
+	if ( !Q_stricmp( cl.mapname, "maps/tower2.bsp" ) ) {
+		re.RegisterModel( "meta.spr" );
+		re.RegisterModel( "acid_splat_decal.spr" );
 	}
 	if ( !Q_stricmp( cl.mapname, "maps/jlair2.bsp" ) ||
 	     !Q_stricmp( cl.mapname, "maps/grounds1.bsp" ) ) {

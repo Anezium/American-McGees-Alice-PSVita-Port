@@ -1429,6 +1429,7 @@ typedef struct { int pending, initialV, initialI; } vitaSuffix_t;
 extern vitaSuffix_t rbVitaSuffix;
 int RB_VitaWhiteBaseOnly( void );
 void RB_VitaCopyPending( void );
+void RB_VitaResolvePending( void );
 #endif
 
 void RB_StageIteratorGeneric( void );

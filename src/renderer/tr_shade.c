@@ -428,6 +428,12 @@ static int R_VitaWhitePass( const shaderStage_t *p ) {
 	       ( p->alphaGen == AGEN_IDENTITY || p->alphaGen == AGEN_SKIP );
 }
 
+static int R_VitaWhiteDetail( const shaderStage_t *stage ) {
+	const textureBundle_t *b = &stage->bundle[0];
+	return R_VitaWhitePass( stage ) && !stage->bundle[1].image[0] && b->image[0] &&
+	       b->tcGen == TCGEN_TEXTURE && b->numTexMods == 1 && b->texMods[0].type == TMOD_SCALE;
+}
+
 // Every stage must read the source geometry exclusively in DrawElements.
 // Generated UVs, per-vertex modulation, deformations, projections, fog and
 // debug overlays still need ordinary client arrays.
@@ -435,9 +441,14 @@ int RB_VitaWhiteBaseOnly( void ) {
 	if ( tess.currentStageIteratorFunc == RB_StageIteratorLightmappedMultitextureUnfogged )
 		return 1;
 	const shaderStage_t *p = tess.xstages[0];
-	return !tess.fogNum && tess.numPasses == 1 && p && !tess.xstages[1] &&
-	       R_VitaWhitePass(p) && DirectTexCoords(&p->bundle[0]) == 0 &&
-	       DirectTexCoords(&p->bundle[1]) == 1;
+	if ( tess.fogNum || !p || !R_VitaWhitePass(p) ||
+	     DirectTexCoords(&p->bundle[0]) != 0 || DirectTexCoords(&p->bundle[1]) != 1 )
+		return 0;
+	if ( tess.numPasses == 1 ) return !tess.xstages[1];
+	// On a hit, retain the suffix description until both independent
+	// cache lookups have succeeded. Neither pass reads mutable vertices.
+	return tess.numPasses == 2 && !p->isDetail && tess.xstages[1] &&
+	       !tess.xstages[2] && R_VitaWhiteDetail( tess.xstages[1] );
 }
 
 static void R_VitaBasePass( const shaderStage_t *stage ) {
@@ -448,8 +459,7 @@ static void R_VitaBasePass( const shaderStage_t *stage ) {
 	if ( tess.numPasses > 1 && tess.xstages[1] ) {
 		const shaderStage_t *next = tess.xstages[1];
 		const textureBundle_t *b = &next->bundle[0];
-		if ( R_VitaWhitePass(next) && !next->bundle[1].image[0] && b->image[0] &&
-		     b->tcGen == TCGEN_TEXTURE && b->numTexMods == 1 && b->texMods[0].type == TMOD_SCALE ) {
+		if ( R_VitaWhiteDetail( next ) ) {
 			rbVitaFaces.detail = 1;
 			memcpy( rbVitaFaces.scale, b->texMods[0].scale, sizeof(rbVitaFaces.scale) );
 		}
@@ -1182,6 +1192,12 @@ static qboolean ComputeFog( void ) {
 }
 
 #ifdef ALICE_VITA
+void RB_VitaResolvePending( void ) {
+	RB_VitaCopyPending();
+	if ( rbVitaFaces.pass == VITA_FACE_DETAIL )
+		ComputeTexCoords( tess.xstages[1] );
+}
+
 const glIndex_t *rbVitaStageIndexes;
 unsigned rbVitaStageVertices;
 #endif
@@ -1224,12 +1240,22 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 			continue;
 		}
 
-		ComputeColors( pStage );
-		ComputeTexCoords( pStage );
 #ifdef ALICE_VITA
-		if ( !stage ) R_VitaBasePass( pStage );
-		else if ( stage == 1 && rbVitaFaces.detail ) rbVitaFaces.pass = VITA_FACE_DETAIL;
+		if ( stage == 1 && rbVitaFaces.detail ) {
+			// Both passes use identical all-white colors. The first
+			// draw already filled the same scratch array. If its geometry
+			// was resident, generate scaled UVs only on a detail miss.
+			rbVitaFaces.pass = VITA_FACE_DETAIL;
+			if ( !rbVitaSuffix.pending ) ComputeTexCoords( pStage );
+		} else
 #endif
+		{
+			ComputeColors( pStage );
+			ComputeTexCoords( pStage );
+#ifdef ALICE_VITA
+			if ( !stage ) R_VitaBasePass( pStage );
+#endif
+		}
 
 		if ( !setArraysOnce ) {
 			qglEnableClientState( GL_COLOR_ARRAY );

@@ -432,7 +432,7 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
     int faces = rbVitaFaces.pass && src == tess.indexes && count == tess.numIndexes && R_VitaFaceOnly();
     unsigned hi;
     if (rbVitaSuffix.pending && (!faces || s.portalEnabled))
-        RB_VitaCopyPending();
+        RB_VitaResolvePending();
     if (repeat) hi = rbVitaStageVertices - 1;
     else if (faces && R_VitaFaceUsesLast()) hi = tess.numVertexes - 1;
     else hi = highest_index(src, count);
@@ -460,10 +460,11 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
         static unsigned fast, slow, moved;
         if (resident == 2) { ++fast; moved += tess.numVertexes - rbVitaSuffix.initialV; } else ++slow;
         if (!((fast+slow) % 4096)) ri.Printf(PRINT_ALL, "DEFER: hot=%u cold=%u vertices=%u\n", fast, slow, moved);
-        RB_VitaCopyPending();
+        RB_VitaResolvePending();
 #else
-        if (resident != 2) RB_VitaCopyPending();
-        else rbVitaSuffix.pending = 0;
+        if (resident != 2) RB_VitaResolvePending();
+        else if (rbVitaFaces.pass != VITA_FACE_BASE || !rbVitaFaces.detail)
+            rbVitaSuffix.pending = 0;
 #endif
     }
     if (!resident) stream(nv, count, stride, &v, &idx, repeat);

@@ -331,10 +331,12 @@ COMMAND(Clear, GLbitfield flags) {
 static GLenum get_error(void) { return GL_NO_ERROR; }
 __typeof__(qglGetError) qglGetError = get_error;
 COMMAND(GetIntegerv, GLenum name, GLint *out) { *out = name == GL_MAX_TEXTURE_SIZE ? 4096 : 0; }
-// No synchronous readback yet. Suppress occluded flares and return empty captures.
 COMMAND(ReadPixels, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, GLvoid *data) {
+    if (w <= 0 || h <= 0 || !data) return;
+    if (format == GL_RGB && type == GL_UNSIGNED_BYTE && !gxm_read_rgb(x, y, w, h, data)) return;
+    // The tiled depth and stencil surfaces are not directly CPU-readable.
     unsigned bytes = type == GL_FLOAT ? 4 : format == GL_RGB ? 3 : format == GL_RGBA ? 4 : 1;
-    if (w > 0 && h > 0) memset(data, 0, w*h*bytes);
+    memset(data, 0, (size_t)w*h*bytes);
 }
 // Fixed display target, linear sampling, and unsupported desktop/debug states.
 COMMAND(Finish, void) {}

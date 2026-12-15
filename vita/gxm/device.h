@@ -26,6 +26,7 @@ void gxm_delete(unsigned id);
 int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices);
 int gxm_draw(const Draw *draw);
 int gxm_present(void);
+int gxm_read_rgb(unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *dest);
 int gxm_pace(int active);
 #ifdef ALICE_DEVICE_TEST
 typedef struct {

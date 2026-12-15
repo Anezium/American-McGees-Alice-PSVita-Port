@@ -29,6 +29,7 @@ typedef struct {
 typedef struct {
     void *base;
     int paced;
+    unsigned started;
 #ifdef ALICE_DEVICE_TEST
     unsigned submission;
     uint64_t frame_start;
@@ -59,7 +60,7 @@ static struct {
     int pacing;
     unsigned frame_vcount;
     // Owned by the serial display callback until DisplayQueueFinish.
-    unsigned display_vcount;
+    unsigned display_vcount, early;
     int display_paced;
     SceGxmContext *ctx;
     SceGxmRenderTarget *target;
@@ -176,12 +177,18 @@ static void display(const void *payload) {
     fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
     fb.width = AG_WIDTH;
     fb.height = AG_HEIGHT;
-    // The CPU starts every other refresh. A late GPU frame must not be
-    // followed by a one-refresh flash if the next frame is ready early.
-    // Wait only on that edge. NEXTFRAME already accounts for one refresh.
+    // The CPU starts every other refresh. Absorb isolated misses without
+    // accumulating a permanent extra frame in the queue. NEXTFRAME already
+    // accounts for one refresh. After a run of early completions let the
+    // display reclaim one refresh rather than keeping the controls behind.
     int rc = 0;
-    if (flip->paced && g.display_paced && (unsigned)sceDisplayGetVcount() == g.display_vcount)
-        rc = sceDisplayWaitVblankStart();
+    unsigned now = sceDisplayGetVcount();
+    unsigned age = now - flip->started;
+    if (flip->paced && g.display_paced && age < 2) {
+        if (g.early < 8) ++g.early;
+        if (now == g.display_vcount && (!age || g.early < 8))
+            rc = sceDisplayWaitVblankStart();
+    } else g.early = 0;
     if (rc >= 0) rc = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
     if (rc >= 0) rc = sceDisplayWaitVblankStart();
     if (rc < 0) atomic_store(&display_error, rc);
@@ -489,7 +496,7 @@ int gxm_draw(const Draw *d) {
 int gxm_present(void) {
     TRY(begin_scene());
     Frame *f = &g.frames[g.back];
-    Flip flip = { .base=f->pixels, .paced=g.pacing };
+    Flip flip = { .base=f->pixels, .paced=g.pacing, .started=g.frame_vcount };
 #ifdef ALICE_DEVICE_TEST
     flip.submission = g.serial;
     flip.frame_start = frame_start;
@@ -512,6 +519,27 @@ int gxm_present(void) {
 #endif
     g.front = g.back;
     g.back = (g.back + 1) % SWAP_COUNT;
+    return 0;
+}
+
+// Read the last complete screen for save slots and screenshots. The
+// displayed buffer is never the target of an open scene. Capture is rare
+// and can afford a fence, unlike ordinary frames.
+int gxm_read_rgb(unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *dest) {
+    if (!g.initialized || !dest || x > AG_WIDTH || y > AG_HEIGHT ||
+        w > AG_WIDTH - x || h > AG_HEIGHT - y) return -1;
+    acquire_resources();
+    const uint32_t *frame = g.frames[g.front].pixels;
+    if (!frame) return -1;
+    for (unsigned j = 0; j < h; ++j) {
+        const uint32_t *row = frame + (AG_HEIGHT - 1 - y - j) * AG_WIDTH + x;
+        for (unsigned i = 0; i < w; ++i) {
+            uint32_t p = row[i];
+            *dest++ = p;
+            *dest++ = p >> 8;
+            *dest++ = p >> 16;
+        }
+    }
     return 0;
 }
 

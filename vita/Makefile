@@ -101,3 +101,6 @@ host-check:
 	done
 	$(HOST_CXX) $(HOST_FLAGS) -std=c++11 archive_test.cpp -o $(BUILD)/host/archive_test
 	$(BUILD)/host/archive_test
+	$(HOST_CC) $(HOST_FLAGS) -std=gnu99 -I../src -I../src/qcommon -ffunction-sections \
+	  -fdata-sections -Wl,--gc-sections light_trace_test.c -lm -o $(BUILD)/host/light_trace_test
+	$(BUILD)/host/light_trace_test

@@ -154,6 +154,9 @@ typedef struct {
 	float		radius;
 	int			contents;	// ored contents of the model tracing through
 	qboolean	isPoint;	// optimized case
+#ifdef ALICE_VITA
+	int		anyHit;		// static light queries only need fraction < 1
+#endif
 	trace_t		trace;		// returned from trace call
 } traceWork_t;
 

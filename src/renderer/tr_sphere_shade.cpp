@@ -1,5 +1,9 @@
 #include "tr_local.h"
 
+#ifdef ALICE_VITA
+extern "C" int CM_VitaLightBlocked( const vec3_t start, const vec3_t end );
+#endif
+
 void RB_Light_Sphere( unsigned char *colors );
 void RB_Light_Sphere_ExactDLights( unsigned char *colors );
 void RB_Light_FullbrightSphere( unsigned char *colors );
@@ -538,11 +542,12 @@ void R_Sphere_AddLight( spherel_t *thislight, bool lit ) {
 
 	// With no elapsed fade time either visibility result adds or subtracts
 	// zero from the same cached byte. The light's color still contributes.
-	if ( lit && thislight->needs_trace
 #ifdef ALICE_VITA
-	     && s_cachefade != 0
-#endif
-	) {
+	if ( lit && thislight->needs_trace && s_cachefade != 0 ) {
+		lit = !CM_VitaLightBlocked( backEnd.sphereOrigin, thislight->origin );
+	}
+#else
+	if ( lit && thislight->needs_trace ) {
 		trace_t trace;
 
 		ri.CM_BoxTrace( &trace, backEnd.sphereOrigin, thislight->origin, NULL, NULL, 0, CONTENTS_SOLID, qfalse );
@@ -550,6 +555,7 @@ void R_Sphere_AddLight( spherel_t *thislight, bool lit ) {
 			lit = false;
 		}
 	}
+#endif
 
 	visible = 1;
 	if ( thislight < &tr.sLights[tr.numSLights] ) {

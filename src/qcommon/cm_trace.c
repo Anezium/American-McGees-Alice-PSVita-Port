@@ -12,8 +12,15 @@ typedef struct {
 	trace_t hit;
 } worldRay_t;
 static worldRay_t worldRays[1024];
+// A light query cannot supply an impact plane or the closest fraction.
+// Keep its cache separate from gameplay, including verification builds.
+typedef struct {
+	vec3_t a, b;
+	int noCurves, result; // 0 empty, 1 clear, 2 blocked
+} lightRay_t;
+static lightRay_t lightRays[1024];
 #ifdef ALICE_VITA_VERIFY_TRACES
-static unsigned verifiedRays, verifiedBounds, verifiedBrushMisses;
+static unsigned verifiedRays, verifiedBounds, verifiedBrushMisses, verifiedLights;
 #endif
 
 void CM_ClearWorldRays( void ) {
@@ -23,18 +30,21 @@ void CM_ClearWorldRays( void ) {
 	verifiedRays = verifiedBounds = 0;
 	if ( verifiedBrushMisses ) Com_Printf( "CM PROOF: brushMisses=%u\n", verifiedBrushMisses );
 	verifiedBrushMisses = 0;
+	if ( verifiedLights ) Com_Printf( "CM PROOF: lights=%u\n", verifiedLights );
+	verifiedLights = 0;
 #endif
 	memset( worldRays, 0, sizeof(worldRays) );
+	memset( lightRays, 0, sizeof(lightRays) );
 }
 
-static worldRay_t *CM_WorldRaySlot( const float *a, const float *b, int mask ) {
+static unsigned CM_WorldRaySlot( const float *a, const float *b, int mask ) {
 	unsigned x[3], y[3];
 	memcpy( x, a, sizeof(x) );
 	memcpy( y, b, sizeof(y) );
 	unsigned h = x[0] * 73u + x[1] * 131u + x[2] * 199u +
 	             y[0] * 239u + y[1] * 281u + y[2] * 313u + (unsigned)mask;
 	h *= 2654435761u;
-	return &worldRays[h >> 22];
+	return h >> 22;
 }
 #endif
 
@@ -448,6 +458,44 @@ static inline int CM_VitaBrushMiss( const traceWork_t *tw, const cbrush_t *b ) {
 	}
 	return 0;
 }
+
+// Fraction-only specialization of the point path in CM_TraceThroughBrush.
+// The first six planes have been verified at load. Keep the original
+// epsilon, float subtractions and double division at grazing intersections.
+static int CM_LightHitsBrush( const traceWork_t *tw, const cbrush_t *b ) {
+	float enter = -1, leave = 1;
+	int outside = 0, exits = 0;
+	for ( int i = 0; i < b->numsides; ++i ) {
+		float d1, d2, f;
+		if ( i < 6 ) {
+			int axis = i >> 1;
+			float edge = b->bounds[i & 1][axis];
+			d1 = tw->start[axis] - edge;
+			d2 = tw->end[axis] - edge;
+			if ( !(i & 1) ) { d1 = -d1; d2 = -d2; }
+		} else {
+			const cplane_t *p = b->sides[i].plane;
+			d1 = DotProduct( tw->start, p->normal ) - p->dist;
+			d2 = DotProduct( tw->end, p->normal ) - p->dist;
+		}
+		if ( d1 > 0 ) {
+			if ( d2 >= SURFACE_CLIP_EPSILON || d2 >= d1 ) return 0;
+			outside = 1;
+		} else if ( d2 <= 0 ) continue;
+		if ( d2 > 0 ) exits = 1;
+		if ( d1 > d2 ) {
+			f = (d1 - SURFACE_CLIP_EPSILON) / (d1 - d2);
+			if ( f < 0 ) f = 0;
+			if ( f > enter ) enter = f;
+		} else {
+			f = (d1 + SURFACE_CLIP_EPSILON) / (d1 - d2);
+			if ( f < leave ) leave = f;
+		}
+		if ( outside && enter >= leave ) return 0;
+	}
+	// Starting inside while exiting marks startsolid but keeps fraction 1.
+	return outside ? enter > -1 && enter < leave : !exits;
+}
 #endif
 
 void CM_TraceToLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
@@ -482,8 +530,16 @@ void CM_TraceToLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 #endif
 			continue;
 		}
+		if ( tw->anyHit && b->axialBounds ) {
+			if ( !CM_LightHitsBrush( tw, b ) ) continue;
+			tw->trace.fraction = 0;
+			return;
+		}
 #endif
 		CM_TraceThroughBrush( tw, b );
+#ifdef ALICE_VITA
+		if ( tw->anyHit && tw->trace.fraction < 1 ) tw->trace.fraction = 0;
+#endif
 		if ( !tw->trace.fraction ) {
 			return;
 		}
@@ -506,6 +562,9 @@ void CM_TraceToLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 			}
 
 			CM_TraceThroughPatch( tw, patch );
+#ifdef ALICE_VITA
+			if ( tw->anyHit && tw->trace.fraction < 1 ) tw->trace.fraction = 0;
+#endif
 			if ( !tw->trace.fraction ) {
 				return;
 			}
@@ -650,7 +709,7 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 	worldRay_t *ray = NULL;
 	int hit = 0;
 	if ( !model && !mins && !maxs && !cylinder && !sphere.use && cm.numNodes ) {
-		ray = CM_WorldRaySlot( start, end, brushmask );
+		ray = &worldRays[CM_WorldRaySlot( start, end, brushmask )];
 		hit = ray->valid && ray->mask == brushmask && ray->noCurves == cm_noCurves->integer &&
 		      !memcmp( start, ray->a, sizeof(vec3_t) ) && !memcmp( end, ray->b, sizeof(vec3_t) );
 #ifndef ALICE_VITA_VERIFY_TRACES
@@ -820,6 +879,48 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 	sphere.use = qfalse;
 }
 
+#ifdef ALICE_VITA
+// Only the existence of an occluder is observable in the sphere light
+// fade. Use the same tree, leaf order, solid mask and curves as CM_BoxTrace.
+int CM_VitaLightBlocked( const vec3_t start, const vec3_t end ) {
+	trace_t ref;
+	if ( sphere.use || !cm.numNodes || VectorCompare( start, end ) ) {
+		CM_BoxTrace( &ref, start, end, NULL, NULL, 0, CONTENTS_SOLID, qfalse );
+		return ref.fraction < 1;
+	}
+	lightRay_t *ray = &lightRays[CM_WorldRaySlot( start, end, CONTENTS_SOLID )];
+	if ( !ray->result || ray->noCurves != cm_noCurves->integer ||
+	     memcmp( start, ray->a, sizeof(vec3_t) ) || memcmp( end, ray->b, sizeof(vec3_t) ) ) {
+		traceWork_t tw;
+		memset( &tw, 0, sizeof(tw) );
+		tw.trace.fraction = 1;
+		tw.contents = CONTENTS_SOLID;
+		tw.isPoint = qtrue;
+		tw.anyHit = 1;
+		for ( int i = 0; i < 3; ++i ) {
+			tw.start[i] = start[i];
+			tw.end[i] = end[i];
+			tw.bounds[0][i] = start[i] < end[i] ? start[i] : end[i];
+			tw.bounds[1][i] = start[i] < end[i] ? end[i] : start[i];
+		}
+		cm.checkcount++;
+		c_traces++;
+		CM_TraceThroughTree( &tw, 0, 0, 1, tw.start, tw.end );
+		VectorCopy( start, ray->a );
+		VectorCopy( end, ray->b );
+		ray->noCurves = cm_noCurves->integer;
+		ray->result = 1 + (tw.trace.fraction < 1);
+	}
+#ifdef ALICE_VITA_VERIFY_TRACES
+	CM_BoxTrace( &ref, start, end, NULL, NULL, 0, CONTENTS_SOLID, qfalse );
+	if ( (ref.fraction < 1) != (ray->result == 2) )
+		Com_Error( ERR_FATAL, "Vita light visibility diverged" );
+	++verifiedLights;
+#endif
+	return ray->result == 2;
+}
+#endif
+
 /*
 ==================
 CM_TransformedBoxTrace
@@ -837,7 +938,9 @@ void CM_TransformedBoxTrace( trace_t *results, const vec3_t start, const vec3_t 
 	qboolean	rotated;
 	vec3_t		offset;
 	vec3_t		symetricSize[2];
+#ifndef ALICE_VITA
 	vec3_t		forward, left, up;
+#endif
 	vec3_t		temp;
 	int			i;
 	float		halfwidth;
@@ -868,6 +971,11 @@ void CM_TransformedBoxTrace( trace_t *results, const vec3_t start, const vec3_t 
 
 #ifdef ALICE_VITA
 	cmodel_t *local = CM_ClipHandleToModel( model );
+	// The trace visits brushes only. The cached basis stays immutable
+	// until the next transformed trace, including the result rotation.
+	const float *forward = local->lastAxis[0];
+	const float *left = local->lastAxis[1];
+	const float *up = local->lastAxis[2];
 #endif
 
 	// rotate start and end into the models frame of reference
@@ -900,9 +1008,6 @@ void CM_TransformedBoxTrace( trace_t *results, const vec3_t start, const vec3_t 
 			AngleVectors( angles, local->lastAxis[0], local->lastAxis[1], local->lastAxis[2] );
 			local->haveAxis = 1;
 		}
-		VectorCopy( local->lastAxis[0], forward );
-		VectorCopy( local->lastAxis[1], left );
-		VectorCopy( local->lastAxis[2], up );
 #else
 		AngleVectors( angles, forward, left, up );
 #endif

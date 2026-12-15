@@ -577,6 +577,24 @@ static byte     colorArray[SHADER_MAX_VERTEXES][4];
 static byte     clipBits[SHADER_MAX_VERTEXES];
 static unsigned hitIndexes[SHADER_MAX_INDEXES];
 
+static inline int RB_DlightIndexes( int first, int indexLimit, int numIndexes ) {
+	for ( int i = first; i < indexLimit; i += 3 ) {
+		int a, b, c;
+
+		a = tess.indexes[i];
+		b = tess.indexes[i + 1];
+		c = tess.indexes[i + 2];
+		if ( clipBits[a] & clipBits[b] & clipBits[c] ) {
+			continue;
+		}
+		hitIndexes[numIndexes] = a;
+		hitIndexes[numIndexes + 1] = b;
+		hitIndexes[numIndexes + 2] = c;
+		numIndexes += 3;
+	}
+	return numIndexes;
+}
+
 /*
 ===================
 ProjectDlightTexture
@@ -624,7 +642,8 @@ static void ProjectDlightTexture( qboolean farplaneReady ) {
 
 		int vertexLimit = tess.numVertexes, indexLimit = tess.numIndexes;
 #if defined(ALICE_VITA) && !defined(ALICE_VITA_VERIFY_COLORS)
-		vertexLimit = R_VitaProjectPrefix( origin, radius, &indexLimit );
+		static vitaLightPlan_t plan;
+		vertexLimit = R_VitaProjectPrefix( origin, radius, &indexLimit, &plan );
 		backEnd.pc.c_dlightVertexes += tess.numVertexes - vertexLimit;
 		if ( !indexLimit ) continue;
 #endif
@@ -634,10 +653,15 @@ static void ProjectDlightTexture( qboolean farplaneReady ) {
 		static float testUV[SHADER_MAX_VERTEXES][2];
 		static byte testRGBA[SHADER_MAX_VERTEXES][4], testBits[SHADER_MAX_VERTEXES];
 		static unsigned tested;
-		int check = R_VitaProjectUV( origin, floatColor, radius, scale, testUV, testBits, vertexLimit );
+		int check = R_VitaProjectUV( origin, floatColor, radius, scale, testUV, testBits, 0, vertexLimit );
 		R_VitaProjectColors( origin, floatColor, radius, scale, testRGBA, check, NULL );
 #else
-		int projected = R_VitaProjectUV( origin, floatColor, radius, scale, texCoordsArray, clipBits, vertexLimit );
+		int projected, span = plan.count;
+		do {
+			const vitaLightSpan_t *r = span ? &plan.spans[--span] : NULL;
+			projected = R_VitaProjectUV( origin, floatColor, radius, scale, texCoordsArray, clipBits,
+			                             r ? r->firstVertex : 0, r ? r->endVertex : vertexLimit );
+		} while ( span );
 		i = projected;
 		backEnd.pc.c_dlightVertexes += i;
 		texCoords += i * 2;
@@ -729,20 +753,17 @@ static void ProjectDlightTexture( qboolean farplaneReady ) {
 		tested += check;
 #endif
 		// build a list of triangles that need light
-		numIndexes = 0;
-		for ( i = 0; i < indexLimit; i += 3 ) {
-			int a, b, c;
-
-			a = tess.indexes[i];
-			b = tess.indexes[i + 1];
-			c = tess.indexes[i + 2];
-			if ( clipBits[a] & clipBits[b] & clipBits[c] ) {
-				continue;
+#if defined(ALICE_VITA) && !defined(ALICE_VITA_VERIFY_COLORS)
+		if ( plan.count ) {
+			numIndexes = 0;
+			for ( int j = plan.count - 1; j >= 0; --j ) {
+				const vitaLightSpan_t *r = &plan.spans[j];
+				numIndexes = RB_DlightIndexes( r->firstIndex, r->endIndex, numIndexes );
 			}
-			hitIndexes[numIndexes] = a;
-			hitIndexes[numIndexes + 1] = b;
-			hitIndexes[numIndexes + 2] = c;
-			numIndexes += 3;
+		} else
+#endif
+		{
+			numIndexes = RB_DlightIndexes( 0, indexLimit, 0 );
 		}
 
 		if ( !numIndexes ) {

@@ -20,12 +20,12 @@ static inline uint32x4_t R_VitaUVClip( float32x4_t uv ) {
 // Process only complete groups. Both vectors are padded to four floats
 // in tess. Cortex-A9 VMLA rounds the product before the add.
 static __attribute__((noinline)) int R_VitaProjectUV( const vec3_t origin, const vec3_t light, float radius,
-                                                     float scale, float (*uv)[2], byte *bits, int count ) {
+                                                     float scale, float (*uv)[2], byte *bits, int first, int count ) {
 	if ( count < 4 || !(radius >= 0.0001f && radius <= 1e8f) ||
 	     !(fabsf(light[0]) <= 65536 && fabsf(light[1]) <= 65536 && fabsf(light[2]) <= 65536) )
 		return 0;
 	int i;
-	for ( i = 0; i + 4 <= count; i += 4 ) {
+	for ( i = first; i + 4 <= count; i += 4 ) {
 		float32x4x4_t n = vld4q_f32( tess.normal[i] );
 		float32x4x4_t p = vld4q_f32( tess.xyz[i] );
 		float32x4_t x = vsubq_f32( vdupq_n_f32(origin[0]), p.val[0] );

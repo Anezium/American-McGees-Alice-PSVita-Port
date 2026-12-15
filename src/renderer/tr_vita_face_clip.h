@@ -43,12 +43,30 @@ static inline unsigned R_VitaFaceProjection( const srfSurfaceFace_t *face ) {
 	       ((axis & 1u) << 7) | ((axis & 2u) << 14);
 }
 
-// Only trim a suffix. Every omitted triangle is entirely beyond the
-// light radius on an axis used by the projection. Thus |dist * (0.75/r)|
-// exceeds 0.5 by a large margin for all of its vertices. No surviving
-// index can refer to an omitted vertex. Keep the final SIMD group intact.
-static inline int R_VitaProjectPrefix( const float *origin, float radius, int *indexLimit ) {
+typedef struct {
+	int firstVertex, endVertex, firstIndex, endIndex;
+} vitaLightSpan_t;
+
+typedef struct {
+	// Two disjoint spans always have at least one rejected face between them.
+	vitaLightSpan_t spans[(VITA_FACE_LIMIT + 1) / 2];
+	int count;
+} vitaLightPlan_t;
+
+static inline int R_VitaProjectionMisses( const unsigned *axes, unsigned pack ) {
+	unsigned axis = ((pack >> 7) & 1) | ((pack >> 14) & 2);
+	// Subtract four independent bytes. No borrow can cross a lane.
+	unsigned d = axes[axis] - (pack & 0x7f7f7f7fu);
+	return (d & 0x80808080u) != 0x80808080u;
+}
+
+// Every omitted triangle is entirely beyond the light radius on an axis
+// used by the projection. Thus |dist * (0.75/r)| exceeds 0.5 by a large
+// margin for all of its vertices. A face's indices are local to it.
+// Keep the original SIMD groups and scalar tail, including mixed groups.
+static inline int R_VitaProjectPrefix( const float *origin, float radius, int *indexLimit, vitaLightPlan_t *plan ) {
 	int n = tess.numVertexes;
+	plan->count = 0;
 	if ( n < 8 || !R_VitaFaceOnly() || !(radius >= .0001f && radius <= 1e8f) ||
 	     !(tess.shader->needsNormal || tess.shader->needsLighting || tr.refdef.num_dlights) ) return n;
 	unsigned box[3];
@@ -58,16 +76,36 @@ static inline int R_VitaProjectPrefix( const float *origin, float radius, int *i
 	}
 	const unsigned axes[4] = { ~0u, box[1] | (box[2] << 16),
 	                           box[0] | (box[2] << 16), box[0] | (box[1] << 16) };
-	for ( int i = rbVitaFaces.count - 1; i >= 0; --i ) {
+	int i = rbVitaFaces.count - 1;
+	for ( ; i >= 0; --i ) {
 		const srfSurfaceFace_t *f = (const srfSurfaceFace_t *)rbVitaFaces.faces[i];
-		unsigned pack = f->vitaProjection;
-		unsigned axis = ((pack >> 7) & 1) | ((pack >> 14) & 2);
-		// Subtract four independent bytes. No borrow can cross a lane.
-		unsigned d = axes[axis] - (pack & 0x7f7f7f7fu);
-		if ( (d & 0x80808080u) == 0x80808080u ) break;
+		if ( !R_VitaProjectionMisses(axes, f->vitaProjection) ) break;
 		n -= f->numPoints;
 		*indexLimit -= f->numIndices;
 	}
-	n = (n + 3) & ~3;
-	return n < tess.numVertexes ? n : tess.numVertexes;
+	int prefix = (n + 3) & ~3;
+	if ( prefix > tess.numVertexes ) prefix = tess.numVertexes;
+	if ( n < 48 || i < 1 ) return prefix;
+
+	// Continue the reverse walk. Store spans in reverse order, coalescing
+	// short gaps to keep the vector loop contiguous. Never renumber vertices.
+	int at = *indexLimit;
+	vitaLightSpan_t *last = NULL;
+	for ( ; i >= 0; --i ) {
+		const srfSurfaceFace_t *f = (const srfSurfaceFace_t *)rbVitaFaces.faces[i];
+		int end = n, stop = at;
+		n -= f->numPoints;
+		at -= f->numIndices;
+		if ( last && R_VitaProjectionMisses(axes, f->vitaProjection) ) continue;
+		end = (end + 3) & ~3;
+		if ( !last || last->firstVertex - end >= 8 ) {
+			last = &plan->spans[plan->count++];
+			last->endVertex = end < prefix ? end : prefix;
+			last->endIndex = stop;
+		}
+		last->firstVertex = n & ~3;
+		last->firstIndex = at;
+	}
+	if ( plan->count == 1 && !last->firstVertex ) plan->count = 0;
+	return prefix;
 }

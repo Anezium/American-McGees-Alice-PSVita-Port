@@ -52,6 +52,16 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/pandemonium.bsp", "sound/character/cheshire_cat/appear.wav" },
 		{ "maps/pandemonium.bsp", "sound/character/cheshire_cat/vo/cat008.wav" },
 		{ "maps/pandemonium.bsp", "sound/character/cheshire_cat/disappear.wav" },
+		// The elder speaks just after the descent. The guards, pickup and
+		// landing are reached later, even when starting from an autosave.
+		{ "maps/pandemonium.bsp", "sound/character/gnome/elder/vo/go1001.wav" },
+		{ "maps/pandemonium.bsp", "sound/weapon/shared/spurt.wav" },
+		{ "maps/pandemonium.bsp", "sound/weapon/shared/gib1.wav" },
+		{ "maps/pandemonium.bsp", "sound/item/pickup.wav" },
+		{ "maps/pandemonium.bsp", "sound/character/shared/soft_land.wav" },
+		{ "maps/fortress1.bsp", "sound/character/airship/airshiploop.wav" },
+		{ "maps/fortress1.bsp", "sound/character/shared/soft_land.wav" },
+		{ "maps/fortress1.bsp", "sound/ambience/special/roomsplit.wav" },
 		{ "maps/wforest.bsp", "sound/character/shared/burned.wav" },
 		{ "maps/wforest.bsp", "sound/character/fireimp/step2.wav" },
 		{ "maps/skool1.bsp", "sound/character/cardguard/club/idle1.wav" },

@@ -1403,7 +1403,6 @@ typedef struct shaderCommands_s {
 extern shaderCommands_t tess;
 
 #ifdef ALICE_VITA
-void RB_VitaQueueSkin( const drawSurf_t *surfs, int n );
 void RB_VitaJoinSkin( void );
 void R_VitaWalkWorld( void );
 void RB_VitaQueueWorld( void );
@@ -1655,7 +1654,7 @@ RENDERER BACK END FUNCTIONS
 */
 
 void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs );
-void RB_RenderSpriteSurfList( drawSurf_t *drawSurfs, int numDrawSurfs );
+void RB_RenderSpriteSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, int prepared );
 void Set2DWindow( int x, int y, int w, int h, float left, float right, float bottom, float top, float n, float f );
 void RB_RenderThread( void );
 void RB_ExecuteRenderCommands( const void *data );
@@ -1692,6 +1691,14 @@ typedef struct {
 	drawSurf_t *drawSurfs;
 	int         numDrawSurfs;
 } drawSurfsCommand_t;
+
+#ifdef ALICE_VITA
+enum { VITA_SPRITE_LIMIT = 1024 };
+void RB_VitaQueueSkin( const drawSurf_t *surfs, int n, const drawSurfsCommand_t *sprites );
+int RB_VitaSpriteCount( const void *cmd );
+void RB_VitaProjectSprites( const drawSurfsCommand_t *cmd, int first, int end );
+int RB_VitaEmitSprite( refSprite_t *spr, int index );
+#endif
 
 typedef enum {
 	RC_END_OF_LIST,

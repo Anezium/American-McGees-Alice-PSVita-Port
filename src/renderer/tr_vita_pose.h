@@ -23,6 +23,8 @@ static struct {
 	vitaRequest_t jobs[POSE_REQUESTS];
 	atomic_int available;
 	atomic_int published;
+	const drawSurfsCommand_t *sprites;
+	atomic_int stopSprites, projected;
 	vec4_t xyz[POSE_LIMIT], normals[POSE_LIMIT];
 	vec2_t uv[POSE_LIMIT][2];
 #ifdef ALICE_VITA_VERIFY_SKIN
@@ -52,6 +54,19 @@ static int R_VitaPrepThread( SceSize size, void *unused ) {
 			}
 			atomic_store_explicit( &prep.available, i + 1, memory_order_release );
 		}
+		// Lower priority than the last mesh. Stop at a short block
+		// boundary when the main thread finishes drawing the world.
+		if ( n > 0 && prep.sprites ) {
+			int count = prep.sprites->numDrawSurfs;
+			if ( count > VITA_SPRITE_LIMIT ) count = VITA_SPRITE_LIMIT;
+			int i = 0;
+			while ( i < count && !atomic_load_explicit( &prep.stopSprites, memory_order_acquire ) ) {
+				int end = i + 8 < count ? i + 8 : count;
+				RB_VitaProjectSprites( prep.sprites, i, end );
+				i = end;
+			}
+			atomic_store_explicit( &prep.projected, i, memory_order_release );
+		}
 		if ( sceKernelSignalSema( prep.done, 1 ) < 0 ) return -1;
 	}
 }
@@ -73,6 +88,7 @@ static void R_VitaStartPrep( void ) {
 
 void RB_VitaJoinSkin( void ) {
 	if ( !prep.pending ) return;
+	if ( prep.pending == 1 ) atomic_store_explicit( &prep.stopSprites, 1, memory_order_release );
 	// A worker failure must not block a level transition indefinitely.
 	unsigned timeout = 10000000;
 	int wait = sceKernelWaitSema( prep.done, 1, &timeout );
@@ -117,8 +133,15 @@ void RB_VitaStopSkin( void ) {
 	prep.initialized = 0;
 }
 
-void RB_VitaQueueSkin( const drawSurf_t *surfs, int n ) {
+int RB_VitaSpriteCount( const void *cmd ) {
+	if ( cmd != prep.sprites ) return 0;
+	return atomic_exchange_explicit( &prep.projected, 0, memory_order_acquire );
+}
+
+void RB_VitaQueueSkin( const drawSurf_t *surfs, int n, const drawSurfsCommand_t *sprites ) {
 	RB_VitaJoinSkin();
+	prep.sprites = NULL;
+	atomic_store_explicit( &prep.projected, 0, memory_order_relaxed );
 	if ( r_showskel->integer || backEnd.refdef.num_entities < 1 ) return;
 	R_VitaStartPrep();
 	if ( prep.worker < 0 ) return;
@@ -150,6 +173,10 @@ void RB_VitaQueueSkin( const drawSurf_t *surfs, int n ) {
 		used += count;
 	}
 	if ( used < 256 ) return;
+	if ( sprites && sprites->numDrawSurfs >= 48 ) {
+		prep.sprites = sprites;
+		atomic_store_explicit( &prep.stopSprites, 0, memory_order_relaxed );
+	}
 	// Acquire the next immutable list in the worker. It publishes only a
 	// complete prefix, so the reader never touches a partial mesh.
 	atomic_store_explicit( &prep.available, 0, memory_order_relaxed );

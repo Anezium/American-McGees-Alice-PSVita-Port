@@ -779,7 +779,7 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	R_DrawLensFlares();
 }
 
-void RB_RenderSpriteSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
+void RB_RenderSpriteSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, int prepared ) {
 	shader_t		*shader, *oldShader;
 	int				fogNum, oldFogNum;
 	int				i;
@@ -816,6 +816,9 @@ void RB_RenderSpriteSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		backEnd.refdef.floatTime = originalTime - ( ( refSprite_t * )drawSurf->surface )->shaderTime;
 
 		// add the triangles for this surface
+#ifdef ALICE_VITA
+		if ( i < prepared && RB_VitaEmitSprite( drawSurf->surface, i ) ) continue;
+#endif
 		rb_surfaceTable[ *( surfaceType_t * )drawSurf->surface ]( drawSurf->surface );
 	}
 
@@ -848,7 +851,12 @@ const void	*RB_DrawSurfs( const void *data ) {
 	backEnd.viewParms = cmd->viewParms;
 
 #ifdef ALICE_VITA
-	RB_VitaQueueSkin( cmd->drawSurfs, cmd->numDrawSurfs );
+	// R_GetCommandBuffer always leaves the next command word (at least
+	// RC_END_OF_LIST) in the buffer. Do not look beyond that word unless
+	// the adjacent sprite command actually exists.
+	const drawSurfsCommand_t *next = cmd + 1;
+	RB_VitaQueueSkin( cmd->drawSurfs, cmd->numDrawSurfs,
+	                  *(const int *)next == RC_DRAW_SPRITE_SURFS ? next : NULL );
 #endif
 	RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
 #ifdef ALICE_VITA
@@ -858,7 +866,7 @@ const void	*RB_DrawSurfs( const void *data ) {
 	return (const void *)(cmd + 1);
 }
 
-const void	*RB_SpriteSurfs( const void *data ) {
+const void	*RB_SpriteSurfs( const void *data, int prepared ) {
 	const drawSurfsCommand_t	*cmd;
 
 	// finish any 2D drawing if needed
@@ -871,7 +879,7 @@ const void	*RB_SpriteSurfs( const void *data ) {
 	backEnd.refdef = cmd->refdef;
 	backEnd.viewParms = cmd->viewParms;
 
-	RB_RenderSpriteSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
+	RB_RenderSpriteSurfList( cmd->drawSurfs, cmd->numDrawSurfs, prepared );
 
 	return (const void *)(cmd + 1);
 }
@@ -1073,9 +1081,15 @@ void RB_ExecuteRenderCommands( const void *data ) {
 		switch ( *(const int *)data ) {
 		case RC_DRAW_SURFS:
 			data = RB_DrawSurfs( data );
+#ifdef ALICE_VITA
+			// A continuation is valid for this command pair only. A
+			// Com_Error or nested list cannot inherit the prefix.
+			if ( *(const int *)data == RC_DRAW_SPRITE_SURFS )
+				data = RB_SpriteSurfs( data, RB_VitaSpriteCount( data ) );
+#endif
 			break;
 		case RC_DRAW_SPRITE_SURFS:
-			data = RB_SpriteSurfs( data );
+			data = RB_SpriteSurfs( data, 0 );
 			break;
 		case RC_DRAW_BUFFER:
 			data = RB_DrawBuffer( data );

@@ -157,6 +157,49 @@ static void read_scenario( char map[MAX_QPATH] ) {
 	next_segment( map );
 }
 
+static const entityState_t *arena_actor( void ) {
+	for ( int i = 0; i < cl.snap.numEntities; ++i ) {
+		const entityState_t *actor = &cl.parseEntities[(cl.snap.parseEntitiesNum + i) & (MAX_PARSE_ENTITIES - 1)];
+		if ( actor->modelindex <= 0 || actor->modelindex >= MAX_MODELS ) continue;
+		const char *model = cl.gameState.stringData + cl.gameState.stringOffsets[CS_MODELS + actor->modelindex];
+		if ( strstr(model, bridge ? "c_madhatter" : "c_jabberwock") ) return actor;
+	}
+	return NULL;
+}
+
+static int stick_byte( float delta ) {
+	return delta <= -128 ? 0 : delta >= 127 ? 255 : (int)(128.5f + delta);
+}
+
+static int turn_stick( float degrees ) {
+	// Use a soft dead zone to avoid chasing the last usercmd in flight.
+	if ( fabsf(degrees) < 3 ) return 128;
+	return stick_byte( copysignf(24, degrees) + 4 * degrees );
+}
+
+static void face_opponent( SceCtrlData *pad ) {
+	// The path above the void is defined in the starting camera's axes.
+	// Convert the left stick into the current view before steering the
+	// right stick. The normal client still chooses turn speed and aim.
+	float yaw = cl.snap.ps.viewangles[YAW];
+	float angle = DEG2RAD(yaw - (bridge ? 90 : 0));
+	float cs = cosf(angle), sn = sinf(angle);
+	float side = pad->lx - 128, forward = 128 - pad->ly;
+	pad->lx = stick_byte( cs * side + sn * forward );
+	pad->ly = stick_byte( sn * side - cs * forward );
+	const entityState_t *actor = arena_actor();
+	if ( !actor || (bridge && actor->netorigin[2] > 315) ) return;
+	vec3_t to;
+	VectorSubtract( actor->netorigin, cl.snap.ps.origin, to );
+	float range = sqrtf(to[0]*to[0] + to[1]*to[1]);
+	if ( range < 20 ) return;
+	float desired = RAD2DEG(atan2f(to[1], to[0]));
+	pad->rx = turn_stick( AngleSubtract(yaw, desired) );
+	// Track the airborne target without swinging the camera on each jump.
+	float pitch = -RAD2DEG(atan2f(actor->netorigin[2] - (bridge ? 0 : 64), range));
+	pad->ry = turn_stick( AngleSubtract(pitch, cl.snap.ps.viewangles[PITCH]) );
+}
+
 // Feed the regular pad translation and local game commands. Never teleport
 // the player or write the camera, simulation clock or player state.
 void Vita_ExercisePad( SceCtrlData *pad ) {
@@ -212,6 +255,7 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 				if ( y > ny + 40 ) pad->lx = 255;
 			}
 		}
+		face_opponent( pad );
 		if ( elapsed % 1000 < 700 ) pad->buttons = SCE_CTRL_RTRIGGER;
 		if ( elapsed % (bridge ? 3700 : 2560) < 160 &&
 		     (bridge || (cl.snap.ps.origin[0] < -530 && cl.snap.ps.origin[0] > -1400)) )
@@ -284,15 +328,11 @@ static int measure_frame( void ) {
 		motion[motionCount].cut = cl.snap.ps.stats[STAT_CINEMATIC] & 1;
 		motion[motionCount].actorNum = -1;
 		if ( fight ) {
-			for ( int i = 0; i < cl.snap.numEntities; ++i ) {
-				const entityState_t *actor = &cl.parseEntities[(cl.snap.parseEntitiesNum + i) & (MAX_PARSE_ENTITIES - 1)];
-				if ( actor->modelindex <= 0 || actor->modelindex >= MAX_MODELS ) continue;
-				const char *model = cl.gameState.stringData + cl.gameState.stringOffsets[CS_MODELS + actor->modelindex];
-				if ( !strstr(model, bridge ? "c_madhatter" : "c_jabberwock") ) continue;
+			const entityState_t *actor = arena_actor();
+			if ( actor ) {
 				motion[motionCount].actorNum = actor->number;
 				motion[motionCount].anim = actor->anim;
 				VectorCopy( actor->netorigin, motion[motionCount].actor );
-				break;
 			}
 		}
 		++motionCount;

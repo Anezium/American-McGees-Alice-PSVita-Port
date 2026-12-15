@@ -400,6 +400,31 @@ void RB_BeginSurface( shader_t *shader, int fogNum ) {
 	}
 }
 
+#ifdef ALICE_VITA
+// The Vita renderer always submits indexed arrays. The original diffuse
+// and lightmap coordinates are already interleaved in the tessellator.
+// Generated coordinates and any modifier still require writable storage.
+static int DirectTexCoords( const textureBundle_t *bundle ) {
+	if ( !bundle->numTexMods && bundle->image[0] ) {
+		if ( bundle->tcGen == TCGEN_TEXTURE ) return 0;
+		if ( bundle->tcGen == TCGEN_LIGHTMAP ) return 1;
+	}
+	return -1;
+}
+#endif
+
+static void BindStageTexCoords( shaderCommands_t *input, int stage, int bundle ) {
+#ifdef ALICE_VITA
+	shaderStage_t *pass = input->xstages[stage];
+	int source = pass ? DirectTexCoords( &pass->bundle[bundle] ) : -1;
+	if ( source >= 0 ) {
+		qglTexCoordPointer( 2, GL_FLOAT, sizeof( input->texCoords[0] ), input->texCoords[0][source] );
+		return;
+	}
+#endif
+	qglTexCoordPointer( 2, GL_FLOAT, 0, input->svars.texcoords[bundle] );
+}
+
 /*
 ===================
 DrawMultitextured
@@ -420,7 +445,7 @@ static void DrawMultitextured( shaderCommands_t *input, int stage ) {
 	//
 	// base
 	//
-	qglTexCoordPointer( 2, GL_FLOAT, 0, input->svars.texcoords[0] );
+	BindStageTexCoords( input, stage, 0 );
 	R_BindAnimatedImage( &pStage->bundle[0] );
 
 	if ( pStage->stateBits & GLS_TEXENV_COMBINE4 ) {
@@ -487,7 +512,7 @@ static void DrawMultitextured( shaderCommands_t *input, int stage ) {
 		}
 	}
 
-	qglTexCoordPointer( 2, GL_FLOAT, 0, input->svars.texcoords[1] );
+	BindStageTexCoords( input, stage, 1 );
 
 	R_BindAnimatedImage( &pStage->bundle[1] );
 
@@ -809,6 +834,13 @@ static void ComputeColors( shaderStage_t *pStage ) {
 		RB_CalcAlphaFromOneMinusEntity( (unsigned char *)tess.svars.colors );
 		break;
 	case AGEN_VERTEX:
+#ifdef ALICE_VITA
+		// Both paths above copied the complete RGBA word.
+		if ( pStage->rgbGen == CGEN_EXACT_VERTEX ||
+		     ( pStage->rgbGen == CGEN_VERTEX && tess.vertexColorValid && tr.identityLight == 1 ) ) {
+			break;
+		}
+#endif
 		for ( i = 0; i < tess.numVertexes; i++ ) {
 			tess.svars.colors[i][3] = tess.vertexColors[i][3];
 		}
@@ -915,6 +947,9 @@ static void ComputeTexCoords( shaderStage_t *pStage ) {
 		if ( !pStage->bundle[b].image[0] ) {
 			return;
 		}
+#ifdef ALICE_VITA
+		if ( DirectTexCoords( &pStage->bundle[b] ) >= 0 ) continue;
+#endif
 
 		//
 		// generate the texture coordinates
@@ -1075,7 +1110,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input ) {
 			DrawMultitextured( input, stage );
 		} else {
 			if ( !setArraysOnce ) {
-				qglTexCoordPointer( 2, GL_FLOAT, 0, input->svars.texcoords[0] );
+				BindStageTexCoords( input, stage, 0 );
 			}
 
 			//
@@ -1156,7 +1191,7 @@ void RB_StageIteratorGeneric( void ) {
 		qglColorPointer( 4, GL_UNSIGNED_BYTE, 0, tess.svars.colors );
 
 		qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
-		qglTexCoordPointer( 2, GL_FLOAT, 0, tess.svars.texcoords[0] );
+		BindStageTexCoords( input, 0, 0 );
 	}
 
 	//

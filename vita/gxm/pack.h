@@ -37,10 +37,10 @@ static inline void stream_vertices(Vertex *out, unsigned n, const uint8_t *pos,
     // Keep the entire transfer on the vector unit for the engine's common
     // tessellation arrays. The unused second UV is still reproduced: the
     // adapter supplies a single current coordinate for disabled units.
-    if (padded && cs == 4 && !((uintptr_t)color & 3) && us == 8 && (ls == 8 || !ls)) {
+    if (padded && cs == 4 && !((uintptr_t)color & 3) && (us == 8 || us == 16)) {
         for (unsigned i = 0; i < n; ++i) {
             uint32x4_t h = vreinterpretq_u32_u8(vld1q_u8(pos + i * 16));
-            uint8x8_t st = vld1_u8(uv + i * 8);
+            uint8x8_t st = vld1_u8(uv + i * us);
             uint8x8_t lm = vld1_u8(light + i * ls);
             h = vld1q_lane_u32((const uint32_t *)color + i, h, 3);
             vst1q_u8((uint8_t *)&out[i], vreinterpretq_u8_u32(h));

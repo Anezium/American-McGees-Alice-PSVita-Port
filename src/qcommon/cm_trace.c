@@ -4,6 +4,7 @@ sphere_t	sphere;		// sphere for oriendted capsule collision
 
 #ifdef ALICE_VITA
 #include "cm_vita_tree.h"
+#include "cm_vita_motion.h"
 // A world query only sees the immutable BSP. Client and server entity
 // tests still run afterwards with their current poses. Never reuse an
 // externally oriented cylinder, transformed model or temporary hull
@@ -89,6 +90,7 @@ void CM_ClearWorldRays( void ) {
 		Com_Printf( "INLINE PROOF: checked=%u reused=%u\n", checkedInline, verifiedInline );
 	verifiedInline = checkedInline = 0;
 #endif
+	motion.warm = 0;
 	memset( worldRays, 0, sizeof(worldRays) );
 	memset( worldSweeps, 0, sizeof(worldSweeps) );
 	memset( inlineSweeps, 0, sizeof(inlineSweeps) );
@@ -574,9 +576,13 @@ void CM_TraceToLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 	cbrush_t	*b;
 	cPatch_t	*patch;
 
+	const int *brushIds = cm.leafbrushes, *surfaceIds = cm.leafsurfaces;
+#ifdef ALICE_VITA
+	if ( tw->useNodeBounds == CM_MOTION_TREE ) brushIds = surfaceIds = motion.indices;
+#endif
 	// trace line against all brushes in the leaf
 	for ( k = 0 ; k < leaf->numLeafBrushes ; k++ ) {
-		brushnum = cm.leafbrushes[leaf->firstLeafBrush+k];
+		brushnum = brushIds[leaf->firstLeafBrush+k];
 
 		b = &cm.brushes[brushnum];
 		if ( b->checkcount == cm.checkcount ) {
@@ -618,7 +624,7 @@ void CM_TraceToLeaf( traceWork_t *tw, cLeaf_t *leaf ) {
 	// trace line against all patches in the leaf
 	if ( !cm_noCurves->integer ) {
 		for ( k = 0 ; k < leaf->numLeafSurfaces ; k++ ) {
-			patch = cm.surfaces[ cm.leafsurfaces[ leaf->firstLeafSurface + k ] ];
+			patch = cm.surfaces[ surfaceIds[ leaf->firstLeafSurface + k ] ];
 			if ( !patch ) {
 				continue;
 			}
@@ -668,6 +674,18 @@ void CM_TraceThroughTree( traceWork_t *tw, int num, float p1f, float p2f, vec3_t
 		return;		// already hit something nearer
 	}
 
+#ifdef ALICE_VITA
+	if ( tw->useNodeBounds == CM_MOTION_TREE ) {
+		unsigned pending = CM_MotionPending( num ) & ~motion.seen;
+		if ( !pending ) return;
+		if ( num < 0 ) {
+			CM_TraceToLeaf( tw, &motion.leaf[-1-num] );
+			// A zero-fraction early out also ends the entire walk.
+			motion.seen |= pending & ~(1u << 31);
+			return;
+		}
+	}
+#endif
 	// if < 0, we are in a leaf node
 	if (num < 0) {
 		CM_TraceToLeaf( tw, &cm.leafs[-1-num] );
@@ -678,7 +696,11 @@ void CM_TraceThroughTree( traceWork_t *tw, int num, float p1f, float p2f, vec3_t
 	// find the point distances to the seperating plane
 	// and the offset for the size of the box
 	//
+#ifdef ALICE_VITA
+	node = ( tw->useNodeBounds == CM_MOTION_TREE ? motion.splits : cm.nodes ) + num;
+#else
 	node = cm.nodes + num;
+#endif
 	plane = node->plane;
 
 	// adjust the plane distance apropriately for mins/maxs
@@ -688,7 +710,7 @@ void CM_TraceThroughTree( traceWork_t *tw, int num, float p1f, float p2f, vec3_t
 		offset = tw->extents[plane->type];
 	} else {
 #ifdef ALICE_VITA
-		if ( tw->useNodeBounds && CM_VitaSeparate( &tw->query, &cm.traceBounds[num] ) ) {
+		if ( tw->useNodeBounds == 1 && CM_VitaSeparate( &tw->query, &cm.traceBounds[num] ) ) {
 #ifdef ALICE_VITA_VERIFY_TRACES
 			++skippedNodes;
 #endif
@@ -960,7 +982,11 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 				tw.useNodeBounds = 1;
 			}
 #endif
-			CM_TraceThroughTree( &tw, 0, 0, 1, tw.start, tw.end );
+			int root = 0;
+#ifdef ALICE_VITA
+			root = CM_MotionRoot( &tw );
+#endif
+			CM_TraceThroughTree( &tw, root, 0, 1, tw.start, tw.end );
 #ifdef ALICE_VITA_VERIFY_TRACES
 			if ( tw.useNodeBounds ) {
 				trace_t candidate = tw.trace;

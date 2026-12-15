@@ -14,7 +14,8 @@
 
 typedef struct { unsigned seq, payload[55]; } Packet;
 static unsigned seen, fault;
-static int issue(const Packet *p) {
+static int issue(const Packet *p, const Packet *previous) {
+    if (previous) assert(previous + 1 == p && previous->seq + 1 == p->seq);
     assert(p->seq == ++seen);
     for (unsigned i = 0; i < 55; ++i) assert(p->payload[i] == (seen ^ (i * 193u)));
     if (!(seen % 101)) sched_yield();

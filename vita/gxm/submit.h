@@ -35,7 +35,7 @@ static int draw_loop(SceSize size, void *arg) {
         unsigned flags = atomic_load_explicit(&chunk->flags, memory_order_acquire);
         if (flags & DRAW_STOP) return 0;
         for (unsigned i = 0; i < (flags & 255) && !result; ++i)
-            result = issue(&chunk->packets[i]);
+            result = issue(&chunk->packets[i], i ? &chunk->packets[i-1] : NULL);
         if (flags & DRAW_END) {
             next = 0;
             atomic_store_explicit(&queue.result, result, memory_order_release);
@@ -72,7 +72,8 @@ static int draw_flush(int fence) {
     if (fence && !queue.producing) {
         unsigned n = queue.count;
         queue.count = 0;
-        for (unsigned i = 0; i < n; ++i) TRY(issue(&chunk->packets[i]));
+        for (unsigned i = 0; i < n; ++i)
+            TRY(issue(&chunk->packets[i], i ? &chunk->packets[i-1] : NULL));
         return 0;
     }
     if (queue.producing + 1 == DRAW_CHUNKS) fence = 1;

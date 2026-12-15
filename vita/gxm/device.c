@@ -192,7 +192,7 @@ static int rejected(const char *where, int code, int line) {
 #define TRY(call) do { int rc_ = (call); if (rc_ < 0) return rejected(#call, rc_, __LINE__); } while (0)
 #define VALID(test) do { if (!(test)) return rejected(#test, -1, __LINE__); } while (0)
 
-static int issue(const Packet *packet);
+static int issue(const Packet *packet, const Packet *previous);
 #include "submit.h"
 
 static Block *reserve(enum Usage kind, unsigned bytes) {
@@ -733,27 +733,45 @@ int gxm_draw(const Draw *d) {
         t->last_use = g.serial;
         packet->texture[i] = t->descriptor;
     }
-    if (!parallel) return issue(packet);
+    if (!parallel) return issue(packet, NULL);
     ++queue.count;
     return 0;
 }
 
-static int issue(const Packet *packet) {
+static inline unsigned fragment_for(const Draw *d) {
+    unsigned f = (d->texture[1] ? LIGHT : FLAT) + (d->compare[0] != 0);
+    if (d->fog[3] > 0) f += FOG_FLAT - FLAT;
+    return f;
+}
+
+// Only the preceding successful draw in this immutable chunk can supply
+// state. No retained pointer across waits, scene boundaries or failures.
+// Viewports are compared as bytes, including signed zeros.
+static int issue(const Packet *packet, const Packet *previous) {
     const Draw *d = &packet->state;
     static const SceGxmDepthFunc depths[] = {
         SCE_GXM_DEPTH_FUNC_ALWAYS, SCE_GXM_DEPTH_FUNC_LESS_EQUAL, SCE_GXM_DEPTH_FUNC_EQUAL
     };
     static const SceGxmCullMode cull[] = {SCE_GXM_CULL_NONE, SCE_GXM_CULL_CCW, SCE_GXM_CULL_CW};
     unsigned v = d->texture[1] ? WORLD : PAINT;
-    unsigned f = (v == WORLD ? LIGHT : FLAT) + (d->compare[0] != 0);
-    if (d->fog[3] > 0) f += FOG_FLAT - FLAT;
-    TRY(bind_pipeline(d, v, f, packet->portal));
-    const float *a = d->viewport;
-    sceGxmSetViewport(g.ctx, a[0], a[1], a[2], a[3], a[4], a[5]);
-    sceGxmSetCullMode(g.ctx, cull[d->cull]);
-    sceGxmSetFrontDepthFunc(g.ctx, depths[d->depth]);
-    sceGxmSetFrontDepthWriteEnable(g.ctx, d->write ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
-    sceGxmSetFrontDepthBias(g.ctx, d->bias, d->units);
+    unsigned f = fragment_for(d);
+    const Draw *p = previous ? &previous->state : NULL;
+    if (!p || previous->portal != packet->portal || p->src != d->src || p->dst != d->dst ||
+        p->mask != d->mask || fragment_for(p) != f) {
+        TRY(bind_pipeline(d, v, f, packet->portal));
+    }
+    if (!p || memcmp(p->viewport, d->viewport, sizeof(d->viewport))) {
+        const float *a = d->viewport;
+        sceGxmSetViewport(g.ctx, a[0], a[1], a[2], a[3], a[4], a[5]);
+    }
+    if (!p || p->cull != d->cull)
+        sceGxmSetCullMode(g.ctx, cull[d->cull]);
+    if (!p || p->depth != d->depth)
+        sceGxmSetFrontDepthFunc(g.ctx, depths[d->depth]);
+    if (!p || p->write != d->write)
+        sceGxmSetFrontDepthWriteEnable(g.ctx, d->write ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
+    if (!p || p->bias != d->bias || p->units != d->units)
+        sceGxmSetFrontDepthBias(g.ctx, d->bias, d->units);
     void *buf;
     TRY(sceGxmReserveVertexDefaultUniformBuffer(g.ctx, &buf));
     TRY(sceGxmSetUniformDataF(buf, g.matrix[v], 0, 16, d->matrix));

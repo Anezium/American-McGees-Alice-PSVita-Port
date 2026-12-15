@@ -557,8 +557,16 @@ void CL_InitCGame( void ) {
 	}
 	if ( !Q_stricmp( cl.mapname, "maps/garden1.bsp" ) )
 		re.RegisterModel( "models/fx_splashsmall.tik" );
-	if ( !Q_stricmp( cl.mapname, "maps/qlair.bsp" ) )
+	if ( !Q_stricmp( cl.mapname, "maps/qlair.bsp" ) ) {
 		re.RegisterModel( "queenbeam2.spr" );
+		// The first volley spawns four debris models during one tick.
+		// Let their shared skin enter the cache with the arena.
+		re.RegisterModel( "models/rock_01.tik" );
+		re.RegisterModel( "models/rock_02.tik" );
+		re.RegisterModel( "models/rock_03.tik" );
+		re.RegisterModel( "models/rock_04.tik" );
+		re.RegisterModel( "beamshader.spr" );
+	}
 	if ( !Q_stricmp( cl.mapname, "maps/tower2.bsp" ) ) {
 		re.RegisterModel( "meta.spr" );
 		re.RegisterModel( "acid_splat_decal.spr" );

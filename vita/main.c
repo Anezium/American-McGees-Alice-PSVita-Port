@@ -317,8 +317,10 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 	if ( queen ) {
 		if ( cl.snap.ps.stats[STAT_CINEMATIC] & 1 || cl.snap.ps.pm_type == PM_DEAD ) return;
 		// Keep the camera towards the throne while dodging across the floor.
-		if ( cl.snap.ps.origin[0] > 330 ) returning = 1;
-		if ( cl.snap.ps.origin[0] < -330 ) returning = 0;
+		// The near pillars block lateral motion at |x| ~= 273. Leave
+		// enough space to reverse even during a jump or knockback.
+		if ( cl.snap.ps.origin[0] > 194 ) returning = 1;
+		if ( cl.snap.ps.origin[0] < -194 ) returning = 0;
 		pad->lx = returning ? 0 : 255;
 		// The centre floor breaks away. Stay on the near side and
 		// steer back onto the platform when the Queen throws Alice.

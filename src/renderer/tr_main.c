@@ -1597,6 +1597,10 @@ void R_AddEntitySurfaces (void) {
 	}
 }
 
+#ifdef ALICE_VITA
+#include "tr_vita_sprite_cull.h"
+#endif
+
 void R_AddSpriteSurfaces( void ) {
 	refSprite_t	*sprite;
 	vec3_t		delta;
@@ -1605,6 +1609,15 @@ void R_AddSpriteSurfaces( void ) {
 	if ( !r_drawsprites->integer ) {
 		return;
 	}
+
+#ifdef ALICE_VITA
+	vitaSpritePlanes_t planes;
+	int usePlanes = tr.refdef.num_sprites >= 48 && !r_nocull->integer &&
+	                tr.viewParms.extraFrustumPlanes >= 0 &&
+	                R_VitaSpritePlanes( &planes, tr.viewParms.frustum );
+	model_t *previousModel = NULL;
+	qhandle_t previousHandle = 0;
+#endif
 
 	for ( tr.currentSpriteNum = 0; tr.currentSpriteNum < tr.refdef.num_sprites; tr.currentSpriteNum++ ) {
 		sprite = &tr.refdef.sprites[ tr.currentSpriteNum ];
@@ -1635,12 +1648,25 @@ void R_AddSpriteSurfaces( void ) {
 		tr.currentEntityNum = ENTITYNUM_WORLD;
 		tr.shiftedEntityNum = tr.currentEntityNum << QSORT_ENTITYNUM_SHIFT;
 
+#ifdef ALICE_VITA
+		if ( !previousModel || previousHandle != sprite->hModel ) {
+			previousHandle = sprite->hModel;
+			previousModel = R_GetModelByHandle( previousHandle );
+		}
+		tr.currentModel = previousModel;
+#else
 		tr.currentModel = R_GetModelByHandle( sprite->hModel );
+#endif
 		if ( !tr.currentModel || !tr.currentModel->sprite ) {
 			continue;
 		}
 
 		radius = ( tr.currentModel->sprite->origin_x + tr.currentModel->sprite->origin_y ) * tr.currentModel->sprite->scale * sprite->scale;
+#ifdef ALICE_VITA
+		if ( usePlanes ) {
+			if ( R_VitaSpriteRejected( &planes, sprite, radius ) ) continue;
+		} else
+#endif
 		if ( R_CullPointAndRadius( sprite->origin, radius ) == CULL_OUT ) {
 			continue;
 		}

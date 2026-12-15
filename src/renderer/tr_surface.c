@@ -3,6 +3,7 @@
 #ifdef ALICE_VITA
 #include "tr_vita_face.h"
 #include "tr_vita_face_batch.h"
+#include "tr_vita_grid.h"
 
 vitaFaceBatch_t rbVitaFaces;
 #endif
@@ -959,6 +960,13 @@ void RB_SurfaceGrid( srfGridMesh_t *cv ) {
 
 	// determine the allowable discrepance
 	lodError = LodErrorForVolume( cv->lodOrigin, cv->lodRadius );
+
+#ifdef ALICE_VITA
+	if ( R_VitaGridFull( cv, lodError ) ) {
+		R_VitaEmitGrid( cv, dlightBits );
+		return;
+	}
+#endif
 
 	// determine which rows and columns of the subdivision
 	// we are actually going to use

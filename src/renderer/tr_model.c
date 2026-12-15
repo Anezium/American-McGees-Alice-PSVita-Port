@@ -9,6 +9,33 @@ model_t	*loadmodel;
 int		r_sequencenumber = 1;
 int		r_registration_active = 0;
 
+#ifdef ALICE_VITA
+// Particle spawns request the same handful of sprites over and over. Hints
+// contain indices only. Check each name against live storage and preserve
+// the normal MOD_BAD and registration bookkeeping on a match.
+static unsigned short modelHints[256][2];
+
+static void R_ClearModelHints( void ) {
+	memset( modelHints, 0, sizeof( modelHints ) );
+}
+
+static unsigned short *R_ModelHints( const char *name ) {
+	unsigned hash = 2166136261u;
+	for ( const unsigned char *p = (const unsigned char *)name; *p; ++p )
+		hash = ( hash ^ ( *p | 32u ) ) * 16777619u;
+	return modelHints[hash >> 24];
+}
+
+static int R_ModelHint( const unsigned short *slot, const char *name ) {
+	for ( int i = 0; i < 2; ++i ) {
+		int h = slot[i];
+		if ( h && h < tr.numModels && !Q_stricmp( tr.models[h].name, name ) )
+			return h;
+	}
+	return 0;
+}
+#endif
+
 /*
 ** R_GetModelByHandle
 */
@@ -30,6 +57,9 @@ void R_FreeModel( model_t *mod ) {
 		ri.TIKI_FreeTiki( mod->tikiHandle );
 	}
 	memset( mod, 0, sizeof( model_t ) );
+#ifdef ALICE_VITA
+	R_ClearModelHints();
+#endif
 }
 
 /*
@@ -50,6 +80,12 @@ model_t *R_AllocModel( void ) {
 		}
 		tr.numModels++;
 	}
+#ifdef ALICE_VITA
+	else {
+		// A reused lower slot may precede the cached first match.
+		R_ClearModelHints();
+	}
+#endif
 
 	tr.models[ i ].index = i;
 	tr.models[ i ].r_sequence = r_sequencenumber;
@@ -59,6 +95,9 @@ model_t *R_AllocModel( void ) {
 
 void R_FreeModels( void ) {
 	int		i;
+#ifdef ALICE_VITA
+	R_ClearModelHints();
+#endif
 
 	for ( i = 0; i < tr.numModels; i++ ) {
 		if ( tr.models[ i ].name[ 0 ] && tr.models[ i ].type != MOD_TIKI ) {
@@ -441,6 +480,9 @@ void RE_BeginRegistration( glconfig_t *glconfigOut ) {
 	model_t	*mod;
 
 	R_SyncRenderThread();
+#ifdef ALICE_VITA
+	R_ClearModelHints();
+#endif
 
 	for ( i = 1; i < tr.numModels; i++ ) {
 		mod = &tr.models[ i ];
@@ -507,6 +549,9 @@ R_ModelInit
 */
 void R_ModelInit( void ) {
 	model_t		*mod;
+#ifdef ALICE_VITA
+	R_ClearModelHints();
+#endif
 
 	// leave a space for NULL model
 	tr.numModels = 0;
@@ -737,6 +782,39 @@ int TIKI_GetHandle( qhandle_t handle ) {
 }
 
 
+static qhandle_t R_RegisteredModel( const char *name ) {
+#ifdef ALICE_VITA
+	unsigned short *slot = r_registration_active ? NULL : R_ModelHints( name );
+	int hint = slot ? R_ModelHint( slot, name ) : 0;
+#ifndef ALICE_VITA_VERIFY_MODEL_HINTS
+	if ( hint ) return hint;
+#endif
+#endif
+	int h;
+	for ( h = 1; h < tr.numModels; ++h )
+		if ( !Q_stricmp( tr.models[h].name, name ) ) break;
+#ifdef ALICE_VITA
+#ifdef ALICE_VITA_VERIFY_MODEL_HINTS
+	if ( slot ) {
+		static unsigned queries, hits, skipped;
+		if ( hint && hint != h )
+			ri.Error( ERR_DROP, "Model hint mismatch %s %d != %d", name, hint, h );
+		if ( hint ) {
+			++hits;
+			skipped += h - 1;
+		}
+		if ( !( ++queries & 1023u ) )
+			ri.Printf( PRINT_ALL, "MODEL PROOF: queries=%u hits=%u skipped=%u\n", queries, hits, skipped );
+	}
+#endif
+	if ( slot && !hint && h < tr.numModels ) {
+		slot[1] = slot[0];
+		slot[0] = h;
+	}
+#endif
+	return h < tr.numModels ? h : 0;
+}
+
 /*
 ====================
 RE_RegisterModel
@@ -778,17 +856,16 @@ qhandle_t RE_RegisterModel( const char *name ) {
 	//
 	// search the currently loaded models
 	//
-	for ( hModel = 1 ; hModel < tr.numModels; hModel++ ) {
+	hModel = R_RegisteredModel( name );
+	if ( hModel ) {
 		mod = &tr.models[hModel];
-		if ( !Q_stricmp( mod->name, name ) ) {
-			if ( r_registration_active && mod->r_sequence != r_sequencenumber ) {
-				R_CacheModel( mod );
-			}
-			if( mod->type == MOD_BAD ) {
-				return 0;
-			}
-			return hModel;
+		if ( r_registration_active && mod->r_sequence != r_sequencenumber ) {
+			R_CacheModel( mod );
 		}
+		if ( mod->type == MOD_BAD ) {
+			return 0;
+		}
+		return hModel;
 	}
 
 	// allocate a new model_t

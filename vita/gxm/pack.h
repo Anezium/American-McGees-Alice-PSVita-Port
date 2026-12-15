@@ -6,7 +6,29 @@
 #include <string.h>
 
 _Static_assert(sizeof(Vertex) == 32 && offsetof(Vertex, rgba) == 12 &&
-               offsetof(Vertex, uv) == 16, "GXM packed vertex layout");
+               offsetof(Vertex, uv) == 16 && PAINT_BYTES == 24, "GXM packed vertex layout");
+
+// The paint program never reads the second UV. Keep all other attributes
+// in their original formats, including 32-bit positions and coordinates.
+static inline void stream_paint(uint8_t *out, unsigned n, const uint8_t *pos,
+                                unsigned pitch, int padded, const uint8_t *color,
+                                unsigned cs, const uint8_t *uv, unsigned us) {
+    if (padded && cs == 4 && !((uintptr_t)color & 3)) {
+        for (unsigned i = 0; i < n; ++i, out += PAINT_BYTES) {
+            uint32x4_t h = vreinterpretq_u32_u8(vld1q_u8(pos + i * 16));
+            uint8x8_t st = vld1_u8(uv + i * us);
+            h = vld1q_lane_u32((const uint32_t *)color + i, h, 3);
+            vst1q_u8(out, vreinterpretq_u8_u32(h));
+            vst1_u8(out + 16, st);
+        }
+        return;
+    }
+    for (unsigned i = 0; i < n; ++i, out += PAINT_BYTES) {
+        memcpy(out, pos + i * pitch, 12);
+        memcpy(out + 12, color + i * cs, 4);
+        memcpy(out + 16, uv + i * us, 8);
+    }
+}
 
 // DrawElements validates the maximum before reserving any GPU memory.
 static inline uint32_t highest_index(const uint32_t *p, unsigned n) {

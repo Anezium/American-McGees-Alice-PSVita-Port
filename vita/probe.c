@@ -94,11 +94,23 @@ static int engine_checks( void ) {
 		}
 	}
 	Vertex out[9];
+	uint8_t paint[9*PAINT_BYTES+1];
 	for ( unsigned i = 0; i < sizeof(attrib); ++i ) attrib[i] = 1 + i * 7;
 	for ( unsigned mask = 0; mask < 16; ++mask ) {
 		unsigned ps = mask & 1 ? 16 : 12, cs = mask & 2 ? 4 : 0;
 		unsigned us = mask & 4 ? 8 : 0, ls = mask & 8 ? 16 : 0;
 		stream_vertices( out, 9, attrib, ps, ps == 16, attrib+1, cs, attrib+2, us, attrib+4, ls );
+		paint[9*PAINT_BYTES] = 0xad;
+		stream_paint( paint, 9, attrib, ps, ps == 16, attrib+1, cs, attrib+2, us );
+		for ( unsigned i = 0; i < 9; ++i )
+			if ( memcmp( paint + PAINT_BYTES*i, &out[i], PAINT_BYTES ) || paint[9*PAINT_BYTES] != 0xad )
+				return report( "ARM paint layout failed\n", 21 );
+		stream_paint( paint, 9, attrib, ps, ps == 16, attrib+4, 4, attrib+2, 16 );
+		for ( unsigned i = 0; i < 9; ++i )
+			if ( memcmp( paint + PAINT_BYTES*i, attrib + i*ps, 12 ) ||
+			     memcmp( paint + PAINT_BYTES*i + 12, attrib + 4 + i*4, 4 ) ||
+			     memcmp( paint + PAINT_BYTES*i + 16, attrib + 2 + i*16, 8 ) || paint[9*PAINT_BYTES] != 0xad )
+				return report( "ARM paint attributes failed\n", 22 );
 		for ( unsigned i = 0; i < 9; ++i )
 			if ( memcmp( out[i].xyz, attrib + i*ps, 12 ) || memcmp( out[i].rgba, attrib+1 + i*cs, 4 ) ||
 				 memcmp( out[i].uv[0], attrib+2 + i*us, 8 ) || memcmp( out[i].uv[1], attrib+4 + i*ls, 8 ) )

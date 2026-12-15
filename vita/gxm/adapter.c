@@ -218,8 +218,11 @@ COMMAND(Color4ubv, const GLubyte *v) { memcpy(s.vertex.rgba, v, 4); }
 COMMAND(TexCoord2f, GLfloat u, GLfloat v) { multi_coord(GL_TEXTURE0_ARB, u, v); }
 COMMAND(TexCoord2fv, const GLfloat *v) { cmdTexCoord2f(v[0], v[1]); }
 
-static void stream(unsigned nv, unsigned ni, Vertex **v, uint16_t **idx) {
-    if (gxm_stream(nv, ni, v, idx))
+static unsigned current_stride(void) {
+    return vertex_stride(s.texture[1] && s.bound[1]);
+}
+static void stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **v, uint16_t **idx) {
+    if (gxm_stream(nv, ni, stride, v, idx))
         Sys_Error("GXM stream exhausted: draws=%u vertices=%u indices=%u", s.draws, nv, ni);
 }
 static void submit(unsigned count, int indexed) {
@@ -284,9 +287,10 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
     unsigned hi = highest_index(src, count);
     if (hi >= SHADER_MAX_VERTEXES) Sys_Error("GXM index out of range");
     unsigned nv = hi + 1;
-    Vertex *v;
+    uint8_t *v;
     uint16_t *idx;
-    stream(nv, count, &v, &idx);
+    unsigned stride = current_stride();
+    stream(nv, count, stride, &v, &idx);
     stream_indices(idx, src, count);
     static const byte white[] = {255,255,255,255};
     Array color = s.rgba, uv[2] = {s.uv[0], s.uv[1]};
@@ -299,14 +303,19 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
             uv[j] = (Array){(byte *)s.vertex.uv[j], 0, 1};
     int padded = s.xyz.stride == sizeof(tess.xyz[0]) &&
                  sizeof(tess.xyz[0]) == 16 && s.xyz.data == (byte *)tess.xyz;
-    stream_vertices(v, nv, s.xyz.data, s.xyz.stride, padded, color.data, color.stride,
-                    uv[0].data, uv[0].stride, uv[1].data, uv[1].stride);
+    if (stride == PAINT_BYTES)
+        stream_paint(v, nv, s.xyz.data, s.xyz.stride, padded, color.data, color.stride,
+                     uv[0].data, uv[0].stride);
+    else
+        stream_vertices((Vertex *)v, nv, s.xyz.data, s.xyz.stride, padded, color.data, color.stride,
+                        uv[0].data, uv[0].stride, uv[1].data, uv[1].stride);
 #ifdef ALICE_VITA_VERIFY_STREAM
     for (unsigned i = 0; i < nv; ++i) {
-        if (memcmp(v[i].xyz, s.xyz.data + i*s.xyz.stride, 12) ||
-            memcmp(v[i].rgba, color.data + i*color.stride, 4) ||
-            memcmp(v[i].uv[0], uv[0].data + i*uv[0].stride, 8) ||
-            memcmp(v[i].uv[1], uv[1].data + i*uv[1].stride, 8))
+        uint8_t *p = v + i * stride;
+        if (memcmp(p, s.xyz.data + i*s.xyz.stride, 12) ||
+            memcmp(p + 12, color.data + i*color.stride, 4) ||
+            memcmp(p + 16, uv[0].data + i*uv[0].stride, 8) ||
+            (stride == sizeof(Vertex) && memcmp(p + 24, uv[1].data + i*uv[1].stride, 8)))
             Sys_Error("GXM stream differs from client array at %u", i);
     }
     static unsigned checked;
@@ -350,10 +359,13 @@ COMMAND(End, void) {
     default: return; // Debug lines.
     }
     if (!ni) return;
-    Vertex *v;
+    uint8_t *v;
     uint16_t *idx;
-    stream(n, ni, &v, &idx);
-    memcpy(v, s.immediate, n*sizeof(Vertex));
+    unsigned stride = current_stride();
+    stream(n, ni, stride, &v, &idx);
+    if (stride == sizeof(Vertex)) memcpy(v, s.immediate, n*sizeof(Vertex));
+    else for (unsigned i = 0; i < n; ++i)
+        memcpy(v + i*PAINT_BYTES, &s.immediate[i], PAINT_BYTES);
     for (unsigned i = 0; i < ni; i += 3) {
         unsigned k = i/3;
         if (s.primitive == GL_QUADS) {
@@ -383,13 +395,14 @@ COMMAND(Clear, GLbitfield flags) {
     memcpy(d.viewport, s.viewport, sizeof(d.viewport));
     d.viewport[4] = 0;
     d.viewport[5] = 1;
-    Vertex *v;
+    uint8_t *v;
     uint16_t *idx;
-    stream(3, 3, &v, &idx);
+    stream(3, 3, PAINT_BYTES, &v, &idx);
     for (unsigned i = 0; i < 3; ++i) {
         idx[i] = i;
-        v[i] = (Vertex){.xyz = {i == 1 ? 3 : -1, i == 2 ? 3 : -1, s.clearDepth}};
-        memcpy(v[i].rgba, s.clearColor, 4);
+        Vertex clear = {.xyz = {i == 1 ? 3 : -1, i == 2 ? 3 : -1, s.clearDepth}};
+        memcpy(clear.rgba, s.clearColor, 4);
+        memcpy(v + i*PAINT_BYTES, &clear, PAINT_BYTES);
     }
     if (gxm_draw(&d)) Sys_Error("GXM clear failed");
 }

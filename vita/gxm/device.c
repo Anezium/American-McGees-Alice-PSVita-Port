@@ -65,7 +65,7 @@ typedef struct {
 typedef struct {
     Draw state;
     SceGxmTexture texture[2];
-    const Vertex *vertices;
+    const uint8_t *vertices;
     const uint16_t *indices;
     unsigned count;
 } Packet;
@@ -99,7 +99,8 @@ static struct {
 #ifdef ALICE_DEVICE_TEST
     unsigned peak_pages, chains, trimmed;
 #endif
-    Vertex *vertices;
+    uint8_t *vertices;
+    unsigned stride;
     uint16_t *indices;
 } g;
 static atomic_int display_error;
@@ -343,9 +344,6 @@ static int init_programs(void) {
         TRY(sceGxmShaderPatcherRegisterProgram(g.patcher, p, &g.id[i]));
         ++g.registered;
     }
-    const SceGxmVertexStream stream = {
-        .stride = sizeof(Vertex), .indexSource = SCE_GXM_INDEX_SOURCE_INDEX_16BIT
-    };
     const char *names[] = {"position", "uv", "color", "lm"};
     SceGxmVertexAttribute attr[] = {
         {0, offsetof(Vertex, xyz), SCE_GXM_ATTRIBUTE_FORMAT_F32, 3, 0},
@@ -354,6 +352,9 @@ static int init_programs(void) {
         {0, offsetof(Vertex, uv[1]), SCE_GXM_ATTRIBUTE_FORMAT_F32, 2, 0}
     };
     for (unsigned i = PAINT; i <= WORLD; ++i) {
+        const SceGxmVertexStream stream = {
+            .stride = vertex_stride(i == WORLD), .indexSource = SCE_GXM_INDEX_SOURCE_INDEX_16BIT
+        };
         const SceGxmProgram *p = (const SceGxmProgram *)code[i];
         unsigned n = i == PAINT ? 3 : 4;
         g.matrix[i] = sceGxmProgramFindParameterByName(p, "wvp");
@@ -570,13 +571,15 @@ int gxm_open(void) {
     return 0;
 }
 
-int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices) {
+int gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **vertices, uint16_t **indices) {
     VALID(nv && nv <= 65535 && ni && ni <= 1048576);
+    VALID(stride == sizeof(Vertex) || stride == PAINT_BYTES);
     acquire_resources();
-    unsigned bytes = (sizeof(Vertex)*nv + sizeof(uint16_t)*ni + 15) & ~15u;
+    unsigned bytes = (stride*nv + sizeof(uint16_t)*ni + 15) & ~15u;
     VALID(bytes <= STREAM_BYTES - g.used);
-    *vertices = g.vertices = (Vertex *)(g.stream + g.used);
-    *indices = g.indices = (uint16_t *)(g.vertices + nv);
+    g.stride = stride;
+    *vertices = g.vertices = g.stream + g.used;
+    *indices = g.indices = (uint16_t *)(g.vertices + nv*stride);
     g.index_count = ni;
     g.used += bytes;
     return 0;
@@ -596,6 +599,7 @@ static int begin_scene(void) {
 }
 
 int gxm_draw(const Draw *d) {
+    VALID(g.stride == vertex_stride(d->texture[1]));
     TRY(begin_scene());
     // The geometry stream is append-only until the GPU fence. Snapshot
     // descriptors too, since a texture may be rebound or even deleted

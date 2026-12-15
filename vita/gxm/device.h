@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 
 // The SDK uses short enums. Only pass fixed-layout data across this boundary.
@@ -13,6 +14,11 @@ typedef struct {
     uint8_t rgba[4];
     float uv[2][2];
 } Vertex;
+// paint_v reads the exact prefix up to, but excluding, the lightmap UV.
+enum { PAINT_BYTES = offsetof(Vertex, uv[1]) };
+static inline unsigned vertex_stride(int dual) {
+    return dual ? sizeof(Vertex) : PAINT_BYTES;
+}
 typedef struct {
     float matrix[16], viewport[6], compare[4], fog[4];
     unsigned texture[2], clamp[2], src, dst;
@@ -25,7 +31,7 @@ int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_on
 int gxm_mip(unsigned id, unsigned level, unsigned w, unsigned h, const void *rgba);
 int gxm_filter(unsigned id, int magnify, int linear, int mips, int trilinear);
 void gxm_delete(unsigned id);
-int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices);
+int gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **vertices, uint16_t **indices);
 int gxm_draw(const Draw *draw);
 int gxm_present(void);
 int gxm_read_rgb(unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *dest);

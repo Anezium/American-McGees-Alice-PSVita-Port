@@ -128,10 +128,10 @@ TRACE_SURFACE(SF_POLY, poly)
 TRACE_SURFACE(SF_SPRITE, sprite)
 
 static unsigned stream_start;
-extern int __real_gxm_stream(unsigned, unsigned, Vertex **, uint16_t **);
-int __wrap_gxm_stream(unsigned nv, unsigned ni, Vertex **v, uint16_t **idx) {
+extern int __real_gxm_stream(unsigned, unsigned, unsigned, uint8_t **, uint16_t **);
+int __wrap_gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **v, uint16_t **idx) {
     if (sample) stream_start = sceKernelGetProcessTimeLow();
-    return __real_gxm_stream(nv, ni, v, idx);
+    return __real_gxm_stream(nv, ni, stride, v, idx);
 }
 extern int __real_gxm_draw(const Draw *draw);
 int __wrap_gxm_draw(const Draw *draw) {

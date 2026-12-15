@@ -1487,7 +1487,8 @@ void R_AddSkelSurfaces( trRefEntity_t *ent, model_t *model, dtiki_t *tiki, qbool
 
 #ifdef ALICE_VITA
 		if ( R_VitaTryActor( ent, skelmodel, bp, modifier, numblends, newFrame, oldFrame,
-		                     crossblend_frame, backlerp, frontlerp, flerp, blerp ) )
+		                     crossblend_frame, backlerp, frontlerp, flerp, blerp,
+		                     torso_newFrame, torso_oldFrame, torso_crossblend_frame ) )
 			goto submitSurfaces;
 #endif
 
@@ -1589,6 +1590,14 @@ void R_AddSkelSurfaces( trRefEntity_t *ent, model_t *model, dtiki_t *tiki, qbool
 				numblends = 1;
 			}
 		}
+
+#ifdef ALICE_VITA
+		if ( !ent->e.uselegs &&
+		     R_VitaTryActor( ent, skelmodel, bp, modifier, numblends, torso_newFrame, torso_oldFrame,
+		                     torso_crossblend_frame, torso_backlerp, torso_frontlerp, torso_flerp,
+		                     torso_blerp, NULL, NULL, NULL ) )
+			goto submitSurfaces;
+#endif
 
 		if ( ent->e.uselegs ) {
 			if ( numblends == 3 ) {

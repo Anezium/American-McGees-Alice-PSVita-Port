@@ -251,7 +251,10 @@ public:
 	class ctempmodel_t *prev;
 #ifdef ALICE_VITA
 	// Keep per-frame state close to the active-list link and cgd prefix.
-	unsigned spriteAxes;
+	// R_VitaSpriteAxes returns a three-bit mask. Keep the spawn decision
+	// in the same word so the pool still uses the same slot size.
+	byte     spriteAxes;
+	byte     freeBillboard;
 	int      number;
 	int      lastPhysicsTime;
 	int      aliveTime;

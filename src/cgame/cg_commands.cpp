@@ -1656,6 +1656,24 @@ void ClientGameCommandManager::UpdateSwarm( ctempmodel_t *p ) {
 }
 
 #ifdef ALICE_VITA
+// Classify after all spawn-time changes. A standalone sprite has no
+// animator, attachment or effect callback that could change these values.
+static bool VitaFreeBillboard( const ctempmodel_t *p ) {
+	const int special = T_PARENTLINK | T_HARDLINK | T_ALIGN | T_COLLISION | T_WAVE | T_DLIGHT |
+	                    T_FADEIN | T_SCALEUPDOWN | T_TWINKLE | T_FLICKERALPHA | T_SWARM;
+	const int modes = T2_SETCENTER | T2_PARALLEL | T2_PHYSICS_EVERYFRAME | T2_TRAIL;
+	unsigned color, backlerp;
+	memcpy( &color, p->cgd.color, sizeof( color ) );
+	memcpy( &backlerp, &p->ent.backlerp, sizeof( backlerp ) );
+	return !p->spriteAxes && p->number == -1 && p->ent.reType == RT_SPRITE &&
+	       p->cgd.tikihandle < 0 && p->cgd.physicsRate == 10 &&
+	       ( p->cgd.flags & ( special | T_FADE ) ) == T_FADE && !( p->cgd.flags2 & modes ) &&
+	       ( p->cgd.flags2 & ( T2_MOVE | T2_ACCEL ) ) && p->cgd.lightstyle < 0 &&
+	       p->cgd.life > 0 && !p->cgd.fadedelay && p->cgd.alpha == 1.0f && color == 0xffffffffu &&
+	       !p->ent.renderfx2 && !p->ent.anim && !p->ent.oldanim && !p->ent.frame &&
+	       !p->ent.oldframe && !backlerp;
+}
+
 // Ordinary fading particles have no light, twinkle, random-alpha or swarm
 // callbacks. AddTempModels ignores the return value of the general routine
 // and applies its own lifetime rule after the physics step.
@@ -1679,7 +1697,9 @@ static inline bool VitaOrdinaryFade( ctempmodel_t *p, float dt ) {
 	memcpy( &color, p->cgd.color, 4 );
 	if ( color == 0xffffffffu ) {
 		byte shade = 255 * tint;
-		memset( p->ent.shaderRGBA, shade, 4 );
+		// Avoid a library memset for this single RGBA word on ARM.
+		unsigned packed = (unsigned)shade * 0x01010101u;
+		memcpy( p->ent.shaderRGBA, &packed, sizeof( packed ) );
 	} else {
 		for ( int i = 0; i < 4; ++i )
 			p->ent.shaderRGBA[i] = p->cgd.color[i] * tint;
@@ -3783,6 +3803,15 @@ void ClientGameCommandManager::AddTempModels( void ) {
 	effectTime = (float)frameTime / 1000.0f;
 	effectTime2 = effectTime * effectTime;
 
+#ifdef ALICE_VITA
+	// All possible fractions between default 10 Hz ticks, computed with
+	// the original single-precision division on the cgame thread.
+	static float tickFraction[100];
+	if ( tickFraction[1] == 0.0f )
+		for ( int k = 1; k < 100; ++k )
+			tickFraction[k] = (float)k / 100.0f;
+#endif
+
 	// If there is a current entity, it's scale is used as a factor
 	if ( current_entity )
 		scale = current_entity->scale;
@@ -3800,8 +3829,9 @@ void ClientGameCommandManager::AddTempModels( void ) {
 		__builtin_prefetch( &next->prev );
 		__builtin_prefetch( &next->cgd.flags );
 		__builtin_prefetch( &next->cgd.scaleRate );
+		__builtin_prefetch( &next->cgd.oldorigin );
 		__builtin_prefetch( &next->ent.reType );
-		__builtin_prefetch( &next->ent.origin );
+		__builtin_prefetch( &next->ent.scale );
 		__builtin_prefetch( &next->ent.shaderRGBA );
 #endif
 
@@ -3811,6 +3841,50 @@ void ClientGameCommandManager::AddTempModels( void ) {
 		}
 
 		current_tiki = p->cgd.tikihandle;
+
+#ifdef ALICE_VITA
+		// In between 10 Hz ticks a live, independent billboard only needs
+		// fade, age and position. Keep the existing paths for physics,
+		// random draws, callbacks, dead time, births and removals.
+		if ( p->freeBillboard && p->lastPhysicsTime && p->lastEntValid &&
+		     p->addedOnce && !cg.inDeadTime ) {
+			const int elapsed = cg.time - p->lastPhysicsTime;
+			if ( (unsigned)elapsed < 100u && (unsigned)p->aliveTime < (unsigned)p->cgd.life &&
+			     p->aliveTime + frameTime < p->cgd.life ) {
+				// Same arithmetic as the white, unit-alpha, no-delay fade.
+				float fade = 1.0f - (float)p->aliveTime / (float)p->cgd.life;
+				float frac = tickFraction[elapsed];
+				if ( effectTime && p->cgd.scaleRate )
+					p->ent.scale *= VitaScaleRate( p->cgd.scaleRate * effectTime );
+				p->aliveTime += frameTime;
+				physics_rate = 100; // inherited by a newborn with a zero timestamp
+				unsigned packed = (unsigned)( 255 * fade ) * 0x01010101u;
+				memcpy( p->ent.shaderRGBA, &packed, sizeof( packed ) );
+				memcpy( newEnt.shaderRGBA, &packed, sizeof( packed ) );
+				newEnt.scale = p->ent.scale;
+
+				// StepFreeBillboard mirrors these positions into ent/lastEnt,
+				// including the first tick in SeedTempPose. Read the adjacent
+				// originals and retain the untouched axes on the draw record.
+#pragma GCC unroll 3
+				for ( int j = 0; j < 3; ++j ) {
+					float a = p->cgd.oldorigin[j];
+					newEnt.origin[j] = a + frac * ( p->cgd.origin[j] - a );
+				}
+				newEnt.renderfx = p->ent.renderfx;
+				newEnt.renderfx2 = 0;
+				newEnt.hModel = p->ent.hModel;
+				newEnt.reType = RT_SPRITE;
+				newEnt.shaderTime = p->ent.shaderTime;
+				newEnt.anim = newEnt.frame = newEnt.oldanim = newEnt.oldframe = 0;
+				newEnt.backlerp = 0.0f;
+				cgi.R_AddRefSpriteToScene( &newEnt );
+				++count;
+				current_tiki = -1;
+				continue;
+			}
+		}
+#endif
 
 		if ( cg.inDeadTime && p->cgd.deadtime ) {
 			save_effectTime = effectTime;
@@ -4404,6 +4478,9 @@ void ClientGameCommandManager::SpawnTempModel( int mcount, int timeAlive ) {
 				p->cgd.alpha = 1.0f - p->cgd.alpha;
 			}
 		}
+#ifdef ALICE_VITA
+		p->freeBillboard = VitaFreeBillboard( p );
+#endif
 	}
 }
 

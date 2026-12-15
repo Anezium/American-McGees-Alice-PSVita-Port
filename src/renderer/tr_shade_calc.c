@@ -1564,6 +1564,12 @@ void RB_LerpTikiVertexes( tikiSurface_t *surf, tikiSurface_t *oldsurf, tikiFrame
 		lerpMove[1] += oldframe->offset[1] * ( backlerp * scale ) + frame->offset[1] * ( frontlerp * scale );
 		oldXyzScale[2] = oldframe->scale[2] * backlerp * scale;
 		lerpMove[2] += oldframe->offset[2] * ( backlerp * scale ) + frame->offset[2] * ( frontlerp * scale );
+#ifdef ALICE_VITA
+		if ( R_VitaReadBlend( newXyz, oldXyz, newXyzScale, oldXyzScale, lerpMove, frontlerp, backlerp,
+		                     render_count, tess.xyz + tess.numVertexes, tess.normal + tess.numVertexes ) ) {
+			return;
+		}
+#endif
 
 		for (vertNum=0 ; vertNum < render_count ; vertNum++,
 			oldXyz += 4, newXyz += 4, oldNormals += 4, newNormals += 4,

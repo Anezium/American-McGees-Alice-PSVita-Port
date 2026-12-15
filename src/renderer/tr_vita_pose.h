@@ -30,6 +30,8 @@ static struct {
 #endif
 } prep;
 
+#include "tr_vita_blend.h"
+
 static int R_VitaPrepThread( SceSize size, void *unused ) {
 	(void)size; (void)unused;
 	for (;;) {
@@ -42,8 +44,12 @@ static int R_VitaPrepThread( SceSize size, void *unused ) {
 		}
 		for ( int i = 0; i < n; ++i ) {
 			const vitaRequest_t *job = &prep.jobs[i];
-			R_VitaSkinVertices( job->vertices, job->bones, job->scale, job->count,
-							   prep.xyz + job->base, prep.normals + job->base, prep.uv + job->base );
+			if ( job->vertices ) {
+				R_VitaSkinVertices( job->vertices, job->bones, job->scale, job->count,
+								   prep.xyz + job->base, prep.normals + job->base, prep.uv + job->base );
+			} else {
+				R_VitaBlendTiki( &vitaBlends[i], job->count, prep.xyz + job->base, prep.normals + job->base );
+			}
 			atomic_store_explicit( &prep.available, i + 1, memory_order_release );
 		}
 		if ( sceKernelSignalSema( prep.done, 1 ) < 0 ) return -1;
@@ -121,9 +127,14 @@ void RB_VitaQueueSkin( const drawSurf_t *surfs, int n ) {
 	for ( int i = 0; i < n && prep.count < POSE_REQUESTS; ++i ) {
 		// The entity field matches R_DecomposeSort.
 		int entity = (surfs[i].sort >> QSORT_ENTITYNUM_SHIFT) & 1023;
-		if ( entity == ENTITYNUM_WORLD || entity >= backEnd.refdef.num_entities ||
-			 *(const surfaceType_t *)surfs[i].surface != SF_SKEL_MESH ) continue;
+		if ( entity == ENTITYNUM_WORLD || entity >= backEnd.refdef.num_entities ) continue;
 		const trRefEntity_t *ent = &backEnd.refdef.entities[entity];
+		surfaceType_t type = *(const surfaceType_t *)surfs[i].surface;
+		if ( type == SF_TIKI_MESH ) {
+			used += R_VitaQueueBlend( ent, surfs[i].surface, used );
+			continue;
+		}
+		if ( type != SF_SKEL_MESH ) continue;
 		const skelSurface_t *surf = surfs[i].surface;
 		if ( !ent->e.tiki || ent->e.bonestart < 0 || ent->e.bonestart >= TIKI_Skel_boneindex ) continue;
 		float lod = backEnd.viewParms.isPortal ? ent->portal_lodpercentage : ent->lodpercentage;

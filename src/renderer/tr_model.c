@@ -480,7 +480,12 @@ void RE_EndRegistration( void ) {
 
 	r_registration_active = qfalse;
 	R_SyncRenderThread();
+#ifndef ALICE_VITA
+	// The PC driver can page textures in on first use. Vita keeps the
+	// uploaded pages resident. Drawing the contact sheet during a load
+	// would enqueue even the previous map's images just before freeing them.
 	RB_ShowImages( qtrue );
+#endif
 
 	for ( i = 1; i < tr.numModels; i++ ) {
 		mod = &tr.models[ i ];

@@ -815,7 +815,14 @@ void CThread::DoMove( void ) {
 		}
 	}
 
+#ifdef ALICE_VITA
+	// This list holds only integers. Pop from the tail so every element
+	// is retired before the next command, keeping the same capacity.
+	while ( updateList.NumObjects() )
+		updateList.RemoveObjectAt( updateList.NumObjects() );
+#else
 	updateList.ClearObjectList();
+#endif
 }
 
 void CThread::CacheResourceEvent( Event *ev ) {
@@ -1339,7 +1346,13 @@ void CThread::ClearWaitFor( void ) {
 	waitingForList = NULL;
 	waitingNumObjects = 0;
 	waitingForThread = NULL;
+#ifdef ALICE_VITA
+	// An empty wait is common on both the start and end of a move.
+	if ( waitingForDeath.length() )
+		waitingForDeath = "";
+#else
 	waitingForDeath = "";
+#endif
 	waitingForPlayer = qfalse;
 }
 
@@ -1522,7 +1535,15 @@ void CThread::EventWaitFor( Event *ev ) {
 	ent = ev->GetEntity( 1 );
 	if ( ent ) {
 		tname = ent->TargetName();
+#ifdef ALICE_VITA
+		// TargetName() returns targetname.c_str(). Preserve the original
+		// owned copy if the name is about to be inserted into the world.
+		tlist = world->GetTargetList( ent->targetname, qfalse );
+		if ( !tlist )
+			tlist = world->GetTargetList( str( tname ), qtrue );
+#else
 		tlist = world->GetTargetList( str( tname ), qtrue );
+#endif
 		waitingForList = tlist;
 
 		//

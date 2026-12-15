@@ -375,6 +375,15 @@ Event *Interpreter::EventForFunction( dfunction_t *func, int args ) {
 	ev->SetThread( (CThread *)this );
 	ev->SetLineNumber( program->statements[instruction_pointer].linenumber );
 
+#ifdef ALICE_VITA
+	// Count parameters using the same bounds and word sizes as the
+	// dispatch loop. Vectors occupy three stack words but one slot.
+	if ( args > 1 ) {
+		for ( i = 0, k = 0; i < args && k < MAX_PARMS; i += func->parm_size[k], k++ ) {
+		}
+		ev->ReserveArguments( k );
+	}
+#endif
 	start = localstack_used - args;
 	for ( i = 0, k = 0; ( i < args ) && ( k < MAX_PARMS ); i += func->parm_size[k], k++ ) {
 		arg = &localstack[start + i];

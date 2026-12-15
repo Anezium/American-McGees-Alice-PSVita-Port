@@ -523,14 +523,41 @@ void World::SetLavaAlpha( Event *ev ) {
 	level.lava_alpha = ev->GetFloat( 1 );
 }
 
+#ifdef ALICE_VITA
+// The target list is append-only until FreeTargetList (also called by
+// archive restore). Cache slots from a successful first-match scan only.
+// A collision or a different world always goes through the original scan.
+static const World *vitaTargetOwner;
+static int vitaTargetSlot[64];
+#endif
+
 TargetList *World::GetTargetList( const str &targetname, qboolean createnew ) {
 	TargetList *targetlist;
 	int         i;
 
-	for ( i = 1; i <= targetList.NumObjects(); i++ ) {
-		targetlist = targetList.ObjectAt( i );
+#ifdef ALICE_VITA
+	if ( vitaTargetOwner != this ) {
+		memset( vitaTargetSlot, 0, sizeof( vitaTargetSlot ) );
+		vitaTargetOwner = this;
+	}
+	unsigned hash = 0;
+	for ( const unsigned char *p = (const unsigned char *)targetname.c_str(); *p; ++p )
+		hash = hash * 33u + *p;
+	int &slot = vitaTargetSlot[hash & 63u];
+	if ( slot > 0 && slot <= targetList.NumObjects() ) {
+		targetlist = targetList.ObjectAt( slot );
 		if ( targetname == targetlist->targetname )
 			return targetlist;
+	}
+#endif
+	for ( i = 1; i <= targetList.NumObjects(); i++ ) {
+		targetlist = targetList.ObjectAt( i );
+		if ( targetname == targetlist->targetname ) {
+#ifdef ALICE_VITA
+			slot = i;
+#endif
+			return targetlist;
+		}
 	}
 	if ( !createnew )
 		return NULL;
@@ -578,6 +605,10 @@ void World::FreeTargetList( void ) {
 	}
 
 	targetList.FreeObjectList();
+#ifdef ALICE_VITA
+	if ( vitaTargetOwner == this )
+		vitaTargetOwner = NULL;
+#endif
 }
 
 TargetList::TargetList() {

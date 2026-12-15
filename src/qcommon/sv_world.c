@@ -911,3 +911,45 @@ int SV_PointContents( const vec3_t p, int passEntityNum ) {
 
 	return contents;
 }
+
+#ifdef ALICE_VITA
+// M_CheckBottom samples four points without advancing the simulation.
+// Sharing the sector walk is safe only while their candidate lists are
+// immutable. Keep point order, closed faces, the entity-zero exclusion,
+// and the entire contents mask, including bits in addition to SOLID.
+qboolean SV_SolidFoot( const vec3_t mins, const vec3_t maxs, float z ) {
+	int touch[MAX_GENTITIES];
+	vec3_t lo = { mins[0], mins[1], z }, hi = { maxs[0], maxs[1], z };
+	const qboolean grouped = ( lo[0] <= hi[0] && lo[1] <= hi[1] &&
+	    isfinite( lo[0] ) && isfinite( lo[1] ) && isfinite( z ) &&
+	    isfinite( hi[0] ) && isfinite( hi[1] ) ) ? qtrue : qfalse;
+	const int count = grouped ? SV_AreaEntities( lo, hi, touch, MAX_GENTITIES ) : 0;
+	for ( int i = 0; i < 4; ++i ) {
+		vec3_t p = { i & 2 ? hi[0] : lo[0], i & 1 ? hi[1] : lo[1], z };
+		if ( !grouped ) {
+			if ( SV_PointContents( p, 0 ) != CONTENTS_SOLID ) return qfalse;
+			continue;
+		}
+		int mask = CM_PointContents( p, 0 );
+		areaParms_t ap;
+		ap.mins = ap.maxs = p;
+		for ( int k = 0; k < count; ++k ) {
+			int id = touch[k];
+			if ( id == 0 || !SV_AreaHit( &areaBoxes[id], &ap ) ) continue;
+			gentity_t *hit = SV_GentityNum( id );
+			if ( !hit->contents ) continue;
+			clipHandle_t handle = SV_ClipHandleForEntity( hit );
+			mask |= CM_TransformedPointContents( p, handle, hit->s.origin, hit->s.angles );
+		}
+#ifdef ALICE_VITA_VERIFY_POINTS
+		static unsigned checked;
+		int ref = SV_PointContents( p, 0 );
+		if ( mask != ref )
+			Com_Error( ERR_FATAL, "Bottom mismatch corner %d: %x vs %x", i, mask, ref );
+		if ( !( ++checked & 1023u ) ) Com_Printf( "BOTTOM PROOF: count=%u\n", checked );
+#endif
+		if ( mask != CONTENTS_SOLID ) return qfalse;
+	}
+	return qtrue;
+}
+#endif

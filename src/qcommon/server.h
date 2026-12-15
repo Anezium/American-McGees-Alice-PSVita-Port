@@ -288,6 +288,9 @@ int	SV_AreaEntities( const vec3_t mins, const vec3_t maxs, int *entityList, int 
 
 
 int	SV_PointContents( const vec3_t p, int passEntityNum );
+#ifdef ALICE_VITA
+qboolean SV_SolidFoot( const vec3_t mins, const vec3_t maxs, float z );
+#endif
 // returns the CONTENTS_* value from the world and all entities at the given point.
 
 

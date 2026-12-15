@@ -321,6 +321,9 @@ typedef struct
 	void ( *SetLoadingStage )( int stage );
 	void ( *UpdateLoadingScreen )( void );
 	void ( *ExecuteConsoleCommand )( int exec_when, const char *text );
+#ifdef ALICE_VITA
+	qboolean ( *SolidFoot )( const vec3_t mins, const vec3_t maxs, float z );
+#endif
 
 } game_import_t;
 

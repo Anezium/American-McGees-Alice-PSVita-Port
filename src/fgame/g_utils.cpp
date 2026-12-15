@@ -581,6 +581,9 @@ qboolean M_CheckBottom( Entity *ent ) {
 	// the corners must be within 16 of the midpoint
 	start[2] = mins[2] - 1;
 
+#ifdef ALICE_VITA
+	if ( !gi.SolidFoot( mins, maxs, start[2] ) ) goto realcheck;
+#else
 	for ( x = 0; x <= 1; x++ ) {
 		for ( y = 0; y <= 1; y++ ) {
 			start[0] = x ? maxs[0] : mins[0];
@@ -590,6 +593,7 @@ qboolean M_CheckBottom( Entity *ent ) {
 			}
 		}
 	}
+#endif
 
 	c_yes++;
 	return qtrue; // we got out easy

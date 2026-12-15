@@ -903,6 +903,9 @@ void SV_InitGameProgs( void ) {
 	import.AreaEntities = SV_AreaEntities;
 	import.trace = SV_Trace;
 	import.pointcontents = SV_PointContents;
+#ifdef ALICE_VITA
+	import.SolidFoot = SV_SolidFoot;
+#endif
 	import.pointbrushnum = CM_PointBrushNum;
 	import.SetBrushModel = SV_SetBrushModel;
 	import.ClipToEntity = SV_ClipToEntity;

@@ -831,6 +831,9 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	}
 
 	// free old stuff
+#ifdef ALICE_VITA
+	CM_ClearWorldRays();
+#endif
 	Com_Memset( &cm, 0, sizeof( cm ) );
 	CM_ClearLevelPatches();
 	CL_UpdateLoadingScreen();

@@ -2,6 +2,40 @@
 
 sphere_t	sphere;		// sphere for oriendted capsule collision
 
+#ifdef ALICE_VITA
+// A CM world ray only sees the immutable BSP. Client and server entity
+// tests still run afterwards with their current poses. Never reuse box,
+// cylinder, transformed model or temporary hull results.
+typedef struct {
+	vec3_t a, b;
+	int valid, mask, noCurves;
+	trace_t hit;
+} worldRay_t;
+static worldRay_t worldRays[1024];
+#ifdef ALICE_VITA_VERIFY_TRACES
+static unsigned verifiedRays, verifiedBounds;
+#endif
+
+void CM_ClearWorldRays( void ) {
+#ifdef ALICE_VITA_VERIFY_TRACES
+	if ( verifiedRays || verifiedBounds )
+		Com_Printf( "CM PROOF: rays=%u bounds=%u\n", verifiedRays, verifiedBounds );
+	verifiedRays = verifiedBounds = 0;
+#endif
+	memset( worldRays, 0, sizeof(worldRays) );
+}
+
+static worldRay_t *CM_WorldRaySlot( const float *a, const float *b, int mask ) {
+	unsigned x[3], y[3];
+	memcpy( x, a, sizeof(x) );
+	memcpy( y, b, sizeof(y) );
+	unsigned h = x[0] * 73u + x[1] * 131u + x[2] * 199u +
+	             y[0] * 239u + y[1] * 281u + y[2] * 313u + (unsigned)mask;
+	h *= 2654435761u;
+	return &worldRays[h >> 22];
+}
+#endif
+
 /*
 ===============================================================================
 
@@ -580,6 +614,21 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 	vec3_t		offset;
 	cmodel_t	*cmod;
 
+#ifdef ALICE_VITA
+	worldRay_t *ray = NULL;
+	int hit = 0;
+	if ( !model && !mins && !maxs && !cylinder && !sphere.use && cm.numNodes ) {
+		ray = CM_WorldRaySlot( start, end, brushmask );
+		hit = ray->valid && ray->mask == brushmask && ray->noCurves == cm_noCurves->integer &&
+		      !memcmp( start, ray->a, sizeof(vec3_t) ) && !memcmp( end, ray->b, sizeof(vec3_t) );
+#ifndef ALICE_VITA_VERIFY_TRACES
+		if ( hit ) {
+			*results = ray->hit;
+			return;
+		}
+#endif
+	}
+#endif
 	cmod = CM_ClipHandleToModel( model );
 
 	cm.checkcount++;		// for multi-check avoidance
@@ -718,6 +767,23 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 		}
 	}
 
+#ifdef ALICE_VITA
+	if ( ray ) {
+#ifdef ALICE_VITA_VERIFY_TRACES
+		if ( hit ) {
+			++verifiedRays;
+			if ( memcmp( &ray->hit, &tw.trace, sizeof(tw.trace) ) )
+				Com_Error( ERR_FATAL, "Vita world ray diverged" );
+		}
+#endif
+		VectorCopy( start, ray->a );
+		VectorCopy( end, ray->b );
+		ray->mask = brushmask;
+		ray->noCurves = cm_noCurves->integer;
+		ray->hit = tw.trace;
+		ray->valid = 1;
+	}
+#endif
 	*results = tw.trace;
 	sphere.use = qfalse;
 }
@@ -849,6 +915,7 @@ void CM_TransformedBoxTrace( trace_t *results, const vec3_t start, const vec3_t 
 			if ( ( start_l[i] < lo && end_l[i] < lo ) ||
 			     ( start_l[i] > hi && end_l[i] > hi ) ) {
 #ifdef ALICE_VITA_VERIFY_TRACES
+				++verifiedBounds;
 				CM_BoxTrace( &trace, start_l, end_l, symetricSize[0], symetricSize[1], model, brushmask, cylinder );
 				if ( trace.startsolid || trace.allsolid || trace.fraction != 1 || trace.contents ) {
 					Com_Error( ERR_FATAL, "Vita bound missed model %d on axis %d", model, i );

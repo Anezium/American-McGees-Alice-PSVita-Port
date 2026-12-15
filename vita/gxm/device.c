@@ -328,8 +328,6 @@ static int init_frames(void) {
     Block *pixels = reserve(VRAM, TEX_BYTES);
     VALID(stream && pixels);
     g.stream = stream->base;
-    Block *faces = reserve(GPU, FACE_PAGES * FACE_UNIT);
-    if (faces) g.face_pool = faces->base;
     g.pixels = pixels->base;
     g.serial = 1;
     return 0;
@@ -605,6 +603,10 @@ int gxm_open(void) {
     const uint32_t white = 0xffffffff;
     TRY(gxm_upload(0, 1, 1, &white, 0, 0));
     draw_start();
+    // The optional resident data must not compete with required shader
+    // allocations or the draw thread's stack during GXM initialization.
+    Block *faces = reserve(GPU, FACE_PAGES * FACE_UNIT);
+    if (faces) g.face_pool = faces->base;
     return 0;
 }
 

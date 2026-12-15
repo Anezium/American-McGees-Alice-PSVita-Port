@@ -289,11 +289,10 @@ COMMAND(TexCoordPointer, GLint size, GLenum type, GLsizei stride, const GLvoid *
     Array *uv = &s.uv[s.client];
     *uv = (Array){data, stride ? stride : 8, uv->enabled};
 }
-static int face_stream(const glIndex_t *src, unsigned nv, unsigned ni, unsigned stride,
+static int face_stream(unsigned nv, unsigned ni, unsigned stride,
                        Array color, const Array *uv, const byte *white, int repeat,
                        uint8_t **v, uint16_t **idx) {
-    if (!rbVitaFaces.pass || src != tess.indexes || ni != (unsigned)tess.numIndexes ||
-        nv < 24 || nv > (unsigned)tess.numVertexes || !R_VitaFaceOnly()) return 0;
+    if (nv < 24 || nv > (unsigned)tess.numVertexes) return 0;
     if (color.data != white && !(tess.currentStageIteratorFunc == RB_StageIteratorGeneric &&
         color.data == (const byte *)tess.svars.colors && color.stride == 4))
         return 0;
@@ -319,7 +318,11 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
     const glIndex_t *src = elements;
     int same = src == rbVitaStageIndexes && count == tess.numIndexes;
     int repeat = same && rbVitaStageVertices;
-    unsigned hi = repeat ? rbVitaStageVertices - 1 : highest_index(src, count);
+    int faces = rbVitaFaces.pass && src == tess.indexes && count == tess.numIndexes && R_VitaFaceOnly();
+    unsigned hi;
+    if (repeat) hi = rbVitaStageVertices - 1;
+    else if (faces && R_VitaFaceUsesLast()) hi = tess.numVertexes - 1;
+    else hi = highest_index(src, count);
     if (hi >= SHADER_MAX_VERTEXES) Sys_Error("GXM index out of range");
     unsigned nv = hi + 1;
     uint8_t *v;
@@ -336,7 +339,7 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
             uv[j] = (Array){(byte *)s.vertex.uv[j], 0, 1};
     int padded = s.xyz.stride == sizeof(tess.xyz[0]) &&
                  sizeof(tess.xyz[0]) == 16 && s.xyz.data == (byte *)tess.xyz;
-    int resident = padded && rbVitaFaces.pass ? face_stream(src, nv, count, stride,
+    int resident = padded && faces ? face_stream(nv, count, stride,
         color, uv, white, repeat, &v, &idx) : 0;
     if (!resident) stream(nv, count, stride, &v, &idx, repeat);
     if (idx && resident != 2) stream_indices(idx, src, count);

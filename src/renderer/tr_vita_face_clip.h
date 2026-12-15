@@ -19,7 +19,11 @@ static inline unsigned R_VitaFacePair( float low, float high ) {
 static inline unsigned R_VitaFaceProjection( const srfSurfaceFace_t *face ) {
 	if ( face->numPoints <= 0 || face->numIndices <= 0 || face->numIndices % 3 ) return 0;
 	const unsigned *idx = (const unsigned *)((const byte *)face + face->ofsIndices);
-	for ( int i = 0; i < face->numIndices; ++i ) if ( idx[i] >= (unsigned)face->numPoints ) return 0;
+	unsigned used = 0;
+	for ( int i = 0; i < face->numIndices; ++i ) {
+		if ( idx[i] >= (unsigned)face->numPoints ) return 0;
+		if ( idx[i] + 1 == (unsigned)face->numPoints ) used = VITA_FACE_USES_LAST;
+	}
 	const float *n = face->plane.normal;
 	for ( int i = 0; i < 3; ++i )
 		if ( !isfinite(n[i]) || (n[i] != 0.f && fabsf(n[i]) < 0x1p-126f) ) return 0;
@@ -35,7 +39,7 @@ static inline unsigned R_VitaFaceProjection( const srfSurfaceFace_t *face ) {
 		if ( y < vlo ) vlo = y;
 		if ( y > vhi ) vhi = y;
 	}
-	return R_VitaFacePair(ulo, uhi) | (R_VitaFacePair(vlo, vhi) << 16) |
+	return used | R_VitaFacePair(ulo, uhi) | (R_VitaFacePair(vlo, vhi) << 16) |
 	       ((axis & 1u) << 7) | ((axis & 2u) << 14);
 }
 

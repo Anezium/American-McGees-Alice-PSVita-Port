@@ -99,7 +99,7 @@ static unsigned bend;
 static const struct routeLeg {
 	const char *map;
 	unsigned axis;
-	int begin, end, strafe, swim, jumpUntil;
+	int begin, end, strafe, swim, jumpUntil, lane;
 } legs[] = {
 	{ "fortress1", 0, -4480, -3980 },
 	{ "skool1",    1,  3535,  3330 },
@@ -109,7 +109,7 @@ static const struct routeLeg {
 	{ "tower1",    1,  1270,  1420, 1 },
 	{ "tower2",    1,  2380,  2290, 0, 1 },
 	{ "hedge3",    1, -7120, -6840 },
-	{ "grounds1",  0,  -905,  -425, 0, 0, -850 },
+	{ "grounds1",  0,  -905,  -425, 0, 0, -850, -70 },
 	{ "grounds2",  1,  -230,   380 },
 	{ "facade",    1,  1410,   710 },
 	{ "keep",      1,   350,   705 }
@@ -366,8 +366,17 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 		} else {
 			pad->ly = returning ? 255 : 0;
 		}
+		// In the first courtyard the dying Gryphon blocks the entry line.
+		// Move sideways to the open lane before jumping, then correct drift
+		// from contact while following the same forward/backward route.
+		if ( leg->lane ) {
+			float offset = cl.snap.ps.origin[1] - leg->lane;
+			if ( offset < -21 ) pad->lx = 0;
+			if ( offset > 21 ) pad->lx = 255;
+			if ( pos < -1000 && fabsf(offset) > 40 ) pad->ly = 128;
+		}
 		if ( leg->swim && cl.snap.ps.origin[2] < 590 ) pad->buttons |= SCE_CTRL_CROSS;
-		if ( leg->jumpUntil && pos < leg->jumpUntil && !returning )
+		if ( leg->jumpUntil && pos < leg->jumpUntil && !returning && pad->ly != 128 )
 			pad->buttons |= SCE_CTRL_CROSS;
 		if ( ms % 1900 < 480 ) pad->buttons |= SCE_CTRL_RTRIGGER;
 		return;

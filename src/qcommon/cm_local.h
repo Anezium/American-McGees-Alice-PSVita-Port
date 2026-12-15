@@ -132,6 +132,7 @@ typedef struct {
 extern	clipMap_t	cm;
 #ifdef ALICE_VITA
 void CM_ClearWorldRays( void );
+void CM_ClearModelMarks( void );
 #endif
 extern	int			c_pointcontents;
 extern	int			c_traces, c_brush_traces, c_patch_traces;

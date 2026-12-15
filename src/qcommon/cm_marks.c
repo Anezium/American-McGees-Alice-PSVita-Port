@@ -94,6 +94,39 @@ static void CM_ChopPolyBehindPlane( int numInPoints, vec3_t inPoints[MAX_VERTS_O
 	}
 }
 
+#ifdef ALICE_VITA
+// Only remember projections that added nothing on one inline BSP model.
+// Its brushes and side flags stay fixed until CM_LoadMap. Never retain the
+// live entity list, world fragments, any output, or the temporary box.
+enum { MARK_SLOTS = 16 };
+typedef struct {
+	int model, entity, maxPoints, maxFragments;
+	vec3_t corners[4], origin, axis[3], direction;
+	float radius;
+} markQuery_t;
+
+_Static_assert( sizeof(markQuery_t) == 4 * sizeof(int) + 28 * sizeof(float),
+                "mark keys must not contain padding" );
+
+static markQuery_t markMisses[MARK_SLOTS];
+static unsigned markCursor;
+
+void CM_ClearModelMarks( void ) {
+	for ( int i = 0; i < MARK_SLOTS; ++i ) markMisses[i].model = 0;
+	markCursor = 0;
+}
+
+static int CM_EmptyModelMark( const markQuery_t *query ) {
+	for ( unsigned i = 0; i < MARK_SLOTS; ++i ) {
+		const markQuery_t *entry = &markMisses[(markCursor - 1 - i) % MARK_SLOTS];
+		if ( entry->model != query->model || entry->entity != query->entity ||
+		     memcmp( entry, query, sizeof(*query) ) ) continue;
+		return 1;
+	}
+	return 0;
+}
+#endif
+
 int CM_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projection,
 					int maxPoints, vec3_t pointBuffer,
 					int maxFragments, markFragment_t *fragmentBuffer ) {
@@ -146,10 +179,29 @@ int CM_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projecti
 	for ( j = 0 ; j < numEntities ; j++ ) {
 		ent = SV_GentityNum( entityList[j] );
 		if ( ent->contents && ent->bmodel && !( ent->svflags & SVF_NOCLIENT ) && !( ent->s.renderfx & RF_DONTDRAW ) ) {
-			cmod = CM_ClipHandleToModel( SV_ClipHandleForEntity( ent ) );
+			clipHandle_t handle = SV_ClipHandleForEntity( ent );
+			cmod = CM_ClipHandleToModel( handle );
 			leaf = &cmod->leaf;
 			cge->CG_GetInterpState( ent->s.number, origin, angles );
 			AnglesToAxis( angles, axis );
+#ifdef ALICE_VITA
+			markQuery_t query;
+			int firstFragment = numFragments;
+			int cacheable = numPoints == 4 && handle > 0 && handle < cm.numSubModels &&
+			                handle != BOX_MODEL_HANDLE && leaf->numLeafBrushes >= 2;
+			if ( cacheable ) {
+				query.model = handle;
+				query.entity = ent->s.number;
+				query.maxPoints = maxPoints;
+				query.maxFragments = maxFragments;
+				memcpy( query.origin, origin, sizeof(origin) );
+				memcpy( query.axis, axis, sizeof(axis) );
+				memcpy( query.direction, projectionDir, sizeof(projectionDir) );
+				memcpy( query.corners, points, sizeof(query.corners) );
+				query.radius = radius;
+				if ( CM_EmptyModelMark( &query ) ) continue;
+			}
+#endif
 
 			for ( k = 0 ; k < leaf->numLeafBrushes ; k++ ) {
 				brush = &cm.brushes[ cm.leafbrushes[ leaf->firstLeafBrush + k ] ];
@@ -230,6 +282,11 @@ int CM_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projecti
 					}
 				}
 			}
+#ifdef ALICE_VITA
+			// Both overflow exits return above, before publication.
+			if ( cacheable && firstFragment == numFragments )
+				markMisses[markCursor++ % MARK_SLOTS] = query;
+#endif
 		}
 	}
 

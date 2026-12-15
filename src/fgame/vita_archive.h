@@ -46,8 +46,29 @@ public:
 		}
 		if ( count ) {
 			if ( count == 4 ) memcpy( bytes + used, src, 4 );
+			else if ( count == 8 ) memcpy( bytes + used, src, 8 );
+			else if ( count == 12 ) memcpy( bytes + used, src, 12 );
 			else memcpy( bytes + used, src, count );
 			used += count;
+		}
+	}
+
+	// A null pointer has no name or sequence number. Scripts keep thousands
+	// of empty register slots. Emit complete version-1 records a page at a
+	// time, including when a preceding name leaves the cursor unaligned.
+	template<typename Write>
+	void NullRun( unsigned count, int nullIndex, Write write ) {
+		const int record[2] = { 0, nullIndex };
+		static_assert( sizeof(record) == 8, "archive pointer field size" );
+		while ( count ) {
+			if ( sizeof(bytes) - used < sizeof(record) ) Flush( write );
+			unsigned n = (sizeof(bytes) - used) / sizeof(record);
+			if ( n > count ) n = count;
+			for ( unsigned i = 0; i < n; ++i )
+				memcpy( bytes + used + i * sizeof(record), record, sizeof(record) );
+			used += n * sizeof(record);
+			position += n * sizeof(record);
+			count -= n;
 		}
 	}
 };

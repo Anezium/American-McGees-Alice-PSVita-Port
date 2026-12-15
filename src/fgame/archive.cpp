@@ -575,11 +575,22 @@ void Archiver::ArchiveVec4( vec4_t vec ) {
 }
 
 #if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+void Archiver::WriteNullPointers( unsigned count ) {
+	if ( fileerror || !Saving() ) return;
+	page.NullRun( count, ARCHIVE_NULL_POINTER,
+	              [this]( const void *p, size_t n ) { gi.FS_Write( p, n, file ); } );
+}
+
 void Archiver::WritePointer( Class *obj, int &counter ) {
 	if ( fileerror ) return;
-	int index = obj ? pointerIndex.Add( classpointerList, obj ) : ARCHIVE_NULL_POINTER;
+	if ( !obj ) {
+		const int record[2] = { 0, ARCHIVE_NULL_POINTER };
+		WriteBytes( record, sizeof(record) );
+		return;
+	}
+	int index = pointerIndex.Add( classpointerList, obj );
 	char record[32];
-	unsigned bytes = VitaArchivePointer( record, obj != NULL, obj ? counter++ : 0, index );
+	unsigned bytes = VitaArchivePointer( record, 1, counter++, index );
 	WriteBytes( record, bytes );
 }
 #endif

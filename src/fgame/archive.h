@@ -124,6 +124,9 @@ public:
 	void     ArchiveInteger( int *num );
 	void     ArchiveBoolean( qboolean *boolean );
 	void     ArchiveObjectPointer( Class **ptr );
+#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+	void     WriteNullPointers( unsigned count );
+#endif
 	void     ArchiveSafePointer( SafePtrBase *ptr );
 	void     ArchiveBool( bool *boolean );
 	void     ArchiveUnsigned( unsigned *unum );

@@ -669,6 +669,14 @@ void Program::Archive( Archiver &arc ) {
 	filenames.Archive( arc );
 	arc.ArchiveString( &s_file );
 	for ( i = 0; i < MAX_REGS; i++ ) {
+#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+		if ( arc.Saving() && !pr_global_defs[i] ) {
+			int start = i;
+			while ( i + 1 < MAX_REGS && !pr_global_defs[i + 1] ) ++i;
+			arc.WriteNullPointers( i - start + 1 );
+			continue;
+		}
+#endif
 		arc.ArchiveObjectPointer( (Class **)&pr_global_defs[i] );
 	}
 }

@@ -101,7 +101,40 @@ static void check_nested() {
 	std::printf( "PASS: %u nested size patches in page, %u in file\n", local, remote );
 }
 
+static void check_empty_registers() {
+	const int nullIndex = -654321;
+	std::vector<unsigned char> expected, actual;
+	VitaArchivePage page;
+	auto write = [&]( const void *data, size_t n ) {
+		auto p = static_cast<const unsigned char *>(data);
+		actual.insert( actual.end(), p, p + n );
+	};
+	unsigned char bytes[4096] = {};
+	for ( unsigned offset = 4087; offset <= 4096; ++offset ) {
+		page.Reset();
+		actual.clear();
+		expected.assign( offset, 0 );
+		page.Append( bytes, offset, write );
+		unsigned seq = 0;
+		for ( unsigned n : { 0u, 1u, 511u, 512u, 513u, 16384u, 9u } ) {
+			char wire[32];
+			unsigned len = VitaArchivePointer( wire, 0, seq, nullIndex );
+			for ( unsigned i = 0; i < n; ++i ) expected.insert( expected.end(), wire, wire + len );
+			page.NullRun( n, nullIndex, write );
+			len = VitaArchivePointer( wire, 1, seq++, 1 );
+			page.Append( wire, len, write );
+			expected.insert( expected.end(), wire, wire + len );
+			assert( page.Position() == expected.size() );
+			assert( page.Position() == actual.size() + page.Buffered() );
+		}
+		page.Flush( write );
+		assert( actual == expected );
+	}
+	std::puts( "PASS: sparse 16384-register archives at ten page boundaries" );
+}
+
 int main() {
+	check_empty_registers();
 	check_nested();
 	check_pages();
 	Objects actual;

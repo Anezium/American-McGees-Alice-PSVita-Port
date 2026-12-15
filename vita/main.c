@@ -14,6 +14,7 @@
 #include "client.h"
 #ifdef ALICE_DEVICE_TEST
 #include "trial.h"
+#include "bg_public.h"
 #endif
 
 unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
@@ -67,10 +68,10 @@ static unsigned intervals[MAX_SAMPLES], sampleCount;
 static GxmTiming timing[MAX_SAMPLES];
 static VitaFrameCost costs[MAX_SAMPLES];
 static uint64_t activeStart, previous;
-static int exercise, trial;
+static int exercise, fight, trial, firstServerTime, bridge, reachedClock, forest;
 static unsigned motionCount, lastPresent, segment;
 static char *pending;
-static struct { unsigned msec; vec3_t pos, view; } motion[26];
+static struct { unsigned msec; vec3_t pos, view, actor; int health, boss, cut, actorNum, anim; } motion[41];
 
 // One process can visit several real levels. Drain before each transition,
 // measure each level independently, and take input through the real pad path.
@@ -85,12 +86,18 @@ static void next_segment( char map[MAX_QPATH] ) {
 	}
 	int trace = !strncmp( name, "trace-", 6 );
 	if ( trace ) name += 6;
-	exercise = !strncmp( name, "walk-", 5 );
-	if ( exercise ) name += 5;
+	fight = !strncmp( name, "fight-", 6 );
+	exercise = fight || !strncmp( name, "walk-", 5 );
+	if ( exercise ) name += fight ? 6 : 5;
 	size_t n = strspn( name, "abcdefghijklmnopqrstuvwxyz0123456789_" );
 	if ( !n || n >= MAX_QPATH - 9 || name[n] || segment >= 48 )
 		Sys_Error( "Invalid benchmark segment" );
 	Q_strncpyz( map, name, MAX_QPATH );
+	if ( fight && strcmp(map, "hatter2") && strcmp(map, "jlair2") )
+		Sys_Error( "No arena route for that map" );
+	bridge = fight && !strcmp(map, "hatter2");
+	forest = exercise && !strcmp(map, "wforest");
+	reachedClock = 0;
 	Vita_TraceDetails( trace );
 	lastPresent = motionCount = sampleCount = 0;
 	activeStart = previous = 0;
@@ -123,9 +130,69 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 	}
 	if ( !exercise || !activeStart )
 		return;
+	if ( fight ) {
+		int elapsed = cl.snap.serverTime - firstServerTime;
+		pad->lx = pad->ly = pad->rx = pad->ry = 128;
+		pad->buttons = 0;
+		if ( elapsed < 0 || cl.snap.ps.pm_type == PM_DEAD ) return;
+		if ( cl.snap.ps.stats[STAT_CINEMATIC] & 1 ) {
+			// A second Escape within a second opens the pause menu.
+			if ( elapsed >= 1500 && elapsed < 1700 ) pad->buttons = SCE_CTRL_TRIANGLE;
+			return;
+		}
+		// Traverse the bridge, then strafe in the arena. Only use the
+		// normal controls. Snapshot health records whether combat began.
+		if ( bridge ) {
+			// The Cheshire Cat trigger is on the centre of the dial.
+			if ( !reachedClock ) {
+				if ( cl.snap.ps.origin[1] < 155 ) pad->ly = 0;
+				else reachedClock = elapsed;
+				return;
+			}
+			if ( elapsed - reachedClock < 2200 ) return;
+			if ( cl.snap.ps.origin[1] > 15 ) pad->ly = 255;
+			else {
+				unsigned step = elapsed % 4600;
+				if ( step < 1050 && cl.snap.ps.origin[0] > 5360 ) pad->lx = 0;
+				if ( step > 2300 && step < 3350 && cl.snap.ps.origin[0] < 5790 ) pad->lx = 255;
+			}
+		} else {
+			// Follow the perimeter of the raised platform. Keep a
+			// margin at both edges to absorb knockback after attacks.
+			float x = cl.snap.ps.origin[0], y = cl.snap.ps.origin[1];
+			if ( elapsed < 6100 ) {
+				if ( x > -1210 ) pad->ly = 255;
+				if ( y < 1020 ) pad->lx = 0;
+			} else {
+				unsigned loop = (elapsed - 6100) % 20600;
+				float nx = loop < 6450 || loop >= 16600 ? -1230 : -600;
+				float ny = loop < 10100 ? -105 : 1040;
+				if ( x < nx - 48 ) pad->ly = 0;
+				if ( x > nx + 48 ) pad->ly = 255;
+				if ( y < ny - 40 ) pad->lx = 0;
+				if ( y > ny + 40 ) pad->lx = 255;
+			}
+		}
+		if ( elapsed % 1000 < 700 ) pad->buttons = SCE_CTRL_RTRIGGER;
+		if ( elapsed % (bridge ? 3700 : 2560) < 160 &&
+		     (bridge || (cl.snap.ps.origin[0] < -530 && cl.snap.ps.origin[0] > -1400)) )
+			pad->buttons |= SCE_CTRL_CROSS;
+		return;
+	}
 	unsigned ms = (unsigned)((sceKernelGetProcessTimeWide() - activeStart) / 1000);
 	if ( ms < 5000 )
 		return;
+	// The first forest path ends in a lethal drop straight ahead.
+	if ( forest ) {
+		unsigned leg = (ms - 5000) % 3900;
+		if ( leg < 1900 && cl.snap.ps.origin[1] < 485 ) pad->ly = 0;
+		if ( (leg >= 1900 || cl.snap.ps.origin[1] > 560) && cl.snap.ps.origin[1] > 225 )
+			pad->ly = 255;
+		if ( cl.snap.ps.origin[0] < 5240 ) pad->lx = 255;
+		if ( cl.snap.ps.origin[0] > 5315 ) pad->lx = 0;
+		if ( leg > 1300 && leg < 1800 ) pad->buttons |= SCE_CTRL_RTRIGGER;
+		return;
+	}
 	if ( ms < 10300 || (ms >= 13800 && ms < 17700) )
 		pad->ly = 0;
 	if ( (ms >= 6800 && ms < 7100) || (ms >= 14800 && ms < 15100) )
@@ -145,8 +212,10 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 static int measure_frame( void ) {
 	unsigned presented = Vita_PresentCount();
 	uint64_t now = sceKernelGetProcessTimeWide();
+	unsigned warmup = bridge ? 20000000u : 5000000u;
 	if ( !activeStart ) {
 		activeStart = now;
+		firstServerTime = cl.snap.serverTime;
 		log_clocks( "active" );
 		Vita_TimeScene( 1 );
 	}
@@ -155,9 +224,25 @@ static int measure_frame( void ) {
 		motion[motionCount].msec = (unsigned)((now - activeStart) / 1000);
 		VectorCopy( cl.snap.ps.origin, motion[motionCount].pos );
 		VectorCopy( cl.snap.ps.viewangles, motion[motionCount].view );
+		motion[motionCount].health = cl.snap.ps.stats[STAT_HEALTH];
+		motion[motionCount].boss = cl.snap.ps.stats[STAT_BOSSHEALTH];
+		motion[motionCount].cut = cl.snap.ps.stats[STAT_CINEMATIC] & 1;
+		motion[motionCount].actorNum = -1;
+		if ( fight ) {
+			for ( int i = 0; i < cl.snap.numEntities; ++i ) {
+				const entityState_t *actor = &cl.parseEntities[(cl.snap.parseEntitiesNum + i) & (MAX_PARSE_ENTITIES - 1)];
+				if ( actor->modelindex <= 0 || actor->modelindex >= MAX_MODELS ) continue;
+				const char *model = cl.gameState.stringData + cl.gameState.stringOffsets[CS_MODELS + actor->modelindex];
+				if ( !strstr(model, bridge ? "c_madhatter" : "c_jabberwock") ) continue;
+				motion[motionCount].actorNum = actor->number;
+				motion[motionCount].anim = actor->anim;
+				VectorCopy( actor->netorigin, motion[motionCount].actor );
+				break;
+			}
+		}
 		++motionCount;
 	}
-	if ( now - activeStart >= 5000000 && presented != lastPresent ) {
+	if ( now - activeStart >= warmup && presented != lastPresent ) {
 		if ( previous ) {
 			costs[sampleCount] = vita_cost;
 			timing[sampleCount] = gxm_last_timing;
@@ -166,7 +251,7 @@ static int measure_frame( void ) {
 		previous = now;
 	}
 	lastPresent = presented;
-	if ( now - activeStart < 25000000 && sampleCount < sizeof( intervals ) / sizeof( intervals[0] ) )
+	if ( now - activeStart < warmup + 20000000u && sampleCount < sizeof( intervals ) / sizeof( intervals[0] ) )
 		return 0;
 	if ( !sampleCount )
 		Sys_Error( "No active frame intervals" );
@@ -174,10 +259,14 @@ static int measure_frame( void ) {
 		Sys_Error( "Display queue failed" );
 	log_clocks( "end" );
 	Vita_TimeScene( 0 );
-	for ( unsigned i = 0; i < motionCount; ++i )
-		Com_Printf( "MOTION: ms=%u pos=%.2f,%.2f,%.2f view=%.2f,%.2f\n", motion[i].msec,
+	for ( unsigned i = 0; i < motionCount; ++i ) {
+		Com_Printf( "MOTION: ms=%u pos=%.2f,%.2f,%.2f view=%.2f,%.2f health=%d boss=%d cut=%d\n", motion[i].msec,
 		            motion[i].pos[0], motion[i].pos[1], motion[i].pos[2],
-		            motion[i].view[0], motion[i].view[1] );
+		            motion[i].view[0], motion[i].view[1], motion[i].health, motion[i].boss, motion[i].cut );
+		if ( motion[i].actorNum >= 0 )
+			Com_Printf( "ARENA: ms=%u id=%d pos=%.1f,%.1f,%.1f anim=%d\n", motion[i].msec,
+			            motion[i].actorNum, motion[i].actor[0], motion[i].actor[1], motion[i].actor[2], motion[i].anim );
+	}
 	for ( unsigned i = 0; i < sampleCount; ++i ) {
 		VitaFrameCost *cost = &costs[i];
 		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u vb=%u idle_us=%u scan_us=%u "
@@ -192,14 +281,16 @@ static int measure_frame( void ) {
 			            "snapshot=%u predict=%u entities=%u temp=%u marks=%u beams=%u "
 			            "face=%u grid=%u tris=%u poly=%u sprite=%u pack=%u "
 			            "begin=%u light=%u transform=%u orient=%u flares=%u shadow=%u swap=%u "
-			            "added=%u addedsp=%u nsprite=%u nface=%u ngrid=%u\n",
+			            "added=%u addedsp=%u nsprite=%u nface=%u ngrid=%u "
+			            "cgtrace=%u ntrace=%u cgcontents=%u npoints=%u\n",
 			            i, cost->brush, cost->tiki, cost->skel, cost->mesh, cost->batch,
 			            cost->sky, cost->draw, cost->count,
 			            cost->snapshot, cost->predict, cost->entities, cost->temp, cost->marks, cost->beams,
 			            cost->face, cost->grid, cost->triangles, cost->poly, cost->sprite, cost->pack,
 			            cost->begin, cost->light, cost->transform, cost->orient, cost->flares, cost->shadow,
 			            cost->swap, cost->add_entity, cost->add_sprite,
-			            cost->count_sprite, cost->count_face, cost->count_grid );
+			            cost->count_sprite, cost->count_face, cost->count_grid,
+			            cost->cg_trace, cost->cg_traces, cost->cg_contents, cost->cg_points );
 	}
 	return 1;
 }
@@ -236,6 +327,7 @@ static int run_engine( SceSize length, void *arg ) {
 start_segment:
 	if ( segment )
 		Com_Printf( "SEGMENT: id=%u target=%d walk=%d\n", segment, target, exercise );
+	if ( fight ) Com_Printf( "INPUT: fight\n" );
 #endif
 	if ( map[0] ) {
 		Com_Printf( "VITA: starting map %s\n", map );

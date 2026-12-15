@@ -57,7 +57,7 @@ $(BUILD)/hardware/runtime.o: runtime.c gxm.mk
 # Wrap calls before the relocatable link resolves them inside the static
 # client module. The ordinary cgame.o still exports only GetCGameAPI.
 cg_trace := CG_ProcessSnapshots CG_PredictPlayerState CG_AddPacketEntities \
-  CG_AddTempModels CG_AddMarks CG_AddBeams
+  CG_AddTempModels CG_AddMarks CG_AddBeams CG_Trace CG_PointContents
 $(BUILD)/hardware/cgame.o: $(cg) gxm.mk ../vs2026/cgamex86.vcxproj
 	@mkdir -p $(@D)
 	$(LD) -r --force-group-allocation $(addprefix --wrap=,$(cg_trace)) -o $@.tmp $(cg)

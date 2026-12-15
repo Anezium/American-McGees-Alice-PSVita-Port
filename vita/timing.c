@@ -61,6 +61,33 @@ SAMPLE(CG_AddTempModels, (void), (), temp)
 SAMPLE(CG_AddMarks, (void), (), marks)
 SAMPLE(CG_AddBeams, (void), (), beams)
 
+// Inclusive submeasurements of traces from other cgame units, e.g.
+// emitters. Internal calls in cg_predict.c do not cross a link boundary.
+#define TRACE_ARGS (trace_t *result, const vec3_t start, const vec3_t mins, \
+                    const vec3_t maxs, const vec3_t end, int skip, int mask, \
+                    qboolean cylinder, int entities, const char *description)
+extern void __real_CG_Trace TRACE_ARGS;
+void __wrap_CG_Trace TRACE_ARGS {
+    unsigned t = sample ? sceKernelGetProcessTimeLow() : 0;
+    __real_CG_Trace(result, start, mins, maxs, end, skip, mask, cylinder, entities, description);
+    if (sample) {
+        ++vita_cost.cg_traces;
+        vita_cost.cg_trace += sceKernelGetProcessTimeLow() - t;
+    }
+}
+#undef TRACE_ARGS
+
+extern int __real_CG_PointContents(const vec3_t point, int skip);
+int __wrap_CG_PointContents(const vec3_t point, int skip) {
+    unsigned t = sample ? sceKernelGetProcessTimeLow() : 0;
+    int contents = __real_CG_PointContents(point, skip);
+    if (sample) {
+        ++vita_cost.cg_points;
+        vita_cost.cg_contents += sceKernelGetProcessTimeLow() - t;
+    }
+    return contents;
+}
+
 // The backend uses a function table, so direct linker wraps miss these.
 // Only change the dispatch during sampled frames of the single-threaded
 // private renderer. Surface times include any overflow batch they flush.

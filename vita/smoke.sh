@@ -49,7 +49,7 @@ if [[ $package != probe ]]; then
     cp -r "$ALICE_BASE/INT/." "$data/base/INT/"
     [[ ${BOOT_MAP:-} =~ ^[a-z0-9_]{0,48}$ ]] || { echo 'Invalid map name'; exit 2; }
     if [[ -n ${BOOT_TRIAL:-} ]]; then
-        [[ $package == gxm && -z ${BOOT_MAP:-} && $BOOT_TRIAL =~ ^(save-hatter1|route-[a-z0-9_]+(,[a-z0-9_]+)*|trace-(walk-)?[a-z0-9_]+|tour-(60-)?(trace-)?(walk-)?[a-z0-9_]+(,(60-)?(trace-)?(walk-)?[a-z0-9_]+)*)$ ]] ||
+        [[ $package == gxm && -z ${BOOT_MAP:-} && $BOOT_TRIAL =~ ^(save-hatter1|route-[a-z0-9_]+(,[a-z0-9_]+)*|trace-(walk-)?[a-z0-9_]+|tour-(60-)?(trace-)?(walk-|fight-)?[a-z0-9_]+(,(60-)?(trace-)?(walk-|fight-)?[a-z0-9_]+)*)$ ]] ||
             { echo 'Invalid qualification scenario'; exit 2; }
         cp "$out/hardware/eboot.bin" "$app/eboot.bin"
         printf '%s' "$BOOT_TRIAL" > "$data/bench-map"

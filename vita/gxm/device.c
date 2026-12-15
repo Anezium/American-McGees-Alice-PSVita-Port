@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Context and display queue adapted from wemino-gxm b5579bb.
 #include "device.h"
+#include "portal.h"
 #include "mip.h"
 #include "pages.h"
 #include "pacing.h"
@@ -68,7 +69,7 @@ typedef struct {
     SceGxmTexture texture[2];
     const uint8_t *vertices;
     const uint16_t *indices;
-    unsigned count;
+    unsigned count, portal;
 } Packet;
 
 static struct {
@@ -88,7 +89,7 @@ static struct {
     unsigned nblocks;
     SceGxmShaderPatcher *patcher;
     SceGxmShaderPatcherId id[PROGRAMS];
-    SceGxmVertexProgram *vp[2];
+    SceGxmVertexProgram *vp[4];
     const SceGxmProgramParameter *matrix[2], *compare[PROGRAMS], *fog[PROGRAMS];
     Pipeline pipelines[MAX_PIPELINES];
     unsigned registered, count;
@@ -375,6 +376,17 @@ static int init_programs(void) {
             attr[j].regIndex = sceGxmProgramParameterGetResourceIndex(a);
         }
         TRY(sceGxmShaderPatcherCreateVertexProgram(g.patcher, g.id[i], attr, n, &stream, 1, &g.vp[i]));
+        // Same programs and fragment linkage, with unquantized colours
+        // for the new vertices introduced by clipping through a portal.
+        SceGxmVertexAttribute clipped[4];
+        memcpy(clipped, attr, sizeof(clipped));
+        clipped[1].offset = offsetof(PortalVertex, uv[0]);
+        clipped[2].offset = offsetof(PortalVertex, rgba);
+        clipped[2].format = SCE_GXM_ATTRIBUTE_FORMAT_F32;
+        clipped[3].offset = offsetof(PortalVertex, uv[1]);
+        SceGxmVertexStream wide = stream;
+        wide.stride = sizeof(PortalVertex);
+        TRY(sceGxmShaderPatcherCreateVertexProgram(g.patcher, g.id[i], clipped, n, &wide, 1, &g.vp[i+2]));
     }
     for (unsigned i = FLAT; i < PROGRAMS; ++i) {
         const SceGxmProgram *p = (const SceGxmProgram *)code[i];
@@ -390,7 +402,7 @@ static int init_programs(void) {
     return 0;
 }
 
-static int bind_pipeline(const Draw *d, unsigned v, unsigned f) {
+static int bind_pipeline(const Draw *d, unsigned v, unsigned f, unsigned portal) {
     static const SceGxmBlendFactor factors[] = {
         SCE_GXM_BLEND_FACTOR_ZERO, SCE_GXM_BLEND_FACTOR_ONE,
         SCE_GXM_BLEND_FACTOR_SRC_COLOR, SCE_GXM_BLEND_FACTOR_ONE_MINUS_SRC_COLOR,
@@ -417,7 +429,7 @@ static int bind_pipeline(const Draw *d, unsigned v, unsigned f) {
         p->key = key;
         ++g.count;
     }
-    sceGxmSetVertexProgram(g.ctx, g.vp[v]);
+    sceGxmSetVertexProgram(g.ctx, g.vp[v + 2*portal]);
     sceGxmSetFragmentProgram(g.ctx, p->fp);
     return 0;
 }
@@ -612,7 +624,7 @@ int gxm_open(void) {
 
 int gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **vertices, uint16_t **indices, int repeat) {
     VALID(nv && nv <= 65535 && ni && ni <= 1048576);
-    VALID(stride == sizeof(Vertex) || stride == PAINT_BYTES);
+    VALID(stride == sizeof(Vertex) || stride == PAINT_BYTES || stride == sizeof(PortalVertex));
     TRY(acquire_resources(1));
     // A previous stream is immutable until the GPU fence. Never share
     // across a new geometry span, even if the CPU arrays still match.
@@ -684,7 +696,7 @@ static int begin_scene(void) {
 }
 
 int gxm_draw(const Draw *d) {
-    VALID(g.stride == vertex_stride(d->texture[1]));
+    VALID(g.stride == vertex_stride(d->texture[1]) || g.stride == sizeof(PortalVertex));
     TRY(begin_scene());
     // The geometry stream is append-only until the GPU fence. Snapshot
     // descriptors too, since a texture may be rebound or even deleted
@@ -696,6 +708,7 @@ int gxm_draw(const Draw *d) {
     packet->vertices = g.vertices;
     packet->indices = g.indices;
     packet->count = g.index_count;
+    packet->portal = g.stride == sizeof(PortalVertex);
     packet->state = *d;
     for (unsigned i = 0; i <= !!d->texture[1]; ++i) {
         Texture *t = &g.textures[d->texture[i]];
@@ -717,7 +730,7 @@ static int issue(const Packet *packet) {
     unsigned v = d->texture[1] ? WORLD : PAINT;
     unsigned f = (v == WORLD ? LIGHT : FLAT) + (d->compare[0] != 0);
     if (d->fog[3] > 0) f += FOG_FLAT - FLAT;
-    TRY(bind_pipeline(d, v, f));
+    TRY(bind_pipeline(d, v, f, packet->portal));
     const float *a = d->viewport;
     sceGxmSetViewport(g.ctx, a[0], a[1], a[2], a[3], a[4], a[5]);
     sceGxmSetCullMode(g.ctx, cull[d->cull]);
@@ -817,7 +830,7 @@ void gxm_close(void) {
     sceGxmDisplayQueueFinish();
     for (unsigned i = 0; i < g.count; ++i)
         sceGxmShaderPatcherReleaseFragmentProgram(g.patcher, g.pipelines[i].fp);
-    for (unsigned i = 0; i < 2; ++i)
+    for (unsigned i = 0; i < 4; ++i)
         if (g.vp[i]) sceGxmShaderPatcherReleaseVertexProgram(g.patcher, g.vp[i]);
     for (unsigned i = 0; i < g.registered; ++i)
         sceGxmShaderPatcherUnregisterProgram(g.patcher, g.id[i]);

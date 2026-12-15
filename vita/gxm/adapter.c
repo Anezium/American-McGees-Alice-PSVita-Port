@@ -4,6 +4,7 @@
 #include "tr_vita_face_batch.h"
 #include "device.h"
 #include "pack.h"
+#include "portal.h"
 #include "tr_vita_transform.h"
 
 resolution_t g_ValidResolutions[MAX_VALID_RESOLUTIONS] = { { AG_WIDTH, AG_HEIGHT } };
@@ -31,6 +32,8 @@ static struct {
     unsigned unit, client, bound[2], clamp[AG_TEXTURES];
     int texture[2], blend, depth, alpha, offset, cull, fog;
     float linearFog[4];
+    int portalEnabled;
+    double portal[4];
     int write, mask, bias, units;
     unsigned src, dst;
     GLenum face, func, env[2], primitive;
@@ -170,6 +173,7 @@ static void enable(GLenum cap, int on) {
     switch (cap) {
     case GL_TEXTURE_2D: s.texture[s.unit] = on; break;
     case GL_BLEND: s.blend = on; break;
+    case GL_CLIP_PLANE0: s.portalEnabled = on; break;
     case GL_DEPTH_TEST: s.depth = on; break;
     case GL_ALPHA_TEST: s.alpha = on; break;
     case GL_FOG: s.fog = on; break;
@@ -270,6 +274,83 @@ static void submit(unsigned count, int indexed) {
     }
 }
 
+static inline void immediate_triangle(uint16_t idx[3], unsigned k) {
+    if (s.primitive == GL_QUADS) {
+        unsigned base = k/2*4;
+        idx[0] = base; idx[1] = base+1+(k&1); idx[2] = base+2+(k&1);
+    } else if (s.primitive == GL_TRIANGLES) {
+        idx[0] = 3*k; idx[1] = 3*k+1; idx[2] = 3*k+2;
+    } else {
+        int strip = s.primitive == GL_TRIANGLE_STRIP;
+        idx[0] = strip ? k+(k&1) : 0;
+        idx[1] = k+1-(strip && (k&1)); idx[2] = k+2;
+    }
+}
+
+static const byte *element(Array a, unsigned i) {
+    return a.data + i*a.stride;
+}
+
+// Ordinary views and wholly visible batches keep the existing packed
+// stream and its index/face reuse. Only split batches need new geometry.
+static int portal_draw(Array xyz, Array color, const Array uv[2],
+        unsigned nv, const glIndex_t *src, unsigned count) {
+    double p[4];
+    portal_local(p, s.portal, top(&s.model));
+    unsigned sides = 0;
+    for (unsigned i = 0; i < nv && sides != 3; ++i)
+        sides |= portal_side(p, element(xyz, i)) < 0 ? 1u : 2u;
+    if (sides == 2) return 0;
+    rbVitaStageVertices = 0;
+    if (sides == 1) return 1;
+
+    // Bounded scratch, independent of the source mesh. No CPU readback
+    // of uncached stream pages. Keep the order across batch boundaries.
+    enum { BATCH = 128 };
+    static PortalVertex vertices[4*BATCH];
+    static uint16_t indices[6*BATCH];
+    unsigned n = 0, m = 0;
+    for (unsigned i = 0; i < count; i += 3) {
+        uint16_t idx[3];
+        if (src) {
+            for (unsigned j = 0; j < 3; ++j) idx[j] = src[i+j];
+        } else {
+            immediate_triangle(idx, i/3);
+        }
+        double side[3];
+        for (unsigned j = 0; j < 3; ++j)
+            side[j] = portal_side(p, element(xyz, idx[j]));
+        if (side[0] >= 0 || side[1] >= 0 || side[2] >= 0) {
+            PortalVertex in[3];
+            for (unsigned j = 0; j < 3; ++j) {
+                unsigned k = idx[j];
+                memcpy(in[j].xyz, element(xyz,k), sizeof(in[j].xyz));
+                const byte *c = element(color, k);
+                for (unsigned a = 0; a < 4; ++a) in[j].rgba[a] = c[a] / 255.0f;
+                for (unsigned a = 0; a < 2; ++a)
+                    memcpy(in[j].uv[a], element(uv[a],k), sizeof(in[j].uv[a]));
+            }
+            unsigned size = portal_polygon(vertices+n, in, side);
+            for (unsigned j = 2; j < size; ++j) {
+                indices[m++] = n;
+                indices[m++] = n+j-1;
+                indices[m++] = n+j;
+            }
+            n += size;
+        }
+        if (m && (i+3 == count || n+4 > 4*BATCH || m+6 > 6*BATCH)) {
+            uint8_t *v;
+            uint16_t *idxOut;
+            stream(n, m, sizeof(PortalVertex), &v, &idxOut, 0);
+            memcpy(v, vertices, n*sizeof(*vertices));
+            memcpy(idxOut, indices, m*sizeof(*indices));
+            submit(m, src != NULL);
+            n = m = 0;
+        }
+    }
+    return 1;
+}
+
 static void client_state(GLenum cap, int on) {
     if (cap == GL_COLOR_ARRAY) s.rgba.enabled = on;
     if (cap == GL_TEXTURE_COORD_ARRAY) s.uv[s.client].enabled = on;
@@ -337,6 +418,7 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
     for (int j = 0; j < 2; ++j)
         if (!s.texture[j] || !uv[j].enabled || !uv[j].data)
             uv[j] = (Array){(byte *)s.vertex.uv[j], 0, 1};
+    if (s.portalEnabled && portal_draw(s.xyz, color, uv, nv, src, count)) return;
     int padded = s.xyz.stride == sizeof(tess.xyz[0]) &&
                  sizeof(tess.xyz[0]) == 16 && s.xyz.data == (byte *)tess.xyz;
     int resident = padded && faces ? face_stream(nv, count, stride,
@@ -410,6 +492,13 @@ COMMAND(End, void) {
     default: return; // Debug lines.
     }
     if (!ni) return;
+    if (s.portalEnabled) {
+        Array xyz = {(const byte *)s.immediate[0].xyz, sizeof(Vertex), 1};
+        Array color = {s.immediate[0].rgba, sizeof(Vertex), 1};
+        Array uv[2] = {{(const byte *)s.immediate[0].uv[0], sizeof(Vertex), 1},
+                       {(const byte *)s.immediate[0].uv[1], sizeof(Vertex), 1}};
+        if (portal_draw(xyz, color, uv, n, NULL, ni)) return;
+    }
     uint8_t *v;
     uint16_t *idx;
     unsigned stride = current_stride();
@@ -417,19 +506,7 @@ COMMAND(End, void) {
     if (stride == sizeof(Vertex)) memcpy(v, s.immediate, n*sizeof(Vertex));
     else for (unsigned i = 0; i < n; ++i)
         memcpy(v + i*PAINT_BYTES, &s.immediate[i], PAINT_BYTES);
-    for (unsigned i = 0; i < ni; i += 3) {
-        unsigned k = i/3;
-        if (s.primitive == GL_QUADS) {
-            unsigned base = k/2*4;
-            idx[i] = base; idx[i+1] = base+1+(k&1); idx[i+2] = base+2+(k&1);
-        } else if (s.primitive == GL_TRIANGLES) {
-            idx[i] = i; idx[i+1] = i+1; idx[i+2] = i+2;
-        } else {
-            int strip = s.primitive == GL_TRIANGLE_STRIP;
-            idx[i] = strip ? k+(k&1) : 0;
-            idx[i+1] = k+1-(strip && (k&1)); idx[i+2] = k+2;
-        }
-    }
+    for (unsigned i = 0; i < ni; i += 3) immediate_triangle(idx+i, i/3);
     submit(ni, 0);
 }
 
@@ -474,7 +551,9 @@ COMMAND(DrawBuffer, GLenum mode) {}
 COMMAND(PixelStorei, GLenum name, GLint value) {}
 COMMAND(ShadeModel, GLenum mode) {}
 COMMAND(CallList, GLuint list) {}
-COMMAND(ClipPlane, GLenum plane, const GLdouble *eq) {}
+COMMAND(ClipPlane, GLenum plane, const GLdouble *eq) {
+    if (plane == GL_CLIP_PLANE0) portal_eye(s.portal, eq);
+}
 COMMAND(Scissor, GLint x, GLint y, GLsizei w, GLsizei h) {}
 COMMAND(PolygonMode, GLenum face, GLenum mode) {}
 COMMAND(LineStipple, GLint factor, GLushort pattern) {}

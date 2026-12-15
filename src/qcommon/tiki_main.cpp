@@ -99,6 +99,9 @@ typedef struct {
 	char     name[96];
 	int      size;
 	dtiki_t *tiki;
+#ifdef ALICE_VITA
+	int      tokenBytes;
+#endif
 } tikicache_t;
 
 #define TIKI_MAX_INTERSECT_TRIS		1024
@@ -1971,6 +1974,36 @@ dtiki_t *TIKI_GetTiki( int handle ) {
 	TIKI_Error( "TIKI_GetTiki: handle %d out of range\n", handle );
 	return NULL;
 }
+
+#ifdef ALICE_VITA
+// COM_Parse in the engine uses COM_GetToken. A plain name is exactly
+// one nonempty, unquoted token without a leading comment or whitespace.
+// Keep the original parser for anything else, including truncation.
+static int TIKI_PlainTokenBytes( const char *s ) {
+	if ( !s[0] || s[0] == '"' || ( s[0] == '/' && ( s[1] == '/' || s[1] == '*' ) ) )
+		return 0;
+	int n = 0;
+	for ( ; s[n]; ++n ) {
+		if ( (unsigned char)s[n] <= ' ' )
+			return 0;
+	}
+	return ( n < MAX_OSPATH && n < MAX_STRING_CHARS ) ? n + 1 : 0;
+}
+
+extern "C" char com_token[MAX_STRING_CHARS];
+extern "C" qboolean TIKI_VitaUseModelToken( int handle, const char *raw ) {
+	if ( handle < 0 || handle > cache_maxtikis || !raw )
+		return qfalse;
+	const tikicache_t *entry = &tikicache[handle];
+	if ( !entry->tiki || !entry->tokenBytes || strcmp( raw, entry->name ) )
+		return qfalse;
+
+	// COM_GetToken publishes the unpadded token, including its terminator.
+	// An exact byte match also proves the case-insensitive handle check.
+	memcpy( com_token, entry->name, entry->tokenBytes );
+	return qtrue;
+}
+#endif
 
 qboolean TIKI_TikiHandleValid( int handle, const char *name ) {
 	if ( handle >= 0 && handle <= cache_maxtikis && tikicache[handle].tiki ) {
@@ -5080,6 +5113,9 @@ qboolean TIKI_LoadTIKI( const char *path, tikicache_t *cache ) {
 
 	memset( cache, 0, sizeof( tikicache_t ) );
 	strncpy( cache->name, path, sizeof( cache->name ) - 1 );
+#ifdef ALICE_VITA
+	cache->tokenBytes = TIKI_PlainTokenBytes( cache->name );
+#endif
 	cache->tiki = tiki;
 	cache->size = size;
 	cache_numtikis++;

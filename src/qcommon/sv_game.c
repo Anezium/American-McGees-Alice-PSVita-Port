@@ -283,6 +283,10 @@ void SV_GetUsercmd( int clientNum, usercmd_t *cmd ) {
 	*cmd = svs.clients[clientNum].lastUsercmd;
 }
 
+#ifdef ALICE_VITA
+extern qboolean TIKI_VitaUseModelToken( int handle, const char *raw );
+#endif
+
 int TIKI_Handle_For_ModelIndex( int modelindex ) {
 	const char	*s;
 	char		name[ MAX_OSPATH ];
@@ -293,6 +297,13 @@ int TIKI_Handle_For_ModelIndex( int modelindex ) {
 	}
 
 	s = sv.configstrings[ CS_MODELS + modelindex ];
+#ifdef ALICE_VITA
+	// Confirm the current slot contents on every hit, including after
+	// model registration, reloads and save restoration.
+	handle = TIKI_handles[ modelindex ];
+	if ( handle > 0 && TIKI_VitaUseModelToken( handle - 1, s ) )
+		return handle - 1;
+#endif
 	Q_strncpyz( name, COM_Parse( &s ), sizeof( name ) );
 	handle = TIKI_handles[ modelindex ];
 	if ( !handle ) {

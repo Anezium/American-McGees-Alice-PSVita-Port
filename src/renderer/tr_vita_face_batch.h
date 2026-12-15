@@ -21,7 +21,7 @@ static inline void R_VitaFaceBegin( void ) {
 
 static inline void R_VitaFaceRecord( const srfSurfaceFace_t *face, int nv, int ni ) {
 	if ( rbVitaFaces.count < 0 ) return;
-	if ( rbVitaFaces.count == VITA_FACE_LIMIT || rbVitaFaces.vertices != nv || rbVitaFaces.indices != ni ) {
+	if ( !face->vitaProjection || rbVitaFaces.count == VITA_FACE_LIMIT || rbVitaFaces.vertices != nv || rbVitaFaces.indices != ni ) {
 		rbVitaFaces.count = -1;
 		return;
 	}

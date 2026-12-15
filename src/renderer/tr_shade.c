@@ -4,6 +4,7 @@
 #ifdef ALICE_VITA
 #include "tr_vita_project.h"
 #include "tr_vita_face_batch.h"
+#include "tr_vita_face_clip.h"
 #endif
 
 /*
@@ -606,23 +607,29 @@ static void ProjectDlightTexture( qboolean farplaneReady ) {
 		floatColor[1] = dl->color[1] * 255.0f;
 		floatColor[2] = dl->color[2] * 255.0f;
 
+		int vertexLimit = tess.numVertexes, indexLimit = tess.numIndexes;
+#if defined(ALICE_VITA) && !defined(ALICE_VITA_VERIFY_COLORS)
+		vertexLimit = R_VitaProjectPrefix( origin, radius, &indexLimit );
+		backEnd.pc.c_dlightVertexes += tess.numVertexes - vertexLimit;
+		if ( !indexLimit ) continue;
+#endif
 		i = 0;
 #ifdef ALICE_VITA
 #ifdef ALICE_VITA_VERIFY_COLORS
 		static float testUV[SHADER_MAX_VERTEXES][2];
 		static byte testRGBA[SHADER_MAX_VERTEXES][4], testBits[SHADER_MAX_VERTEXES];
 		static unsigned tested;
-		int check = R_VitaProjectUV( origin, floatColor, radius, scale, testUV, testBits );
+		int check = R_VitaProjectUV( origin, floatColor, radius, scale, testUV, testBits, vertexLimit );
 		R_VitaProjectColors( origin, floatColor, radius, scale, testRGBA, check );
 #else
-		int projected = R_VitaProjectUV( origin, floatColor, radius, scale, texCoordsArray, clipBits );
+		int projected = R_VitaProjectUV( origin, floatColor, radius, scale, texCoordsArray, clipBits, vertexLimit );
 		i = projected;
 		backEnd.pc.c_dlightVertexes += i;
 		texCoords += i * 2;
 		colors += i * 4;
 #endif
 #endif
-		for ( ; i < tess.numVertexes; i++, texCoords += 2, colors += 4 ) {
+		for ( ; i < vertexLimit; i++, texCoords += 2, colors += 4 ) {
 			vec3_t dist;
 			int    axis;
 			int    clip;
@@ -708,7 +715,7 @@ static void ProjectDlightTexture( qboolean farplaneReady ) {
 #endif
 		// build a list of triangles that need light
 		numIndexes = 0;
-		for ( i = 0; i < tess.numIndexes; i += 3 ) {
+		for ( i = 0; i < indexLimit; i += 3 ) {
 			int a, b, c;
 
 			a = tess.indexes[i];

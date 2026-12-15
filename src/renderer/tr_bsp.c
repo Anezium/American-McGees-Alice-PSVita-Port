@@ -3,6 +3,7 @@
 #include "tr_local.h"
 #ifdef ALICE_VITA
 #include "tr_vita_face_batch.h"
+#include "tr_vita_face_clip.h"
 #endif
 
 /*
@@ -1944,6 +1945,13 @@ void RE_LoadWorldMap( const char *name ) {
 	R_LoadLump( h, &header.lumps[ LUMP_MODELS ], &lump );
 	R_LoadSubmodels( &lump );
 #ifdef ALICE_VITA
+	// All submodels are now welded. Earlier bounds can differ from
+	// the final vertices near a snapped edge.
+	for ( int i = 0; i < s_worldData.numsurfaces; ++i ) {
+		srfSurfaceFace_t *face = (srfSurfaceFace_t *)s_worldData.surfaces[i].data;
+		if ( face && face->surfaceType == SF_FACE )
+			face->vitaProjection = R_VitaFaceProjection( face );
+	}
 	// The hunk may recycle every address from a previous level.
 	if ( faceGeneration != ~0u ) rbVitaFaces.generation = ++faceGeneration;
 	R_VitaFaceBegin();

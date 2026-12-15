@@ -546,6 +546,7 @@ typedef struct {
 #ifdef ALICE_VITA
 	// Conservative coverage of this planar face, including every point.
 	vec3_t bounds[2];
+	unsigned vitaProjection;
 #endif
 	// dynamic lighting information
 	int dlightBits[SMP_FRAMES];

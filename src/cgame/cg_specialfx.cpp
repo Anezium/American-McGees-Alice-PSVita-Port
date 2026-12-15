@@ -27,8 +27,6 @@ void CG_Splash( centity_t *cent ) {
 	float   time_required;
 	vec3_t  angles;
 
-	spawnthing_t m_ripple;
-
 	if ( !cg_shadows->integer ) {
 		return;
 	}
@@ -97,8 +95,9 @@ void CG_Splash( centity_t *cent ) {
 		return;
 	}
 
-	// Add a ripple to the scene
-
+	// Construct the emitter (including its string and tracking storage)
+	// only when a surface was hit. Most actors are on dry ground.
+	spawnthing_t m_ripple;
 	commandManager.InitializeSpawnthing( &m_ripple );
 	m_ripple.cgd.deadtime = 0;
 
@@ -158,7 +157,6 @@ void CG_Footstep( centity_t *ent, float volume ) {
 	vec3_t       end, midlegs;
 	trace_t      trace;
 	int          contents, surftype;
-	spawnthing_t effect;
 	refEntity_t *old_entity;
 	int          old_tiki;
 	refEntity_t  new_entity;
@@ -255,7 +253,8 @@ void CG_Footstep( centity_t *ent, float volume ) {
 			current_entity = old_entity;
 			current_tiki = old_tiki;
 
-			/* commandManager.InitializeSpawnthing( &effect );
+			/* spawnthing_t effect;
+			commandManager.InitializeSpawnthing( &effect );
 
 			effect.SetModel( "models/fx_dirtstep.tik" );
 

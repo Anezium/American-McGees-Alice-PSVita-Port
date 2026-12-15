@@ -536,7 +536,13 @@ void R_Sphere_AddLight( spherel_t *thislight, bool lit ) {
 		return;
 	}
 
-	if ( lit && thislight->needs_trace ) {
+	// With no elapsed fade time either visibility result adds or subtracts
+	// zero from the same cached byte. The light's color still contributes.
+	if ( lit && thislight->needs_trace
+#ifdef ALICE_VITA
+	     && s_cachefade != 0
+#endif
+	) {
 		trace_t trace;
 
 		ri.CM_BoxTrace( &trace, backEnd.sphereOrigin, thislight->origin, NULL, NULL, 0, CONTENTS_SOLID, qfalse );

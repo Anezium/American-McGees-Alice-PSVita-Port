@@ -337,6 +337,33 @@ void CMod_LoadLeafs( gamelump_t *l )
 	cm.areaPortals = Hunk_Alloc( cm.numAreas * cm.numAreas * sizeof( *cm.areaPortals ) );
 }
 
+#ifdef ALICE_VITA
+// Collision looks up patches through the render surface list. Most of the
+// entries have a permanently null collision pointer. Remove just those entries
+// after validating both lumps, before inline models add their own ranges.
+// The prefix table preserves ordered, shared and overlapping leaf ranges.
+static void CMod_CompactPatchRefs( void ) {
+	if ( !cm.numLeafSurfaces ) return;
+	int *rank = malloc( ((size_t)cm.numLeafSurfaces + 1) * sizeof(*rank) );
+	if ( !rank ) return;
+	int used = 0;
+	for ( int i = 0; i < cm.numLeafSurfaces; ++i ) {
+		int surface = cm.leafsurfaces[i];
+		rank[i] = used;
+		if ( cm.surfaces[surface] ) cm.leafsurfaces[used++] = surface;
+	}
+	rank[cm.numLeafSurfaces] = used;
+	for ( int i = 0; i < cm.numLeafs; ++i ) {
+		cLeaf_t *leaf = &cm.leafs[i];
+		int start = leaf->firstLeafSurface;
+		leaf->numLeafSurfaces = rank[start + leaf->numLeafSurfaces] - rank[start];
+		leaf->firstLeafSurface = rank[start];
+	}
+	free( rank );
+	cm.numLeafSurfaces = used;
+}
+#endif
+
 /*
 =================
 CMod_LoadPlanes
@@ -914,6 +941,9 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	CM_LoadLump( h, &header.lumps[ LUMP_LEAFS ], &lump );
 	CMod_LoadLeafs( &lump );
 	CM_FreeLump( &lump );
+#ifdef ALICE_VITA
+	CMod_CompactPatchRefs();
+#endif
 	CL_UpdateLoadingScreen();
 	CM_LoadLump( h, &header.lumps[ LUMP_NODES ], &lump );
 	CMod_LoadNodes( &lump );

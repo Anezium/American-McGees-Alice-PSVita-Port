@@ -609,6 +609,17 @@ void Door::DoorBlocked( Event *ev ) {
 		return;
 	}
 
+#ifdef ALICE_VITA
+	// A paired, script-only gate with a negative wait opens just once.
+	// Closing on the player would consume the only trigger (Hatter's exit).
+	// Physics already postpones EV_MoveDone while either leaf is obstructed.
+	if ( state == STATE_OPENING && wait < 0 && !dmg && spawnflags == DOOR_TARGETED &&
+	     master == this && nextdoor > 0 && nextdoor != entnum &&
+	     isSubclassOf( RotatingDoor ) && other->isSubclassOf( Player ) ) {
+		return;
+	}
+#endif
+
 	if ( state == STATE_OPENING || state == STATE_OPEN ) {
 		spawnflags &= ~DOOR_START_OPEN;
 		ProcessEvent( EV_Door_Close );

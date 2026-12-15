@@ -3,6 +3,13 @@
 
 #include <stdint.h>
 
+// Only these two game rates are paced to the Vita display. Custom
+// limits and menus continue through the engine's own frame limiter.
+static inline int pace_game_rate(int configured, int half_refresh) {
+    if (configured != 30 && configured != 60) return configured;
+    return half_refresh ? 30 : 60;
+}
+
 // Two refreshes at 59.94 Hz. Each display callback publishes a fresh
 // anchor, so this estimate is extrapolated by at most a couple of frames.
 enum {

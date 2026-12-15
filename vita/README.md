@@ -36,10 +36,10 @@ controlled benchmark.
 The normal startup requests **444 MHz ARM, 222 MHz bus, 222 MHz GPU and
 166 MHz crossbar** for this process. Check `CLOCKS: phase=startup` in
 `engine.log` for the effective settings. An external clock override can
-change the result. Gameplay targets one frame per two refreshes by default.
-Hold **R while launching** to request one frame per refresh for that session.
-Release R after startup. This leaves the saved frame cap and movie clock
-untouched. The higher rate varies considerably by scene.
+change the result. Gameplay targets **60 FPS at 960 × 544** by default.
+Busy scenes can still miss refreshes. Hold **R while launching** to target
+30 FPS for that session. Release R after startup. Both modes use the native
+resolution and leave the saved frame cap, menus and movie clock untouched.
 
 | Action | Default control |
 |---|---|
@@ -224,8 +224,9 @@ Audit any SDK structs containing enums before passing them across that boundary.
 
 The audio thread mixes WAV effects, music and cinematic sound at 48 kHz.
 The MP3 decoder is [minimp3](third_party/minimp3), with its license included.
-The SD-card files are read outside the audio callback. The PC startup movie
-is skipped. Some optional assets and dialogue lip files are missing from the
+The SD-card files are read outside the audio callback. Startup logos are
+skipped. Starting a new game from the menu still plays the opening movie.
+Some optional assets and dialogue lip files are missing from the
 tested data. Vita3K can return black thumbnails from guest display memory.
 Check an actual handheld when verifying these. Desktop launch, external
 networking and PC achievements are unavailable. Long play sessions,

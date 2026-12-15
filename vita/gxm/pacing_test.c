@@ -4,6 +4,12 @@
 #include <stdio.h>
 
 int main(void) {
+    assert(pace_game_rate(30, 0) == 60);
+    assert(pace_game_rate(60, 0) == 60);
+    assert(pace_game_rate(30, 1) == 30);
+    assert(pace_game_rate(60, 1) == 30);
+    assert(pace_game_rate(0, 0) == 0);
+    assert(pace_game_rate(24, 1) == 24);
     uint32_t now = 0xfff00000, serial = 0xffff0000;
     unsigned lead = 0;
     assert(!pace_delay(0, 0, 0));

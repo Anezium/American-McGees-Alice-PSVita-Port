@@ -271,14 +271,22 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 				return;
 			}
 			if ( elapsed - reachedClock < 2200 ) return;
-			if ( cl.snap.ps.origin[1] > 190 ) pad->ly = 255;
-			if ( cl.snap.ps.origin[1] < -210 ) pad->ly = 0;
-			if ( cl.snap.ps.origin[0] < 5380 ) pad->lx = 255;
-			else if ( cl.snap.ps.origin[0] > 5950 ) pad->lx = 0;
-			else {
-				unsigned step = elapsed % 4600;
-				if ( step < 1050 && cl.snap.ps.origin[0] > 5360 ) pad->lx = 0;
-				if ( step > 2300 && step < 3350 && cl.snap.ps.origin[0] < 5790 ) pad->lx = 255;
+			// Circle the dial under fire. A radial correction keeps the
+			// path clear of the edge after knockback. face_opponent then
+			// rotates this world-space movement into the camera's axes.
+			float x = cl.snap.ps.origin[0] - 5664.f;
+			float y = cl.snap.ps.origin[1] - 160.f;
+			float radius = sqrtf(x*x + y*y);
+			if ( radius < 80 ) {
+				pad->ly = 255;
+				pad->lx = 0;
+			} else {
+				float correction = (370.f - radius) / 110.f;
+				float dx = y + x * correction;
+				float dy = -x + y * correction;
+				float scale = 127.f / sqrtf(dx*dx + dy*dy);
+				pad->lx = stick_byte( dx * scale );
+				pad->ly = stick_byte( -dy * scale );
 			}
 		} else {
 			// Follow the perimeter of the raised platform. Keep a

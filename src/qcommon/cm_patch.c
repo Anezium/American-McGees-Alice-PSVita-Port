@@ -1,6 +1,9 @@
 #include "cm_local.h"
 #include "cm_patch.h"
 #include "cm_polylib.h"
+#ifdef ALICE_VITA
+#include <float.h>
+#endif
 
 #define	NORMAL_EPSILON	0.0001
 #define	DIST_EPSILON	0.02
@@ -1047,6 +1050,60 @@ static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 	Com_Memcpy( pf->planes, planes, numPlanes * sizeof( *pf->planes ) );
 }
 
+#ifdef ALICE_VITA
+// The control grid is not a proof of separation after bevel construction.
+// Only use exact unit axes in the planes that the trace will actually test.
+// A facet missing an axis leaves that side of the entire patch unbounded.
+static void CM_VitaPatchBounds( patchCollide_t *pc ) {
+	for ( int k = 0; k < 3; ++k ) {
+		pc->sweep[0][k] = FLT_MAX;
+		pc->sweep[1][k] = -FLT_MAX;
+	}
+	for ( int i = 0; i < pc->numFacets; ++i ) {
+		const facet_t *facet = &pc->facets[i];
+		vec3_t low = { -FLT_MAX, -FLT_MAX, -FLT_MAX };
+		vec3_t high = { FLT_MAX, FLT_MAX, FLT_MAX };
+		for ( int j = -1; j < facet->numBorders; ++j ) {
+			int index = j < 0 ? facet->surfacePlane : facet->borderPlanes[j];
+			const float *p = pc->planes[index].plane;
+			if ( !( fabsf( p[3] ) <= 131072.f ) ) continue;
+			int k = p[0] != 0 ? 0 : p[1] != 0 ? 1 : 2;
+			if ( fabsf( p[k] ) != 1 || p[(k+1)%3] != 0 || p[(k+2)%3] != 0 ) continue;
+			float limit = p[k] * p[3];
+			if ( ( p[k] > 0 ) != ( j >= 0 && facet->borderInward[j] ) ) {
+				if ( limit < high[k] ) high[k] = limit;
+			} else if ( limit > low[k] ) {
+				low[k] = limit;
+			}
+		}
+		for ( int k = 0; k < 3; ++k ) {
+			if ( low[k] < pc->sweep[0][k] ) pc->sweep[0][k] = low[k];
+			if ( high[k] > pc->sweep[1][k] ) pc->sweep[1][k] = high[k];
+		}
+	}
+}
+
+// Each axis of offsets[] is selected from size[0] or size[1]. Use both
+// magnitudes even when the box centre has rounded. With coordinates below
+// 2^17 the spare unit covers the 1/8-unit clip epsilon and rounding of the
+// point intersection ratio away from 1, including inverted border planes.
+static qboolean CM_VitaMissesPatch( const traceWork_t *tw, const patchCollide_t *pc ) {
+	if ( !( tw->trace.fraction <= 1.f ) ) return qfalse;
+	for ( int k = 0; k < 3; ++k ) {
+		float lo = pc->sweep[0][k], hi = pc->sweep[1][k];
+		float a = tw->start[k], b = tw->end[k];
+		if ( !( ( a < lo && b < lo ) || ( a > hi && b > hi ) ) ) continue;
+		float left = fabsf( tw->offsets[0][k] ), right = fabsf( tw->offsets[7][k] );
+		if ( !( fabsf( a ) <= 131072.f && fabsf( b ) <= 131072.f &&
+		        left <= 131072.f && right <= 131072.f ) ) continue;
+		float pad = ( left > right ? left : right ) + 1.f;
+		if ( ( a < lo - pad && b < lo - pad ) || ( a > hi + pad && b > hi + pad ) )
+			return qtrue;
+	}
+	return qfalse;
+}
+#endif
+
 /*
 ===================
 CM_GeneratePatchCollide
@@ -1112,6 +1169,9 @@ struct patchCollide_s	*CM_GeneratePatchCollide( int width, int height, vec3_t *p
 
 	// generate a bsp tree for the surface
 	CM_PatchCollideFromGrid( &grid, pf );
+#ifdef ALICE_VITA
+	CM_VitaPatchBounds( pf );
+#endif
 
 	// expand by one unit for epsilon purposes
 	pf->bounds[0][0] -= 1;
@@ -1330,7 +1390,7 @@ int CM_CheckFacetPlane(float *plane, vec3_t start, vec3_t end, float *enterFrac,
 CM_TraceThroughPatchCollide
 ====================
 */
-void CM_TraceThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *pc ) {
+static void CM_TracePatchFacets( traceWork_t *tw, const struct patchCollide_s *pc ) {
 	int i, j, hit, hitnum;
 	float offset, enterFrac, leaveFrac;
 	patchPlane_t *planes;
@@ -1422,6 +1482,24 @@ void CM_TraceThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *
 			}
 		}
 	}
+}
+
+void CM_TraceThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *pc ) {
+#ifdef ALICE_VITA
+	if ( CM_VitaMissesPatch( tw, pc ) ) {
+#ifdef ALICE_VITA_VERIFY_PATCHES
+		traceWork_t reference = *tw;
+		const patchCollide_t *beforePatch = debugPatchCollide;
+		const facet_t *beforeFacet = debugFacet;
+		CM_TracePatchFacets( &reference, pc );
+		if ( memcmp( &tw->trace, &reference.trace, sizeof( tw->trace ) ) ||
+		     debugPatchCollide != beforePatch || debugFacet != beforeFacet )
+			Com_Error( ERR_DROP, "Vita patch bounds mismatch" );
+#endif
+		return;
+	}
+#endif
+	CM_TracePatchFacets( tw, pc );
 }
 
 /*

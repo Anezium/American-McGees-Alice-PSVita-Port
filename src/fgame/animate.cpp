@@ -323,6 +323,9 @@ void Animate::NewAnim( int animnum, bodypart_t part ) {
 						ev->SetAnimationNumber( animnum );
 						ev->SetAnimationFrame( i );
 
+#ifdef ALICE_VITA
+						ev->ReserveArguments( cmds.cmds[ii].num_args - 1 );
+#endif
 						for ( j = 1; j < cmds.cmds[ii].num_args; j++ ) {
 							ev->AddToken( cmds.cmds[ii].args[j] );
 						}
@@ -352,6 +355,9 @@ void Animate::NewAnim( int animnum, bodypart_t part ) {
 
 					for ( time_offset = 0; time_offset < *frametime; time_offset += FRAMETIME ) {
 						ev = new Event( EV_FrameDelta );
+#ifdef ALICE_VITA
+						ev->ReserveArguments( 2 );
+#endif
 						ev->AddVector( delta );
 						ev->AddFloat( *frametime );
 #ifdef ALICE_VITA
@@ -362,6 +368,9 @@ void Animate::NewAnim( int animnum, bodypart_t part ) {
 					}
 				} else {
 					ev = new Event( EV_FrameDelta );
+#ifdef ALICE_VITA
+					ev->ReserveArguments( 2 );
+#endif
 					ev->AddVector( delta );
 					ev->AddFloat( *frametime );
 #ifdef ALICE_VITA

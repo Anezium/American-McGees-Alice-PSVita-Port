@@ -125,20 +125,15 @@ void EV_Print( FILE *event_file, const char *fmt, ... ) {
 		EVENT_Printf( "%s", text );
 }
 
-EventVar::EventVar( const char *text ) {
+EventVar::EventVar( const char *text ) : stringValue( text ? text : "" ) {
 	assert( text );
-	if ( !text ) {
-		text = "";
-	}
 
 	dirtyFlags = DIRTY_ALL & ~DIRTY_STRING;
-	stringValue = text;
 	type = IS_STRING;
 }
 
-EventVar::EventVar( str &text ) {
+EventVar::EventVar( str &text ) : stringValue( text ) {
 	dirtyFlags = DIRTY_ALL & ~DIRTY_STRING;
-	stringValue = text;
 	type = IS_STRING;
 }
 

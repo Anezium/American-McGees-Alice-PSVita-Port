@@ -61,7 +61,18 @@ class EventVar : public Class {
 private:
 	short  type;
 	short  dirtyFlags;
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	// Most animation arguments are numbers. Keep the empty representation
+	// shared until a getter actually needs to format a token. str detaches
+	// on write, including when the archiver restores a string.
+	static const str &EmptyToken() {
+		static const str empty;
+		return empty;
+	}
+	str    stringValue = EmptyToken();
+#else
 	str    stringValue;
+#endif
 	Vector vectorValue;
 	int    intValue;
 	float  floatValue;
@@ -264,6 +275,14 @@ public:
 	void         AddInteger( int val );
 	void         AddToken( const char *text );
 	void         AddTokens( int argc, const char **argv );
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	void ReserveArguments( int count ) {
+		if ( !data && count > 1 ) {
+			data = new Container<EventVar>;
+			data->Resize( count );
+		}
+	}
+#endif
 	void         AddString( const char *text );
 	void         AddString( str &text );
 	void         AddVector( const Vector &vec );

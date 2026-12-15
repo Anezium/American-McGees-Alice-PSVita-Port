@@ -60,6 +60,7 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/pandemonium.bsp", "sound/item/pickup.wav" },
 		{ "maps/pandemonium.bsp", "sound/character/shared/soft_land.wav" },
 		{ "maps/fortress1.bsp", "sound/character/airship/airshiploop.wav" },
+		{ "maps/fortress1.bsp", "sound/character/airship/propellerloop.wav" },
 		{ "maps/fortress1.bsp", "sound/character/shared/soft_land.wav" },
 		{ "maps/fortress1.bsp", "sound/ambience/special/roomsplit.wav" },
 		{ "maps/wforest.bsp", "sound/character/shared/burned.wav" },

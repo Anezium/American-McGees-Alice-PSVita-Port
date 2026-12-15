@@ -1080,6 +1080,12 @@ Entity::Entity() {
 	level.spawnflags = 0;
 
 	// rendering variables
+#ifdef ALICE_VITA
+	// setScale calls setSize, which consults FL_ROTATEDBOUNDS. A newly
+	// allocated object must not link a stale rotated hull before its
+	// parent and attachment state have been initialized.
+	flags = 0;
+#endif
 	setAlpha( 1.0f );
 	setScale( 1.0f );
 

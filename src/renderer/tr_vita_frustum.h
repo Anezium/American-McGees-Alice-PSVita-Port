@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#pragma once
+#include <arm_neon.h>
+
+// Evaluate the four side planes together. A brush model can have a local
+// transform and is still culled separately in R_CullLocalBox. The fifth
+// (optional) plane keeps the engine's original path.
+typedef struct {
+	float32x4_t n[3], dist, guard;
+	uint32x4_t negative[3], bits;
+} worldFrustum_t;
+
+static worldFrustum_t sidePlanes;
+
+static void R_VitaWorldFrustum( const cplane_t *planes ) {
+	for ( int i = 0; i < 3; ++i ) {
+		sidePlanes.n[i] = (float32x4_t) {
+			planes[0].normal[i], planes[1].normal[i],
+			planes[2].normal[i], planes[3].normal[i]
+		};
+		sidePlanes.negative[i] = vcltq_f32( sidePlanes.n[i], vdupq_n_f32(0.f) );
+	}
+	sidePlanes.dist = (float32x4_t) { planes[0].dist, planes[1].dist, planes[2].dist, planes[3].dist };
+	sidePlanes.guard = vsubq_f32( sidePlanes.dist, vdupq_n_f32(2.f) );
+	sidePlanes.bits = (uint32x4_t) { 1, 2, 4, 8 };
+}
+
+static inline float32x4_t R_VitaBoxDots( const float *lo, const float *hi ) {
+	// Match the scalar x, y, z accumulation, including equality at the
+	// clipping plane. ARMv7 Cortex-A9 VMLA has a rounded product.
+	float32x4_t x = vbslq_f32( sidePlanes.negative[0], vld1q_dup_f32(lo), vld1q_dup_f32(hi) );
+	float32x4_t y = vbslq_f32( sidePlanes.negative[1], vld1q_dup_f32(lo+1), vld1q_dup_f32(hi+1) );
+	float32x4_t z = vbslq_f32( sidePlanes.negative[2], vld1q_dup_f32(lo+2), vld1q_dup_f32(hi+2) );
+	float32x4_t dots = vmulq_f32( sidePlanes.n[0], x );
+	dots = vmlaq_f32( dots, sidePlanes.n[1], y );
+	return vmlaq_f32( dots, sidePlanes.n[2], z );
+}
+
+static inline unsigned R_VitaAnyPlane( uint32x4_t lanes ) {
+	uint32x2_t pair = vorr_u32( vget_high_u32(lanes), vget_low_u32(lanes) );
+	return vget_lane_u32( pair, 0 ) | vget_lane_u32( pair, 1 );
+}
+
+static inline int R_VitaClipNode( const float *mins, const float *maxs, int bits ) {
+	uint32x4_t outside = vcltq_f32( R_VitaBoxDots(mins, maxs), sidePlanes.dist );
+	uint32x4_t behind = vcltq_f32( R_VitaBoxDots(maxs, mins), sidePlanes.dist );
+	// Return both sets in one register. Only the planes still intersecting
+	// the parent node may reject this child.
+	uint32x4_t mask = vandq_u32( behind, sidePlanes.bits );
+	mask = vorrq_u32( mask, vshlq_n_u32( vandq_u32( outside, sidePlanes.bits ), 8 ) );
+	unsigned sides = R_VitaAnyPlane( mask );
+	int clipped = ((sides >> 8) & bits) ? -1 : (int)(bits & (sides | 16u));
+#ifdef ALICE_VITA_VERIFY_WORLD
+	int ref = bits;
+	for ( int i = 0; i < 4; ++i ) {
+		if ( !(ref & (1 << i)) ) continue;
+		int value = BoxOnPlaneSide( (float *)mins, (float *)maxs, &tr.viewParms.frustum[i] );
+		if ( value == 2 ) { ref = -1; break; }
+		if ( value == 1 ) ref &= ~(1 << i);
+	}
+	if ( ref != clipped ) ri.Error( ERR_FATAL, "World node mismatch: %d != %d", clipped, ref );
+#endif
+	return clipped;
+}
+
+static inline int R_VitaClipFace( const float bounds[2][3] ) {
+	uint32x4_t outside = vcltq_f32( R_VitaBoxDots(bounds[0], bounds[1]), sidePlanes.guard );
+	int clipped = R_VitaAnyPlane( outside ) != 0;
+#ifdef ALICE_VITA_VERIFY_WORLD
+	int ref = 0;
+	for ( int i = 0; i < 4; ++i ) {
+		const cplane_t *p = &tr.viewParms.frustum[i];
+		if ( R_BoxDot( bounds, p->normal, 1 ) < p->dist - 2.0f ) ref = 1;
+	}
+	if ( ref != clipped ) ri.Error( ERR_FATAL, "World face mismatch: %d != %d", clipped, ref );
+#endif
+	return clipped;
+}

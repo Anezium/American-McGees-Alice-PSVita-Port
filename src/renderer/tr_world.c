@@ -1,6 +1,7 @@
 #include "tr_local.h"
 #ifdef ALICE_VITA
 #include "tr_vita_bounds.h"
+#include "tr_vita_frustum.h"
 #endif
 
 /*
@@ -142,15 +143,20 @@ static int R_DlightFace( srfSurfaceFace_t *face, int dlightBits ) {
 	int			i;
 	dlight_t	*dl;
 
+#ifdef ALICE_VITA
+	for ( unsigned bits = (unsigned)dlightBits; bits; bits &= bits - 1 ) {
+		i = __builtin_ctz( bits );
+#else
 	for ( i = 0 ; i < tr.refdef.num_dlights ; i++ ) {
 		if ( ! ( dlightBits & ( 1 << i ) ) ) {
 			continue;
 		}
+#endif
 		dl = &tr.refdef.dlights[i];
 		d = DotProduct( dl->transformed, face->plane.normal ) - face->plane.dist;
 		if ( d < -dl->radius || d > dl->radius ) {
 			// dlight doesn't reach the plane
-			dlightBits &= ~( 1 << i );
+			dlightBits &= ~( 1u << i );
 		}
 	}
 
@@ -166,9 +172,14 @@ static int R_DlightGrid( srfGridMesh_t *grid, int dlightBits ) {
 	int			i;
 	dlight_t	*dl;
 
+#ifdef ALICE_VITA
+	for ( unsigned bits = (unsigned)dlightBits; bits; bits &= bits - 1 ) {
+		i = __builtin_ctz( bits );
+#else
 	for ( i = 0 ; i < tr.refdef.num_dlights ; i++ ) {
+#endif
 		dl = &tr.refdef.dlights[i];
-		if ( ( dlightBits & ( 1 << i ) ) &&
+		if ( ( dlightBits & ( 1u << i ) ) &&
 			( ( dl->transformed[0] - dl->radius > grid->meshBounds[1][0] ) ||
 			( dl->transformed[0] + dl->radius < grid->meshBounds[0][0] ) ||
 			( dl->transformed[1] - dl->radius > grid->meshBounds[1][1] ) ||
@@ -176,7 +187,7 @@ static int R_DlightGrid( srfGridMesh_t *grid, int dlightBits ) {
 			( dl->transformed[2] - dl->radius > grid->meshBounds[1][2] ) ||
 			( dl->transformed[2] + dl->radius < grid->meshBounds[0][2] ) ) ) {
 			// dlight doesn't reach the bounds
-			dlightBits &= ~( 1 << i );
+			dlightBits &= ~( 1u << i );
 		}
 	}
 
@@ -276,11 +287,7 @@ static void R_AddWorldSurface( msurface_t *surf, int dlightBits ) {
 	     surf->shader->sort > SS_PORTALSKY && !surf->shader->numDeforms &&
 	     !surf->shader->isPortalSky && !surf->shader->isSky ) {
 		const srfSurfaceFace_t *face = (const srfSurfaceFace_t *)surf->data;
-		for ( int i = 0; i < 4; ++i ) {
-			const cplane_t *plane = &tr.viewParms.frustum[i];
-			if ( R_BoxDot( face->bounds, plane->normal, 1 ) < plane->dist - 2.0f )
-				return;
-		}
+		if ( R_VitaClipFace( face->bounds ) ) return;
 	}
 #endif
 
@@ -362,6 +369,12 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits )
 		if ( !r_nocull->integer ) {
 			int		r;
 
+#ifdef ALICE_VITA
+			if ( planeBits & 15 ) {
+				planeBits = R_VitaClipNode( node->mins, node->maxs, planeBits );
+				if ( planeBits < 0 ) return;
+			}
+#else
 			if ( planeBits & 1 ) {
 				r = BoxOnPlaneSide( node->mins, node->maxs, &tr.viewParms.frustum[0] );
 				if ( r == 2 ) {
@@ -402,6 +415,7 @@ static void R_RecursiveWorldNode( mnode_t *node, int planeBits, int dlightBits )
 				}
 			}
 
+#endif
 			if ( tr.viewParms.extraFrustumPlanes && ( planeBits & 16 ) ) {
 				r = BoxOnPlaneSide( node->mins, node->maxs, &tr.viewParms.frustum[4] );
 				if ( r == 2 ) {
@@ -631,9 +645,12 @@ void R_AddWorldSurfaces (void) {
 	dlightBits = 0;
 	for ( i = 0; i < tr.refdef.num_dlights; i++ ) {
 		if ( !( tr.refdef.dlights[i].type & onlylightents ) ) {
-			dlightBits |= 1 << i;
+			dlightBits |= 1u << i;
 		}
 	}
 
+#ifdef ALICE_VITA
+	R_VitaWorldFrustum( tr.viewParms.frustum );
+#endif
 	R_RecursiveWorldNode( tr.world->nodes, 31, dlightBits );
 }

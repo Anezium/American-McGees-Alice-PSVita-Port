@@ -44,6 +44,7 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/hedge3.bsp", "sound/character/shared/burned.wav" },
 		{ "maps/grounds1.bsp", "sound/ambience/special/wood_break.wav" },
 		{ "maps/grounds1.bsp", "snd_onfire" },
+		{ "maps/grounds1.bsp", "sound/character/shared/soft_land.wav" },
 		{ "maps/jlair2.bsp", "snd_onfire" },
 		{ "maps/grounds2.bsp", "sound/character/shared/burned.wav" },
 		{ "maps/facade.bsp", "sound/character/shared/burned.wav" },

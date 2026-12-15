@@ -91,13 +91,15 @@ static unsigned bend;
 static const struct routeLeg {
 	const char *map;
 	unsigned axis;
-	int begin, end, strafe, swim;
+	int begin, end, strafe, swim, jumpUntil;
 } legs[] = {
 	{ "fortress1", 0, -4480, -3980 },
 	{ "skool1",    1,  3535,  3330 },
+	{ "potears1",  0, -3610, -2960 },
 	{ "tower1",    1,  1270,  1420, 1 },
 	{ "tower2",    1,  2380,  2290, 0, 1 },
 	{ "hedge3",    1, -7120, -6840 },
+	{ "grounds1",  0,  -905,  -425, 0, 0, -850 },
 	{ "grounds2",  1,  -230,   380 },
 	{ "facade",    1,  1410,   710 },
 	{ "keep",      1,   350,   705 }
@@ -275,12 +277,12 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 			// margin at both edges to absorb knockback after attacks.
 			float x = cl.snap.ps.origin[0], y = cl.snap.ps.origin[1];
 			if ( elapsed < 6100 ) {
-				if ( x > -1210 ) pad->ly = 255;
-				if ( y < 1020 ) pad->lx = 0;
+				if ( x > -1050 ) pad->ly = 255;
+				if ( y < 880 ) pad->lx = 0;
 			} else {
-				unsigned loop = (elapsed - 6100) % 20600;
-				float nx = loop < 6450 || loop >= 16600 ? -1230 : -600;
-				float ny = loop < 10100 ? -105 : 1040;
+				unsigned loop = (elapsed - 6100) % 14700;
+				float nx = loop < 4330 || loop >= 12000 ? -1070 : -680;
+				float ny = loop < 7300 ? 70 : 915;
 				if ( x < nx - 48 ) pad->ly = 0;
 				if ( x > nx + 48 ) pad->ly = 255;
 				if ( y < ny - 40 ) pad->lx = 0;
@@ -290,7 +292,7 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 		face_opponent( pad );
 		if ( elapsed % 1000 < 700 ) pad->buttons = SCE_CTRL_RTRIGGER;
 		if ( elapsed % (bridge ? 3700 : 2560) < 160 &&
-		     (bridge || (cl.snap.ps.origin[0] < -530 && cl.snap.ps.origin[0] > -1400)) )
+		     (bridge || (cl.snap.ps.origin[0] < -600 && cl.snap.ps.origin[0] > -1160)) )
 			pad->buttons |= SCE_CTRL_CROSS;
 		return;
 	}
@@ -343,6 +345,8 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 			pad->ly = returning ? 255 : 0;
 		}
 		if ( leg->swim && cl.snap.ps.origin[2] < 590 ) pad->buttons |= SCE_CTRL_CROSS;
+		if ( leg->jumpUntil && pos < leg->jumpUntil && !returning )
+			pad->buttons |= SCE_CTRL_CROSS;
 		if ( ms % 1900 < 480 ) pad->buttons |= SCE_CTRL_RTRIGGER;
 		return;
 	}

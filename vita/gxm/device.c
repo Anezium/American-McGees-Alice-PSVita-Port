@@ -195,7 +195,19 @@ void gxm_publish_timing(void) {
 int gxm_pace(unsigned refreshes) {
     if (!refreshes || !g.initialized) {
         pace.pacing = 0;
+#ifdef ALICE_DEVICE_TEST
+        pace.frame_start = g.initialized ? sceKernelGetProcessTimeWide() : 0;
+        pace.start_us = (unsigned)pace.frame_start;
+        pace.idle_us = 0;
+        if (!smp_active) {
+            g.pacing = 0;
+            g.start_us = pace.start_us;
+            frame_start = pace.frame_start;
+            idle_us = 0;
+        }
+#else
         if (!smp_active) g.pacing = 0;
+#endif
         return 0;
     }
 #ifdef ALICE_DEVICE_TEST
@@ -306,7 +318,7 @@ static void display(const void *payload) {
     } else {
         g.lead = 0;
 #ifdef ALICE_DEVICE_TEST
-        if (flip->paced) ready = sceKernelGetProcessTimeLow() - flip->start_us;
+        if (flip->frame_start) ready = sceKernelGetProcessTimeLow() - flip->start_us;
 #endif
     }
     if (rc >= 0) rc = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
@@ -877,7 +889,7 @@ int gxm_present(void) {
     TRY(sceGxmDisplayQueueAddEntry(g.frames[g.front].sync, f->sync, &flip));
 #ifdef ALICE_DEVICE_TEST
     gxm_render_timing.scene_us = submitted - scene_start;
-    gxm_render_timing.submit_us = flip.paced ? submitted - flip.frame_start : 0;
+    gxm_render_timing.submit_us = flip.frame_start ? submitted - flip.frame_start : 0;
     gxm_render_timing.finish_us = wait_us;
     gxm_render_timing.queue_us = sceKernelGetProcessTimeWide() - submitted;
     gxm_render_timing.submission = g.serial;

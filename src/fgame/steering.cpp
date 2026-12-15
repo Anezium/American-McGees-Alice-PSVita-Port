@@ -134,7 +134,17 @@ qboolean Seek::Evaluate( Actor &self ) {
 	delta.z = 0;
 	xydist = delta.length();
 
+#ifdef ALICE_VITA
+	// A save from before the initial actor animation can restore zero
+	// speed. With no valid travel time, aim at the actual target instead
+	// of multiplying its velocity by infinity (NaN for a stationary target).
+	float lead = maxspeed != 0.0f ? dist / maxspeed : 0.0f;
+	if ( !__builtin_isfinite( lead ) )
+		lead = 0.0f;
+	predictedposition = targetposition + targetvelocity * lead;
+#else
 	predictedposition = targetposition + targetvelocity * ( dist / maxspeed );
+#endif
 
 	dir = predictedposition - origin;
 	dir.normalize();

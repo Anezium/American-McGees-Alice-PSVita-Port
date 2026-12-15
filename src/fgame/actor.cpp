@@ -1928,6 +1928,12 @@ Actor::Actor() {
 	edict->ownerNum = ENTITYNUM_NONE;
 
 	forwardspeed = 0; //FIXME
+#ifdef ALICE_VITA
+	// A scripted turn can run before ChangeAnim() sets a movement speed.
+	// Use its stationary default so Seek never reads reclaimed heap bytes.
+	movespeed = 1.0f;
+	totallen = 0.0f;
+#endif
 
 	statemap = NULL;
 	SetActorFlag( ACTOR_FLAG_INACTIVE, qfalse );

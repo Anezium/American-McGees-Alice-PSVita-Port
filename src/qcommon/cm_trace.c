@@ -3,15 +3,23 @@
 sphere_t	sphere;		// sphere for oriendted capsule collision
 
 #ifdef ALICE_VITA
-// A CM world ray only sees the immutable BSP. Client and server entity
-// tests still run afterwards with their current poses. Never reuse box,
-// cylinder, transformed model or temporary hull results.
+// A world query only sees the immutable BSP. Client and server entity
+// tests still run afterwards with their current poses. Never reuse an
+// externally oriented cylinder, transformed model or temporary hull.
 typedef struct {
 	vec3_t a, b;
 	int valid, mask, noCurves;
 	trace_t hit;
 } worldRay_t;
 static worldRay_t worldRays[1024];
+// A predicted move may be replayed several times before the next snapshot.
+// Keep its volume, shape and patch settings out of the hot point-ray table.
+typedef struct {
+	worldRay_t world;
+	vec3_t mins, maxs;
+	int cylinder, playerClip;
+} worldSweep_t;
+static worldSweep_t worldSweeps[512];
 // A light query cannot supply an impact plane or the closest fraction.
 // Keep its cache separate from gameplay, including verification builds.
 typedef struct {
@@ -21,6 +29,7 @@ typedef struct {
 static lightRay_t lightRays[1024];
 #ifdef ALICE_VITA_VERIFY_TRACES
 static unsigned verifiedRays, verifiedBounds, verifiedBrushMisses, verifiedLights;
+static unsigned checkedSweeps, verifiedSweeps;
 #endif
 
 void CM_ClearWorldRays( void ) {
@@ -32,8 +41,11 @@ void CM_ClearWorldRays( void ) {
 	verifiedBrushMisses = 0;
 	if ( verifiedLights ) Com_Printf( "CM PROOF: lights=%u\n", verifiedLights );
 	verifiedLights = 0;
+	if ( checkedSweeps ) Com_Printf( "SWEEP PROOF: reused=%u checked=%u\n", verifiedSweeps, checkedSweeps );
+	verifiedSweeps = checkedSweeps = 0;
 #endif
 	memset( worldRays, 0, sizeof(worldRays) );
+	memset( worldSweeps, 0, sizeof(worldSweeps) );
 	memset( lightRays, 0, sizeof(lightRays) );
 }
 
@@ -707,11 +719,32 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 
 #ifdef ALICE_VITA
 	worldRay_t *ray = NULL;
+	worldSweep_t *sweep = NULL;
 	int hit = 0;
-	if ( !model && !mins && !maxs && !cylinder && !sphere.use && cm.numNodes ) {
-		ray = &worldRays[CM_WorldRaySlot( start, end, brushmask )];
+	if ( !model && !sphere.use && cm.numNodes ) {
+		unsigned slot = CM_WorldRaySlot( start, end, brushmask );
+		if ( !mins && !maxs && !cylinder ) {
+			ray = &worldRays[slot];
+		} else {
+			if ( !mins ) mins = vec3_origin;
+			if ( !maxs ) maxs = vec3_origin;
+			// Different standing/crouching and grounding volumes can
+			// have the very same endpoints. Equality uses all 12 floats.
+			unsigned top, width;
+			memcpy( &top, maxs+2, sizeof(top) );
+			memcpy( &width, maxs, sizeof(width) );
+			slot ^= (top * 13u + width * 29u) >> 17;
+			sweep = &worldSweeps[(slot ^ ((unsigned)cylinder * 73u)) & 511u];
+			ray = &sweep->world;
+#ifdef ALICE_VITA_VERIFY_TRACES
+			++checkedSweeps;
+#endif
+		}
 		hit = ray->valid && ray->mask == brushmask && ray->noCurves == cm_noCurves->integer &&
 		      !memcmp( start, ray->a, sizeof(vec3_t) ) && !memcmp( end, ray->b, sizeof(vec3_t) );
+		if ( hit && sweep )
+			hit = sweep->cylinder == (int)cylinder && sweep->playerClip == cm_playerCurveClip->integer &&
+			      !memcmp( mins, sweep->mins, sizeof(vec3_t) ) && !memcmp( maxs, sweep->maxs, sizeof(vec3_t) );
 #ifndef ALICE_VITA_VERIFY_TRACES
 		if ( hit ) {
 			*results = ray->hit;
@@ -862,9 +895,10 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 	if ( ray ) {
 #ifdef ALICE_VITA_VERIFY_TRACES
 		if ( hit ) {
-			++verifiedRays;
+			if ( sweep ) ++verifiedSweeps;
+			else ++verifiedRays;
 			if ( memcmp( &ray->hit, &tw.trace, sizeof(tw.trace) ) )
-				Com_Error( ERR_FATAL, "Vita world ray diverged" );
+				Com_Error( ERR_FATAL, "Vita world trace diverged (sweep=%d)", sweep != NULL );
 		}
 #endif
 		VectorCopy( start, ray->a );
@@ -872,6 +906,12 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 		ray->mask = brushmask;
 		ray->noCurves = cm_noCurves->integer;
 		ray->hit = tw.trace;
+		if ( sweep ) {
+			VectorCopy( mins, sweep->mins );
+			VectorCopy( maxs, sweep->maxs );
+			sweep->cylinder = cylinder;
+			sweep->playerClip = cm_playerCurveClip->integer;
+		}
 		ray->valid = 1;
 	}
 #endif

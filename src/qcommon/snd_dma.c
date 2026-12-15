@@ -275,6 +275,14 @@ int S_RegisterSong( const char *name ) {
 void S_EndRegistration( void ) {
 	int    i;
 	sfx_t *sfx;
+#ifdef ALICE_VITA
+	// SFX storage is otherwise immutable until the device is shut down.
+	if ( s_soundStarted ) {
+		SNDDMA_BeginPainting();
+		VitaFlushWindow();
+		SNDDMA_Submit();
+	}
+#endif
 
 	for ( i = 0, sfx = s_knownSfx; i < s_numSfx; i++, sfx++ ) {
 		if ( !sfx->soundName[0] ) {

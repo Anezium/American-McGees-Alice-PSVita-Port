@@ -3,13 +3,12 @@
 #include <stdint.h>
 #include <string.h>
 
-// The game paints 50..200 ms ahead on each update. Only the prefix up to
-// the next update's start survives. Snapshot the input samples, so a map
-// change or a released sound cannot invalidate a delayed read. The mixer
-// lock serializes replace, consume, clear and the immediate fallback.
-// A dense effect can mix all 32 channels. Keep headroom for every source
-// so the 17th voice cannot force a full repaint of the lookahead window.
-enum { PCM_VOICES = 32, PCM_FRAMES = 8192, PCM_TILE = 512 };
+// The game paints 50..200 ms ahead and repeatedly replaces the tail.
+// Keep non-overlapping intervals in playback order. Only the audio thread
+// normally materializes them. Registered sample buffers remain immutable
+// until VitaFlushWindow at registration end or shutdown of the consumer.
+// The mixer lock serializes replace, consume, flush and clear.
+enum { PCM_VOICES = 32, PCM_FRAMES = 8192, PCM_TILE = 512, PCM_SPANS = 8 };
 
 typedef struct {
 	const void *data;
@@ -18,75 +17,78 @@ typedef struct {
 } PcmSource;
 
 typedef struct {
-	int left, right, count, width;
-	union {
-		int16_t wide[PCM_FRAMES];
-		int8_t narrow[PCM_FRAMES];
-	} samples;
-} PcmVoice;
+	unsigned first, done, count, voices;
+	PcmSource source[PCM_VOICES];
+} PcmSpan;
 
 typedef struct {
-	unsigned first, done, count, voices;
-	PcmVoice voice[PCM_VOICES];
+	unsigned base, length;
+	PcmSpan slots[PCM_SPANS];
 } PcmWindow;
 
-static void PcmCapture( PcmVoice *dst, const PcmSource *src, unsigned count ) {
-	unsigned n = src->length - src->first;
-	if ( n > count ) n = count;
-	unsigned width = src->width;
-	const uint8_t *base = src->data;
-	uint8_t *out = (uint8_t *)&dst->samples;
-	dst->left = src->left;
-	dst->right = src->right;
-	dst->width = width;
-	memcpy( out, base + src->first * width, n * width );
-	if ( src->loop && n < count ) {
-		unsigned m = count - n;
-		if ( m > (unsigned)src->first ) m = src->first;
-		memcpy( out + n * width, base, m * width );
-		n += m;
-		// One full, rotated cycle is available. Double the prefix for
-		// short loops without a memcpy per repetition.
-		while ( n < count ) {
-			m = count - n < n ? count - n : n;
-			memcpy( out + n * width, out, m * width );
-			n += m;
-		}
-	}
-	dst->count = n;
+static PcmSpan *PcmAt( PcmWindow *w, unsigned i ) {
+	return &w->slots[(w->base + i) % PCM_SPANS];
 }
 
-static void PcmFinish( PcmWindow *w, int16_t *ring, unsigned size, unsigned frames ) {
+static void PcmAdvance( PcmWindow *w ) {
+	w->base = (w->base + 1) % PCM_SPANS;
+	--w->length;
+}
+
+static void PcmAccumulate( int32_t *sums, const PcmSource *v, const void *data, unsigned m ) {
+	unsigned i = 0;
+#ifdef __ARM_NEON
+	if ( v->width == 1 )
+		i = VitaMix8( sums, (const int8_t *)data, m, v->left, v->right );
+	else
+		i = VitaMix16( sums, (const int16_t *)data, m, v->left, v->right );
+#endif
+	for ( ; i < m; ++i ) {
+		int x = v->width == 1 ? ((const int8_t *)data)[i] : ((const int16_t *)data)[i];
+		int shift = v->width == 1 ? 0 : 8;
+		sums[2*i] += (uint32_t)((int32_t)((uint32_t)x * v->left) >> shift);
+		sums[2*i+1] += (uint32_t)((int32_t)((uint32_t)x * v->right) >> shift);
+	}
+}
+
+static void PcmMixVoice( int32_t *sums, const PcmSource *v, unsigned skip, unsigned n ) {
+	const uint8_t *base = v->data;
+	unsigned width = v->width, length = v->length;
+	unsigned offset = (unsigned)v->first + skip;
+	if ( offset >= length ) {
+		if ( !v->loop ) return;
+		offset %= length;
+	}
+	unsigned m = length - offset;
+	if ( m >= n || !v->loop ) {
+		PcmAccumulate( sums, v, base + offset * width, m > n ? n : m );
+	} else if ( n - m <= length ) {
+		PcmAccumulate( sums, v, base + offset * width, m );
+		PcmAccumulate( sums + 2 * m, v, base, n - m );
+	} else {
+		// Very short loops can cross the same boundary hundreds of times.
+		// Expand just the current tile, doubling one full rotated cycle.
+		int16_t tile[PCM_TILE];
+		uint8_t *out = (uint8_t *)tile;
+		memcpy( out, base + offset * width, m * width );
+		memcpy( out + m * width, base, offset * width );
+		for ( m = length; m < n; m += m )
+			memcpy( out + m * width, out, (m > n - m ? n - m : m) * width );
+		PcmAccumulate( sums, v, tile, n );
+	}
+}
+
+static void PcmFinish( PcmSpan *s, int16_t *ring, unsigned size, unsigned frames ) {
 	int32_t sums[2 * PCM_TILE];
-	unsigned left = w->count - w->done;
+	unsigned left = s->count - s->done;
 	if ( frames > left ) frames = left;
 	while ( frames ) {
-		unsigned pos = (w->first + w->done) & (size - 1);
+		unsigned pos = (s->first + s->done) & (size - 1);
 		unsigned n = frames > PCM_TILE ? PCM_TILE : frames;
 		if ( n > size - pos ) n = size - pos;
 		memset( sums, 0, 2 * n * sizeof(*sums) );
-		for ( unsigned j = 0; j < w->voices; ++j ) {
-			const PcmVoice *v = &w->voice[j];
-			if ( (unsigned)v->count <= w->done ) continue;
-			unsigned m = v->count - w->done;
-			if ( m > n ) m = n;
-			unsigned i = 0;
-#ifdef __ARM_NEON
-			if ( v->width == 1 )
-				i = VitaMix8( sums, v->samples.narrow + w->done, m, v->left, v->right );
-			else
-				i = VitaMix16( sums, v->samples.wide + w->done, m, v->left, v->right );
-#endif
-			for ( ; i < m; ++i ) {
-				unsigned k = i + w->done;
-				int x = v->width == 1 ? v->samples.narrow[k] : v->samples.wide[k];
-				int shift = v->width == 1 ? 0 : 8;
-				// Match the low-word product and arithmetic shift of the
-				// vector path, including wrapping sums for loud channels.
-				sums[2*i] += (uint32_t)((int32_t)((uint32_t)x * v->left) >> shift);
-				sums[2*i+1] += (uint32_t)((int32_t)((uint32_t)x * v->right) >> shift);
-			}
-		}
+		for ( unsigned j = 0; j < s->voices; ++j )
+			PcmMixVoice( sums, &s->source[j], s->done, n );
 		int16_t *out = ring + 2 * pos;
 		unsigned k = 0;
 #ifdef __ARM_NEON
@@ -96,21 +98,29 @@ static void PcmFinish( PcmWindow *w, int16_t *ring, unsigned size, unsigned fram
 			int x = sums[k] >> 8;
 			out[k] = x > 32767 ? 32767 : x < -32768 ? -32768 : x;
 		}
-		w->done += n;
+		s->done += n;
 		frames -= n;
 	}
 }
 
-// All pending frames lie in the next circuit of the ring. A late game
-// update can't starve the device: materialize any part it is about to read.
-static void PcmConsume( PcmWindow *w, int16_t *ring, unsigned size, unsigned pos, unsigned n ) {
-	if ( w->done == w->count ) return;
-	unsigned gap = (w->first + w->done - pos) & (size - 1);
-	if ( gap < n ) PcmFinish( w, ring, size, n - gap );
+static void PcmFlush( PcmWindow *w, int16_t *ring, unsigned size ) {
+	while ( w->length ) {
+		PcmFinish( PcmAt( w, 0 ), ring, size, size );
+		PcmAdvance( w );
+	}
 }
 
-// The caller paints immediately if this returns zero. Always materialize
-// the previous tail before switching implementations.
+static void PcmConsume( PcmWindow *w, int16_t *ring, unsigned size, unsigned pos, unsigned n ) {
+	while ( w->length ) {
+		PcmSpan *s = PcmAt( w, 0 );
+		unsigned gap = (s->first + s->done - pos) & (size - 1);
+		if ( gap >= n ) break;
+		PcmFinish( s, ring, size, n - gap );
+		if ( s->done != s->count ) break;
+		PcmAdvance( w );
+	}
+}
+
 static int PcmReplace( PcmWindow *w, int16_t *ring, unsigned size, unsigned pos,
                        unsigned first, unsigned count, const PcmSource *sources, unsigned voices ) {
 	unsigned gap = (first - pos) & (size - 1);
@@ -121,19 +131,34 @@ static int PcmReplace( PcmWindow *w, int16_t *ring, unsigned size, unsigned pos,
 		if ( !s->data || s->first < 0 || s->first >= s->length ||
 		     (s->width != 1 && s->width != 2) ) goto immediate;
 	}
-	if ( w->done < w->count ) {
-		unsigned start = (w->first + w->done - pos) & (size - 1);
-		unsigned end = start + w->count - w->done;
-		if ( end > gap + count ) PcmFinish( w, ring, size, w->count );
-		else if ( start < gap ) PcmFinish( w, ring, size, gap - start );
+	// All queued segments lie in the next circuit of the ring. An update
+	// with a shorter horizon must preserve the uncovered tail as well.
+	while ( w->length ) {
+		PcmSpan *s = PcmAt( w, w->length - 1 );
+		unsigned start = (s->first + s->done - pos) & (size - 1);
+		unsigned end = start + (s->count - s->done);
+		if ( end > gap + count ) {
+			PcmFlush( w, ring, size );
+			break;
+		}
+		if ( start < gap ) {
+			if ( end > gap ) s->count = s->done + gap - start;
+			break;
+		}
+		--w->length;
 	}
-	w->first = first & (size - 1);
-	w->done = 0;
-	w->count = count;
-	w->voices = voices;
-	for ( unsigned j = 0; j < voices; ++j ) PcmCapture( &w->voice[j], &sources[j], count );
+	if ( w->length == PCM_SPANS ) {
+		PcmFinish( PcmAt( w, 0 ), ring, size, size );
+		PcmAdvance( w );
+	}
+	PcmSpan *s = PcmAt( w, w->length++ );
+	s->first = first & (size - 1);
+	s->done = 0;
+	s->count = count;
+	s->voices = voices;
+	if ( voices ) memcpy( s->source, sources, voices * sizeof(*sources) );
 	return 1;
 immediate:
-	PcmFinish( w, ring, size, w->count );
+	PcmFlush( w, ring, size );
 	return 0;
 }

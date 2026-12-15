@@ -19,7 +19,13 @@ _Static_assert( PCM_VOICES >= MAX_CHANNELS, "Window must fit all sound channels"
 static PcmWindow pending;
 
 void VitaDiscardWindow( void ) {
-	pending.done = pending.count = 0;
+	pending.length = 0;
+}
+
+// Must be called before invalidating registered PCM. No new windows are
+// queued while the engine is walking the registration list.
+void VitaFlushWindow( void ) {
+	PcmFlush( &pending, (int16_t *)dma.buffer, dma.samples / 2 );
 }
 
 void VitaConsumeWindow( int pos, int frames ) {
@@ -44,7 +50,7 @@ static int VitaQueueWindow( int start, int end ) {
 	return PcmReplace( &pending, (int16_t *)dma.buffer, dma.samples / 2,
 	                   SNDDMA_GetDMAPos() / 2, start, end - start, sources, count );
 immediate:
-	PcmFinish( &pending, (int16_t *)dma.buffer, dma.samples / 2, pending.count );
+	VitaFlushWindow();
 	return 0;
 }
 

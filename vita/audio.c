@@ -205,6 +205,7 @@ void SNDDMA_Shutdown( void ) {
 	if ( thread >= 0 ) {
 		__atomic_store_n( &running, 0, __ATOMIC_RELEASE );
 		sceKernelWaitThreadEnd( thread, NULL, NULL );
+		VitaDiscardWindow();
 		sceKernelDeleteThread( thread );
 	}
 	if ( port >= 0 )

@@ -141,8 +141,12 @@ The build embeds the precompiled GXP files, not the Cg text. Shader edits
 require recompilation before packaging. No scene dumps are used.
 
 The submission worker issues the frame's ordered draw packets on a second
-core. It drains before the scene ends. The 12 MiB stream and retired texture
-pages wait for GPU completion before reuse. The texture allocator has an
+core. It drains before the scene ends. At 60 Hz the next scene can fill
+the opposite end of the 12 MiB geometry stream while the GPU finishes the
+previous scene. Its span is protected until the display callback starts
+or a fence completes. A full stream, texture mutation or readback waits
+for completion. The display queue still holds one pending entry.
+The texture allocator has an
 88 MiB pool and up to 16 MiB of overflow storage. It supports mip chains,
 alpha comparisons after modulation, linear distance fog and depth bias.
 The save path takes a private copy of a completed frame for thumbnails.

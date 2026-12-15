@@ -4,6 +4,7 @@
 #include "mip.h"
 #include "pages.h"
 #include "pacing.h"
+#include "stream.h"
 #include <psp2/kernel/processmgr.h>
 #include <psp2/display.h>
 #include <psp2/gxm.h>
@@ -95,7 +96,8 @@ static struct {
     uint8_t *pixels, *overflow, *stream;
     uint8_t pages[PAGES + EXTRA_PAGES];
     unsigned overflow_pages, live_pages;
-    unsigned retired, used, serial, index_count;
+    unsigned retired, serial, index_count;
+    StreamSpan span;
 #ifdef ALICE_DEVICE_TEST
     unsigned peak_pages, chains, trimmed;
 #endif
@@ -105,6 +107,7 @@ static struct {
 } g;
 static atomic_int display_error;
 static atomic_uint display_anchor;
+static atomic_uint completed_turn;
 #ifdef ALICE_DEVICE_TEST
 // Keep the full two-minute opening and the 20 s walk at 60 Hz. The
 // benchmark reads these only after the last callback in each segment.
@@ -213,6 +216,10 @@ static Block *reserve(enum Usage kind, unsigned bytes) {
 
 static void display(const void *payload) {
     const Flip *flip = payload;
+    // The callback runs after the new buffer's fragment work completes.
+    // Publish before waiting for scanout. Commands in that scene cannot
+    // reference any more vertices or textures.
+    atomic_store_explicit(&completed_turn, flip->turn, memory_order_release);
     SceDisplayFrameBuf fb = {0};
     fb.size = sizeof(fb);
     fb.base = flip->base;
@@ -412,27 +419,47 @@ static int bind_pipeline(const Draw *d, unsigned v, unsigned f) {
     return 0;
 }
 
-// Let simulation, input and scene preparation start as soon as the previous
-// frame is queued. There is still just one mapped geometry stream. A fence
-// must precede its next write, a texture mutation or an empty scene.
-static void acquire_resources(void) {
-    if (!g.pending) return;
+// Guard the previous scene before mutating a texture, reading its image,
+// or reusing its part of the stream. An open scene cannot itself be
+// finished here. Its display entry hasn't been submitted yet, so draining
+// the queue in that case only waits for earlier scenes.
+static int wait_previous(void) {
 #ifdef ALICE_DEVICE_TEST
     uint64_t start = sceKernelGetProcessTimeWide();
 #endif
-    sceGxmFinish(g.ctx);
+    if (g.in_scene) TRY(sceGxmDisplayQueueFinish());
+    else sceGxmFinish(g.ctx);
 #ifdef ALICE_DEVICE_TEST
-    wait_us = sceKernelGetProcessTimeWide() - start;
+    wait_us += sceKernelGetProcessTimeWide() - start;
 #endif
+    return 0;
+}
+
+static int acquire_resources(int geometry) {
+    if (!g.pending) {
+        if (!geometry && g.span.protected_bytes) {
+            if (atomic_load_explicit(&completed_turn, memory_order_acquire) != g.turn)
+                TRY(wait_previous());
+            g.span.protected_bytes = 0;
+        }
+        return 0;
+    }
+    // At 30 Hz the previous frame normally finished during the idle
+    // interval. Keep the existing stream order for it and for loading.
+    StreamAccess access = stream_access(&g.span, g.turn,
+        atomic_load_explicit(&completed_turn, memory_order_acquire),
+        geometry && g.pacing == 1 && !g.retired);
+    if (access == SPAN_DRAIN) TRY(wait_previous());
     if (g.retired) {
         for (unsigned i = 0; i < PAGES + g.overflow_pages; ++i)
             if (g.pages[i] == PAGE_RETIRED) g.pages[i] = PAGE_FREE;
         g.live_pages -= g.retired;
         g.retired = 0;
     }
-    g.used = 0;
+    stream_begin(&g.span, access);
     ++g.serial;
     g.pending = 0;
+    return 0;
 }
 
 static void release_pixels(Texture *t) {
@@ -483,7 +510,7 @@ static void copy_level(uint8_t *dst, const void *rgba, unsigned w, unsigned h) {
 
 int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_only, int mipmap) {
     VALID(id < AG_TEXTURES && w && h && w <= 4096 && h <= 4096 && rgba);
-    acquire_resources();
+    TRY(acquire_resources(0));
     Texture *t = &g.textures[id];
     unsigned levels = mipmap ? mip_levels(w, h) : 1;
     unsigned bytes = mip_bytes(w, h, levels);
@@ -514,6 +541,7 @@ int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_on
 
 int gxm_mip(unsigned id, unsigned level, unsigned w, unsigned h, const void *rgba) {
     VALID(id < AG_TEXTURES && rgba && level);
+    TRY(acquire_resources(0));
     Texture *t = &g.textures[id];
     if (level >= t->levels) return 0;
     VALID(level == t->uploaded && t->last_use != g.serial &&
@@ -555,13 +583,17 @@ void gxm_texture_stats(unsigned *pages, unsigned *chains, unsigned *trimmed, uns
 #endif
 
 void gxm_delete(unsigned id) {
-    acquire_resources();
+    if (acquire_resources(0) < 0) {
+        atomic_store(&display_error, -1);
+        return;
+    }
     if (id && id < AG_TEXTURES) release_pixels(&g.textures[id]);
 }
 
 int gxm_open(void) {
     atomic_store(&display_error, 0);
     atomic_store(&display_anchor, 0);
+    atomic_store(&completed_turn, 0);
     TRY(init_context());
     TRY(init_frames());
     TRY(init_programs());
@@ -574,20 +606,23 @@ int gxm_open(void) {
 int gxm_stream(unsigned nv, unsigned ni, unsigned stride, uint8_t **vertices, uint16_t **indices) {
     VALID(nv && nv <= 65535 && ni && ni <= 1048576);
     VALID(stride == sizeof(Vertex) || stride == PAINT_BYTES);
-    acquire_resources();
+    TRY(acquire_resources(1));
     unsigned bytes = (stride*nv + sizeof(uint16_t)*ni + 15) & ~15u;
-    VALID(bytes <= STREAM_BYTES - g.used);
+    unsigned offset;
+    if (!stream_take(&g.span, STREAM_BYTES, bytes, &offset)) {
+        TRY(acquire_resources(0));
+        VALID(stream_take(&g.span, STREAM_BYTES, bytes, &offset));
+    }
     g.stride = stride;
-    *vertices = g.vertices = g.stream + g.used;
+    *vertices = g.vertices = g.stream + offset;
     *indices = g.indices = (uint16_t *)(g.vertices + nv*stride);
     g.index_count = ni;
-    g.used += bytes;
     return 0;
 }
 
 static int begin_scene(void) {
     if (g.in_scene) return 0;
-    acquire_resources();
+    if (g.pending) TRY(acquire_resources(0));
 #ifdef ALICE_DEVICE_TEST
     scene_start = sceKernelGetProcessTimeWide();
 #endif
@@ -696,7 +731,7 @@ int gxm_present(void) {
 // private cached copy keeps the worker independent of GXM and the ring.
 int gxm_copy_display(void *pixels, unsigned bytes) {
     if (!g.initialized || !pixels || bytes != AG_WIDTH * AG_HEIGHT * 4) return -1;
-    acquire_resources();
+    TRY(acquire_resources(0));
     const void *src = g.frames[g.front].pixels;
     if (!src) return -1;
     if (sceDmacMemcpy(pixels, src, bytes) < 0) memcpy(pixels, src, bytes);
@@ -709,7 +744,7 @@ int gxm_copy_display(void *pixels, unsigned bytes) {
 int gxm_read_rgb(unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *dest) {
     if (!g.initialized || !dest || x > AG_WIDTH || y > AG_HEIGHT ||
         w > AG_WIDTH - x || h > AG_HEIGHT - y) return -1;
-    acquire_resources();
+    TRY(acquire_resources(0));
     const uint32_t *frame = g.frames[g.front].pixels;
     if (!frame) return -1;
     for (unsigned j = 0; j < h; ++j) {

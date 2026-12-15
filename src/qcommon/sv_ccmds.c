@@ -1,4 +1,7 @@
 #include "server.h"
+#ifdef ALICE_VITA
+#include "../../vita/save.h"
+#endif
 
 extern	cvar_t	*fs_mapdir;
 
@@ -646,6 +649,9 @@ int SV_SetSaveDisabled( int value ) {
 }
 
 void SV_SaveGame( const char *gamename, qboolean autosave ) {
+#ifdef ALICE_VITA
+	Vita_SaveBarrier( NULL );
+#endif
 	char	name[ MAX_QPATH ];
 	char	mname[ MAX_QPATH ];
 	char	*ptr;
@@ -694,10 +700,23 @@ void SV_SaveGame( const char *gamename, qboolean autosave ) {
 	Com_DPrintf( "Saving game...%s\n", name );
 	strcpy( svs.gameName, name );
 	savegame_result = SAVE_OK;
+#ifdef ALICE_VITA
+	Vita_SaveBegin( name );
+#endif
 	SV_CopyPersistantFile( qfalse );
+#ifdef ALICE_VITA
+	int result = Vita_SaveEnd( SV_ArchiveLevelFile( qfalse ) && SV_ArchiveServerFile( qfalse, autosave ) );
+	if ( !result ) {
+		savegame_result = SAVE_NOSPACE;
+		Com_Printf( "Unable to complete save.\n" );
+	} else if ( result == 1 ) {
+		Com_Printf( "Done.\n" );
+	}
+#else
 	SV_ArchiveLevelFile( qfalse );
 	SV_ArchiveServerFile( qfalse, autosave );
 	Com_Printf( "Done.\n" );
+#endif
 	strcpy( svs.gameName, "current" );
 }
 

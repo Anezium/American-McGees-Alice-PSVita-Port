@@ -1,6 +1,9 @@
 // tr_init.c -- functions that are not called every frame
 
 #include "tr_local.h"
+#ifdef ALICE_VITA
+#include "../../vita/save.h"
+#endif
 
 glconfig_t	glConfig;
 glstate_t	glState;
@@ -415,6 +418,10 @@ void R_SepiaScreenShot( char *filename, int destwidth, int destheight ) {
 		width = glConfig.vidHeight * 4 / 3;
 	}
 
+#ifdef ALICE_VITA
+	if ( !glState.supersampleFramebuffer && Vita_SaveThumbnail( filename, width, destwidth, destheight ) )
+		return;
+#endif
 	source = ri.Hunk_AllocateTempMemory( width * glConfig.vidHeight * 3 );
 
 	buffer = ri.Hunk_AllocateTempMemory( destwidth * destheight * 3 + 18 );

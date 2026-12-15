@@ -7,6 +7,7 @@
 #include <psp2/display.h>
 #include <psp2/gxm.h>
 #include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/dmac.h>
 #include <stddef.h>
 #include <psp2/kernel/clib.h>
 #include <stdlib.h>
@@ -519,6 +520,17 @@ int gxm_present(void) {
 #endif
     g.front = g.back;
     g.back = (g.back + 1) % SWAP_COUNT;
+    return 0;
+}
+
+// Snapshot the last complete screen before its slot can be reused. A
+// private cached copy keeps the worker independent of GXM and the ring.
+int gxm_copy_display(void *pixels, unsigned bytes) {
+    if (!g.initialized || !pixels || bytes != AG_WIDTH * AG_HEIGHT * 4) return -1;
+    acquire_resources();
+    const void *src = g.frames[g.front].pixels;
+    if (!src) return -1;
+    if (sceDmacMemcpy(pixels, src, bytes) < 0) memcpy(pixels, src, bytes);
     return 0;
 }
 

@@ -8,6 +8,7 @@
  *****************************************************************************/
 
 #ifdef ALICE_VITA
+#include "../../vita/save.h"
 #include <psp2/appmgr.h>
 #include <psp2/io/devctl.h>
 #include <limits.h>
@@ -220,6 +221,9 @@ static fileHandle_t	FS_HandleForFile(void) {
 	int		i;
 
 	for ( i = 1 ; i < MAX_FILE_HANDLES ; i++ ) {
+#ifdef ALICE_VITA
+		if ( fsh[i].memoryFile ) continue;
+#endif
 		if ( fsh[i].handleFiles.file.o == NULL ) {
 			return i;
 		}
@@ -425,6 +429,13 @@ void FS_FCloseFile( fileHandle_t f ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization\n" );
 	}
 
+#ifdef ALICE_VITA
+	if ( fsh[f].memoryFile == 1 && !fsh[f].handleFiles.file.o &&
+	     Vita_SaveTake( fsh[f].name, fsh[f].memoryBuffer, fsh[f].memoryLength ) ) {
+		Com_Memset( &fsh[f], 0, sizeof( fsh[f] ) );
+		return;
+	}
+#endif
 	if ( fsh[f].memoryFile == 1 && fsh[f].handleFiles.file.o ) {
 		fsh[f].memoryFile = 0;
 		FS_Write( fsh[f].memoryBuffer, fsh[f].memoryLength, f );
@@ -483,6 +494,13 @@ fileHandle_t FS_FOpenFileWrite( const char *filename ) {
 	}
 
 	FS_ResetMemoryFile( &fsh[f], strstr( filename, SAVEGAME_DIRECTORY "/" ) != NULL );
+#ifdef ALICE_VITA
+	Vita_SaveBarrier( filename );
+	if ( fsh[f].memoryFile && Vita_SaveBuffer( filename ) ) {
+		Q_strncpyz( fsh[f].name, filename, sizeof( fsh[f].name ) );
+		return f;
+	}
+#endif
 	FS_CreatePath( ospath );
 
 	// enabling the following line causes a recursive function call loop
@@ -616,6 +634,9 @@ separate file or a ZIP file.
 ===========
 */
 int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE, qboolean quiet ) {
+#ifdef ALICE_VITA
+	Vita_SaveBarrier( filename );
+#endif
 	searchpath_t	*search;
 	char			*netpath;
 	pack_t			*pak;
@@ -1255,6 +1276,9 @@ FS_ListFiles
 =================
 */
 char **FS_ListFiles( const char *path, const char *extension, int *numfiles ) {
+#ifdef ALICE_VITA
+	Vita_SaveBarrier( path );
+#endif
 	int				nfiles;
 	char			**listCopy;
 	char			*list[MAX_FOUND_FILES];
@@ -2341,6 +2365,9 @@ int FS_FileNewer( const char *src, const char *dest ) {
 }
 
 void FS_DeleteFile( const char *filename ) {
+#ifdef ALICE_VITA
+	Vita_SaveBarrier( filename );
+#endif
 	char	*ospath;
 
 	if ( !fs_searchpaths ) {

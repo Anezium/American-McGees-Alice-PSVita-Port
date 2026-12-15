@@ -1,5 +1,5 @@
 music_objects := $(addprefix $(BUILD)/music/,player.o decode.o)
-game_objects := $(addprefix $(BUILD)/,main.o runtime.o audio.o video.o) $(music_objects)
+game_objects := $(addprefix $(BUILD)/,main.o runtime.o audio.o video.o save.o) $(music_objects)
 game_libs := -lvitaGL -lvitashark -lSceShaccCgExt -lSceShaccCg_stub -ltaihen_stub -lmathneon \
   -lSceAudio_stub -lSceCtrl_stub -lSceDisplay_stub -lSceGxm_stub \
   -lSceSysmem_stub -lSceSysmodule_stub -lSceIofilemgr_stub -lSceLibKernel_stub \

@@ -3,6 +3,7 @@
 #ifdef ALICE_NATIVE_GXM
 #include <psp2/power.h>
 #include "gxm/device.h"
+#include "save.h"
 #endif
 #ifdef ALICE_DEVICE_TEST
 #include <psp2/ctrl.h>
@@ -313,6 +314,7 @@ int main( void ) {
 	Vita_OpenLog();
 #ifdef ALICE_NATIVE_GXM
 	startup_clocks();
+	Vita_SaveInit( gxm_copy_display );
 #endif
 	Sys_Print( "VITA: entered main\n" );
 	// Map loading nests large stack frames (patch subdivision alone uses 187 KB).

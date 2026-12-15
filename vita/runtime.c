@@ -7,6 +7,7 @@
 #include "client.h"
 #include "bg_public.h"
 #include "pad.h"
+#include "save.h"
 
 static SceUID logFile = -1;
 static char clipboard[1024];
@@ -49,6 +50,7 @@ void Sys_Error( const char *format, ... ) {
 }
 
 void Sys_Quit( void ) {
+	Vita_SaveBarrier( NULL );
 	Sys_Print( "VITA EXIT\n" );
 	exit_process( 0 );
 }
@@ -64,6 +66,7 @@ static void queue( sysEventType_t type, int a, int b ) {
 }
 
 sysEvent_t Sys_GetEvent( void ) {
+	Vita_SavePoll();
 	if ( head != tail )
 		return pending[tail++ % 32];
 	return (sysEvent_t){ .evTime = Sys_Milliseconds(), .evType = SE_NONE };

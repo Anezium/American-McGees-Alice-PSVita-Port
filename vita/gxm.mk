@@ -1,8 +1,8 @@
 native := $(BUILD)/native
 shaders := paint_v world_v paint_f clip_f world_f cut_f
-native_objs := $(native)/main.o $(addprefix $(BUILD)/,runtime.o audio.o combined.o) $(music_objects) \
+native_objs := $(native)/main.o $(addprefix $(BUILD)/,runtime.o audio.o save.o combined.o) $(music_objects) \
   $(native)/adapter.o $(native)/device.o $(addprefix $(native)/,$(addsuffix .o,$(shaders)))
-native_libs := -lSceAudio_stub -lSceCtrl_stub -lSceDisplay_stub -lSceGxm_stub \
+native_libs := -lSceAudio_stub -lSceCtrl_stub -lSceDisplay_stub -lSceGxm_stub -lSceKernelDmacMgr_stub \
   -lSceSysmem_stub -lSceSysmodule_stub -lSceIofilemgr_stub -lSceLibKernel_stub -lScePower_stub -lSceAppMgr_stub -lm
 
 .PHONY: gxm
@@ -39,7 +39,7 @@ $(BUILD)/gxm.vpk: $(native)/game.elf ../COPYING.txt
 	vita-mksfoex -s TITLE_ID=ALDCP0002 'Alice - Native GXM' $(native)/param.sfo
 	vita-pack-vpk -s $(native)/param.sfo -b $(native)/eboot.bin -a ../COPYING.txt=COPYING.txt $@
 
--include $(native)/main.d $(native)/adapter.d $(native)/device.d
+-include $(native)/main.d $(native)/adapter.d $(native)/device.d $(BUILD)/save.d
 
 # Private physical benchmark; never package the autostart entry in either VPK.
 .PHONY: gxm-device

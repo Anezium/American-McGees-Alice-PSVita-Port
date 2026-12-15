@@ -83,7 +83,7 @@ static VitaFrameCost costs[MAX_SAMPLES];
 static uint64_t activeStart, previous, windowStart;
 static unsigned cutSamples, deadSamples;
 static int exercise, fight, trial, firstServerTime, bridge, reachedClock, forest;
-static int descent;
+static int descent, queen, queenScene;
 static unsigned bend;
 // Straight-line test input walks off the first ledge in some levels.
 // Follow a section of the entry route in both directions. The server
@@ -133,6 +133,8 @@ static void next_segment( char map[MAX_QPATH] ) {
 	bridge = fight && !strcmp(map, "hatter2");
 	forest = exercise && !strcmp(map, "wforest");
 	descent = exercise && !strcmp(map, "garden3");
+	queen = exercise && !strcmp(map, "qlair");
+	queenScene = 0;
 	bend = 0;
 	leg = NULL;
 	returning = 0;
@@ -296,6 +298,13 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 		// One regular skip request. On unskippable sequences keep
 		// waiting for player control, without opening the pause menu.
 		int elapsed = cl.snap.serverTime - firstServerTime;
+		// The Queen's opening is triggered by walking up to the throne.
+		// Cross the trigger and let the scene finish before sampling.
+		if ( queen && elapsed >= 3500 ) {
+			if ( cl.snap.ps.stats[STAT_CINEMATIC] & 1 ) queenScene = 1;
+			else if ( !queenScene ) pad->ly = 0;
+			return;
+		}
 		if ( (cl.snap.ps.stats[STAT_CINEMATIC] & 1) && elapsed >= 1500 && elapsed < 1700 )
 			pad->buttons = SCE_CTRL_TRIANGLE;
 		return;
@@ -305,6 +314,20 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 		return;
 	}
 	unsigned ms = 5000 + (unsigned)((sceKernelGetProcessTimeWide() - windowStart) / 1000);
+	if ( queen ) {
+		if ( cl.snap.ps.stats[STAT_CINEMATIC] & 1 || cl.snap.ps.pm_type == PM_DEAD ) return;
+		// Keep the camera towards the throne while dodging across the floor.
+		if ( cl.snap.ps.origin[0] > 330 ) returning = 1;
+		if ( cl.snap.ps.origin[0] < -330 ) returning = 0;
+		pad->lx = returning ? 0 : 255;
+		// The centre floor breaks away. Stay on the near side and
+		// steer back onto the platform when the Queen throws Alice.
+		if ( cl.snap.ps.origin[1] < -760 ) pad->ly = 0;
+		if ( cl.snap.ps.origin[1] > -620 ) pad->ly = 255;
+		if ( ms % 1900 < 150 ) pad->buttons = SCE_CTRL_CROSS;
+		if ( ms % 950 < 600 ) pad->buttons |= SCE_CTRL_RTRIGGER;
+		return;
+	}
 	if ( leg ) {
 		if ( cl.snap.ps.stats[STAT_CINEMATIC] & 1 || cl.snap.ps.pm_type == PM_DEAD ) return;
 		float pos = cl.snap.ps.origin[leg->axis];
@@ -324,11 +347,13 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 	// The first forest path ends in a lethal drop straight ahead.
 	if ( forest ) {
 		unsigned leg = (ms - 5000) % 3900;
-		if ( leg < 1900 && cl.snap.ps.origin[1] < 485 ) pad->ly = 0;
-		if ( (leg >= 1900 || cl.snap.ps.origin[1] > 560) && cl.snap.ps.origin[1] > 225 )
+		// A hit near the lip can knock Alice over it. Leave room both
+		// for knockback and for the last forward command in flight.
+		if ( leg < 1900 && cl.snap.ps.origin[1] < 370 ) pad->ly = 0;
+		if ( (leg >= 1900 || cl.snap.ps.origin[1] > 415) && cl.snap.ps.origin[1] > 225 )
 			pad->ly = 255;
-		if ( cl.snap.ps.origin[0] < 5240 ) pad->lx = 255;
-		if ( cl.snap.ps.origin[0] > 5315 ) pad->lx = 0;
+		if ( cl.snap.ps.origin[0] < 5255 ) pad->lx = 255;
+		if ( cl.snap.ps.origin[0] > 5300 ) pad->lx = 0;
 		if ( leg > 1300 && leg < 1800 ) pad->buttons |= SCE_CTRL_RTRIGGER;
 		return;
 	}
@@ -381,7 +406,8 @@ static int measure_frame( void ) {
 	// Wait for normal controls before starting the walk or its stopwatch.
 	// A movie or a death that occurs afterwards remains in the results.
 	if ( !windowStart && now - activeStart >= warmup ) {
-		if ( exercise && !fight && (cl.snap.ps.stats[STAT_CINEMATIC] & 1) ) {
+		if ( exercise && !fight && ((cl.snap.ps.stats[STAT_CINEMATIC] & 1) ||
+		                           (queen && !queenScene && now - activeStart < 15000000u)) ) {
 			if ( now - activeStart > 120000000u )
 				Sys_Error( "No player control after the opening cinematic" );
 		} else {

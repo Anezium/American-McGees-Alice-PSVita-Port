@@ -3,9 +3,8 @@
 #include "device.h"
 #include "mip.h"
 #include "pages.h"
-#ifdef ALICE_DEVICE_TEST
+#include "pacing.h"
 #include <psp2/kernel/processmgr.h>
-#endif
 #include <psp2/display.h>
 #include <psp2/gxm.h>
 #include <psp2/kernel/sysmem.h>
@@ -33,7 +32,7 @@ typedef struct {
 typedef struct {
     void *base;
     int paced;
-    unsigned started;
+    unsigned start_us, turn;
 #ifdef ALICE_DEVICE_TEST
     unsigned submission;
     uint64_t frame_start;
@@ -74,9 +73,9 @@ typedef struct {
 static struct {
     int initialized, in_scene, pending;
     int pacing;
-    unsigned frame_vcount;
+    unsigned frame_vcount, start_us, turn;
     // Owned by the serial display callback until DisplayQueueFinish.
-    unsigned display_vcount, early;
+    unsigned display_vcount, lead;
     int display_paced;
     SceGxmContext *ctx;
     SceGxmRenderTarget *target;
@@ -104,6 +103,7 @@ static struct {
     uint16_t *indices;
 } g;
 static atomic_int display_error;
+static atomic_uint display_anchor;
 #ifdef ALICE_DEVICE_TEST
 enum { DISPLAY_HISTORY = 2048 };
 static struct { unsigned submission, vcount, elapsed; } displayed[DISPLAY_HISTORY];
@@ -144,11 +144,19 @@ int gxm_pace(unsigned refreshes) {
 #endif
     unsigned now = sceDisplayGetVcount();
     unsigned elapsed = g.pacing ? now - g.frame_vcount : refreshes - 1;
-    if (elapsed < refreshes && sceDisplayWaitVblankStartMulti(refreshes - elapsed) < 0) {
+    unsigned anchor = refreshes == 2 && g.pacing == 2 ? atomic_load(&display_anchor) : 0;
+    if (anchor) {
+        unsigned delay = pace_delay(anchor, g.turn, sceKernelGetProcessTimeLow());
+        if (delay && sceKernelDelayThread(delay) < 0) {
+            g.pacing = 0;
+            return 0;
+        }
+    } else if (elapsed < refreshes && sceDisplayWaitVblankStartMulti(refreshes - elapsed) < 0) {
         g.pacing = 0;
         return 0;
     }
     g.frame_vcount = sceDisplayGetVcount();
+    g.start_us = sceKernelGetProcessTimeLow();
     g.pacing = refreshes;
 #ifdef ALICE_DEVICE_TEST
     frame_start = sceKernelGetProcessTimeWide();
@@ -200,23 +208,23 @@ static void display(const void *payload) {
     fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
     fb.width = AG_WIDTH;
     fb.height = AG_HEIGHT;
-    // The CPU starts every other refresh. Absorb isolated misses without
-    // accumulating a permanent extra frame in the queue. NEXTFRAME already
-    // accounts for one refresh. After a run of early completions let the
-    // display reclaim one refresh rather than keeping the controls behind.
+    // NEXTFRAME accounts for one refresh. Never compensate a miss at
+    // 30 Hz by showing a frame for only one refresh. Move the start of
+    // the next simulation tick relative to the actual flip instead.
     int rc = 0;
     unsigned now = sceDisplayGetVcount();
-    unsigned age = now - flip->started;
-    if (flip->paced == 2 && g.display_paced == 2 && age < 2) {
-        if (g.early < 8) ++g.early;
-        if (now == g.display_vcount && (!age || g.early < 8))
-            rc = sceDisplayWaitVblankStart();
-    } else g.early = 0;
+    if (flip->paced == 2 && g.display_paced == 2) {
+        g.lead = pace_lead(g.lead, sceKernelGetProcessTimeLow() - flip->start_us);
+        if (now == g.display_vcount) rc = sceDisplayWaitVblankStart();
+    } else g.lead = 0;
     if (rc >= 0) rc = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
     if (rc >= 0) rc = sceDisplayWaitVblankStart();
     if (rc < 0) atomic_store(&display_error, rc);
     g.display_paced = flip->paced;
     g.display_vcount = sceDisplayGetVcount();
+    unsigned anchor = flip->paced == 2 && rc >= 0 ?
+        pace_anchor(sceKernelGetProcessTimeLow(), flip->turn, g.lead) : 0;
+    atomic_store(&display_anchor, anchor);
 #ifdef ALICE_DEVICE_TEST
     unsigned slot = flip->submission % DISPLAY_HISTORY;
     displayed[slot].submission = flip->submission;
@@ -527,6 +535,7 @@ void gxm_delete(unsigned id) {
 
 int gxm_open(void) {
     atomic_store(&display_error, 0);
+    atomic_store(&display_anchor, 0);
     TRY(init_context());
     TRY(init_frames());
     TRY(init_programs());
@@ -624,7 +633,7 @@ int gxm_present(void) {
     TRY(begin_scene());
     TRY(draw_flush(1));
     Frame *f = &g.frames[g.back];
-    Flip flip = { .base=f->pixels, .paced=g.pacing, .started=g.frame_vcount };
+    Flip flip = { .base=f->pixels, .paced=g.pacing, .start_us=g.start_us, .turn=++g.turn };
 #ifdef ALICE_DEVICE_TEST
     flip.submission = g.serial;
     flip.frame_start = frame_start;

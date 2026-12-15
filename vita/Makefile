@@ -94,7 +94,7 @@ HOST_FLAGS = -O3 -ffp-contract=off -Wall -Wextra -Werror
 .PHONY: host-check
 host-check:
 	@mkdir -p $(BUILD)/host
-	@set -e; for src in angle_test thumbnail_test gxm/bounds_test gxm/mip_test gxm/pages_test gxm/submit_test; do \
+	@set -e; for src in angle_test thumbnail_test gxm/bounds_test gxm/mip_test gxm/pages_test gxm/pacing_test gxm/submit_test; do \
 	  out=$(BUILD)/host/$$(basename $$src); \
 	  $(HOST_CC) $(HOST_FLAGS) -std=c11 -pthread $$src.c -lm -o $$out; \
 	  $$out; \

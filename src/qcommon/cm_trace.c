@@ -321,6 +321,40 @@ void CM_TraceThroughPatch( traceWork_t *tw, cPatch_t *patch ) {
 	}
 }
 
+#ifdef ALICE_VITA
+// CM_VitaSweepBox opens an axis for a non-finite centre or size. A
+// multiply by zero on a different component is only redundant for
+// finite inputs. Inline models and ordinary point traces have no box.
+static inline int CM_VitaAxialQuery( const traceWork_t *tw ) {
+	if ( !tw->useNodeBounds || tw->anyHit ) return 0;
+	for ( int i = 0; i < 3; ++i ) {
+		if ( tw->query.lo[i] == -32768 || tw->query.hi[i] == 32767 ) return 0;
+	}
+	return 1;
+}
+
+// Clip only planes with at least one endpoint outside. Keep the two
+// float subtractions and double epsilon/division in the original order.
+// A tie retains the first side, including its material and plane flags.
+static inline int CM_VitaCrossFace( int side, float a, float b, float *enter,
+                                   float *leave, int *lead, qboolean *exits ) {
+	if ( b > 0 ) *exits = qtrue;
+	if ( a > 0 ) {
+		if ( b >= SURFACE_CLIP_EPSILON || b >= a ) return 0;
+		float f = (a - SURFACE_CLIP_EPSILON) / (a - b);
+		if ( f < 0 ) f = 0;
+		if ( f > *enter ) {
+			*enter = f;
+			*lead = side;
+		}
+	} else if ( b > 0 ) {
+		float f = (a + SURFACE_CLIP_EPSILON) / (a - b);
+		if ( f < *leave ) *leave = f;
+	}
+	return 1;
+}
+#endif
+
 /*
 ================
 CM_TraceThroughBrush
@@ -427,7 +461,33 @@ void CM_TraceThroughBrush( traceWork_t *tw, cbrush_t *brush ) {
 		// find the latest time the trace crosses a plane towards the interior
 		// and the earliest time the trace crosses a plane towards the exterior
 		//
-		for (i = 0; i < brush->numsides; i++) {
+		i = 0;
+#ifdef ALICE_VITA
+		if ( brush->axialBounds && CM_VitaAxialQuery( tw ) ) {
+			// CM_VitaAxialBounds certifies exactly -X,+X,-Y,+Y,-Z,+Z
+			// with the standard sign bits. Use the same support point
+			// as offsets[signbits], even for asymmetric rounded sizes.
+			int lead = -1;
+			for ( int axis = 0; axis < 3; ++axis ) {
+				float a = tw->start[axis], b = tw->end[axis];
+				float low = brush->bounds[0][axis] - tw->size[1][axis];
+				float high = brush->bounds[1][axis] - tw->size[0][axis];
+				if ( (a < low || b < low) &&
+				     !CM_VitaCrossFace( 2 * axis, low - a, low - b,
+				                        &enterFrac, &leaveFrac, &lead, &getout ) ) return;
+				if ( (a > high || b > high) &&
+				     !CM_VitaCrossFace( 2 * axis + 1, a - high, b - high,
+				                        &enterFrac, &leaveFrac, &lead, &getout ) ) return;
+			}
+			if ( lead >= 0 ) {
+				startout = qtrue;
+				leadside = brush->sides + lead;
+				clipplane = leadside->plane;
+			}
+			i = 6;
+		}
+#endif
+		for ( ; i < brush->numsides; i++ ) {
 			side = brush->sides + i;
 			plane = side->plane;
 

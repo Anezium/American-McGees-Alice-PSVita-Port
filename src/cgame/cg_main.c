@@ -394,6 +394,18 @@ void CG_PrepRefresh( void ) {
 	for ( i = CS_SYSTEMINFO + 1; i < MAX_CONFIGSTRINGS; i++ ) {
 		CG_ProcessConfigString( i );
 	}
+
+#ifdef ALICE_VITA
+	// A Queen beam can ignite a character after registration. Use the same
+	// shader names as the client cache commands of fx_eyebeamfire.tik.
+	// rsmoke1 is already resident. Do this after ordinary media to preserve
+	// their handles; never run the TIKI or spawn its emitters early.
+	if ( !Q_stricmp( cgs.mapname, "maps/qlair.bsp" ) ) {
+		cgi.R_RegisterShader( "rsmoke2.spr" );
+		cgi.R_RegisterShader( "rsmoke3.spr" );
+		cgi.R_RegisterShader( "rsmoke4.spr" );
+	}
+#endif
 }
 
 /*

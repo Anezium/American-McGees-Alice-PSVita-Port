@@ -104,6 +104,8 @@ static const struct routeLeg {
 	{ "fortress1", 0, -4480, -3980 },
 	{ "skool1",    1,  3535,  3330 },
 	{ "potears1",  0, -3610, -2960 },
+	{ "rchess1",   1,   965,   801 },
+	{ "jlair1",    0, -4470, -3540 },
 	{ "tower1",    1,  1270,  1420, 1 },
 	{ "tower2",    1,  2380,  2290, 0, 1 },
 	{ "hedge3",    1, -7120, -6840 },
@@ -252,10 +254,13 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 	}
 	if ( !exercise || !activeStart )
 		return;
+	// Own both axes during scripted walks. A small resting offset on the
+	// unused axis passes the radial dead zone when the other is held full
+	// scale, enough to push Alice off the tower over twenty seconds.
+	pad->lx = pad->ly = pad->rx = pad->ry = 128;
+	pad->buttons = 0;
 	if ( fight ) {
 		int elapsed = cl.snap.serverTime - firstServerTime;
-		pad->lx = pad->ly = pad->rx = pad->ry = 128;
-		pad->buttons = 0;
 		if ( elapsed < 0 || cl.snap.ps.pm_type == PM_DEAD ) return;
 		if ( cl.snap.ps.stats[STAT_CINEMATIC] & 1 ) {
 			// A second Escape within a second opens the pause menu.

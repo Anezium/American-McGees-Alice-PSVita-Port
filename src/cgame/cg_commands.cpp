@@ -1655,6 +1655,39 @@ void ClientGameCommandManager::UpdateSwarm( ctempmodel_t *p ) {
 		p->cgd.velocity.z -= p->cgd.swarmdelta;
 }
 
+#ifdef ALICE_VITA
+// Ordinary fading particles have no light, twinkle, random-alpha or swarm
+// callbacks. AddTempModels ignores the return value of the general routine
+// and applies its own lifetime rule after the physics step.
+static inline bool VitaOrdinaryFade( ctempmodel_t *p, float dt ) {
+	const int modes = T_FADE | T_FADEIN | T_SCALEUPDOWN | T_TWINKLE | T_FLICKERALPHA | T_SWARM;
+	if ( ( p->cgd.flags & modes ) != T_FADE || p->cgd.lightstyle >= 0 ||
+	     p->cgd.life < 0 || p->cgd.life <= p->cgd.fadedelay )
+		return false;
+
+	// Same single-precision division as the ordinary positive-life branch.
+	// Keep the scale product in the original order, including for newborns.
+	float fade = 1.0f - (float)( p->aliveTime - p->cgd.fadedelay ) /
+	                    (float)( p->cgd.life - p->cgd.fadedelay );
+	if ( fade > 1 ) fade = 1;
+	if ( fade < 0 ) fade = 0;
+	if ( dt && p->cgd.scaleRate && p->addedOnce )
+		p->ent.scale *= VitaScaleRate( p->cgd.scaleRate * dt );
+
+	float tint = fade * p->cgd.alpha;
+	unsigned color;
+	memcpy( &color, p->cgd.color, 4 );
+	if ( color == 0xffffffffu ) {
+		byte shade = 255 * tint;
+		memset( p->ent.shaderRGBA, shade, 4 );
+	} else {
+		for ( int i = 0; i < 4; ++i )
+			p->ent.shaderRGBA[i] = p->cgd.color[i] * tint;
+	}
+	return true;
+}
+#endif
+
 qboolean ClientGameCommandManager::TempModelRealtimeEffects( ctempmodel_t *p, float ftime, float dtime, float scale ) {
 	float fade, fadein;
 	byte  tempColor[4];
@@ -1795,6 +1828,11 @@ static inline bool TempModelUsesAxis( const ctempmodel_t *p ) {
 #endif
 }
 
+static inline void LerpTempOrigin( refEntity_t *newEnt, const ctempmodel_t *p, float frac ) {
+	for ( int i = 0; i < 3; i++ )
+		newEnt->origin[i] = p->lastEnt.origin[i] + frac * ( p->ent.origin[i] - p->lastEnt.origin[i] );
+}
+
 qboolean ClientGameCommandManager::LerpTempModel( refEntity_t *newEnt, ctempmodel_t *p, float frac ) {
 	int i, j;
 
@@ -1830,9 +1868,7 @@ qboolean ClientGameCommandManager::LerpTempModel( refEntity_t *newEnt, ctempmode
 	} else {
 		if ( p->cgd.flags2 & ( T2_MOVE | T2_ACCEL ) ) {
 			// Lerp the ent's origin
-			for ( i = 0; i < 3; i++ ) {
-				newEnt->origin[i] = p->lastEnt.origin[i] + frac * ( p->ent.origin[i] - p->lastEnt.origin[i] );
-			}
+			LerpTempOrigin( newEnt, p, frac );
 		}
 	}
 
@@ -3362,7 +3398,12 @@ void ClientGameCommandManager::FreeTempModel( ctempmodel_t *p ) {
 		cgi.Error( ERR_DROP, "CCM::FreeTempModel: not active" );
 	}
 
-	RemoveClientEntity( p->number, p->cgd.tikihandle, NULL, p );
+#ifdef ALICE_VITA
+	// With no number and no pending command-time cleanup, the only effect
+	// of removal is to stop trails on entity -1. This can be a real trail.
+	if ( p->number != -1 || ( p->cgd.flags & T_ASSIGNED_NUMBER ) || !CG_AnonymousSwipeIdle() )
+#endif
+		RemoveClientEntity( p->number, p->cgd.tikihandle, NULL, p );
 
 	// remove from the doubly linked active list
 	p->prev->next = p->next;
@@ -3713,6 +3754,17 @@ void ClientGameCommandManager::AddTempModels( void ) {
 	for ( ; p != &m_active_tempmodels; p = next ) {
 		// grab next now, so if the local entity is freed we still have it
 		next = p->prev;
+#ifdef ALICE_VITA
+		// Slots are recycled in linked-list order, not address order. The
+		// sentinel is a complete ctempmodel_t too. Issue only read hints and
+		// re-read the live particle on the next iteration, after callbacks.
+		__builtin_prefetch( &next->prev );
+		__builtin_prefetch( &next->cgd.flags );
+		__builtin_prefetch( &next->cgd.scaleRate );
+		__builtin_prefetch( &next->ent.reType );
+		__builtin_prefetch( &next->ent.origin );
+		__builtin_prefetch( &next->ent.shaderRGBA );
+#endif
 
 		if ( ( p->cgd.flags & T_DETAIL ) && !cg_detail->integer ) {
 			FreeTempModel( p );
@@ -3728,7 +3780,10 @@ void ClientGameCommandManager::AddTempModels( void ) {
 			effectTime = 0;
 		}
 
-		TempModelRealtimeEffects( p, effectTime, effectTime2, scale );
+#ifdef ALICE_VITA
+		if ( !VitaOrdinaryFade( p, effectTime ) )
+#endif
+			TempModelRealtimeEffects( p, effectTime, effectTime2, scale );
 
 		if ( cg.inDeadTime && p->cgd.deadtime ) {
 			effectTime = save_effectTime;
@@ -3813,15 +3868,26 @@ void ClientGameCommandManager::AddTempModels( void ) {
 
 		newEnt.scale = p->ent.scale;
 		memcpy( newEnt.shaderRGBA, p->ent.shaderRGBA, 4 );
-		if ( TempModelUsesAxis( p ) ) {
-			AxisCopy( p->ent.axis, newEnt.axis );
-		}
-		VectorCopy( p->ent.origin, newEnt.origin );
-
-		// Lerp the tempmodel
-		if ( !LerpTempModel( &newEnt, p, lerpfrac ) ) {
-			FreeTempModel( p );
-			continue;
+#ifdef ALICE_VITA
+		// Unlinked camera-facing sprites only interpolate position. Leave
+		// camera-angle side effects and parent lookups on the general path.
+		if ( !TempModelUsesAxis( p ) && !( p->cgd.flags & ( T_PARENTLINK | T_HARDLINK ) ) &&
+		     !( p->cgd.flags2 & T2_PARALLEL ) ) {
+			if ( p->cgd.flags2 & ( T2_MOVE | T2_ACCEL ) )
+				LerpTempOrigin( &newEnt, p, lerpfrac );
+			else
+				VectorCopy( p->ent.origin, newEnt.origin );
+		} else
+#endif
+		{
+			if ( TempModelUsesAxis( p ) ) {
+				AxisCopy( p->ent.axis, newEnt.axis );
+			}
+			VectorCopy( p->ent.origin, newEnt.origin );
+			if ( !LerpTempModel( &newEnt, p, lerpfrac ) ) {
+				FreeTempModel( p );
+				continue;
+			}
 		}
 
 		// Animate and do trails (swipes)

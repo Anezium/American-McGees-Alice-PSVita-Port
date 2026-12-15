@@ -97,20 +97,43 @@ public:
 	int        life;
 	int        minlife;
 	int        createTime;
+#ifdef ALICE_VITA
+	// Most particles only touch flags, timing and appearance between ticks.
+	int        flags;
+	int        flags2;
+	int        tikihandle;
+	int        physicsRate;
+	byte       color[4];
+	float      alpha;
+	int        fadedelay;
+	float      scaleRate;
+	int        lightstyle;
+	int        fadeintime;
+	int        deadtime;
+	float      scale;
+	float      scalemin;
+	float      scalemax;
+#endif
 	Vector     origin;
 	Vector     oldorigin;
 	Vector     accel;
 	Vector     angles;
 	Vector     velocity;
 	Vector     avelocity;
+#ifdef ALICE_VITA
+	randtype_t accelRandType[3];
+	Vector     accelBase;
+#endif
 	Vector     parentOrigin;
 	Vector     parentMins;
 	Vector     parentMaxs;
+#ifndef ALICE_VITA
 	byte       color[4];
 	float      alpha;
 	float      scaleRate;
 	float      scalemin;
 	float      scalemax;
+#endif
 	float      bouncefactor;
 	float      wave;
 	int        duplicateCount;
@@ -118,25 +141,31 @@ public:
 	int        maxbouncecount;
 	str        bouncesound;
 	int        bouncesound_delay;
+#ifndef ALICE_VITA
 	int        flags;
 	int        flags2;
 	int        tikihandle;
+#endif
 	int        swarmfreq;
 	float      swarmmaxspeed;
 	float      swarmdelta;
 	float      lightIntensity;
 	int        lightType;
+#ifndef ALICE_VITA
 	int        fadeintime;
 	int        fadedelay;
+#endif
 	int        parent;
 	int        collisionmask;
 	int        min_twinkletimeoff;
 	int        max_twinkletimeoff;
 	int        min_twinkletimeon;
 	int        max_twinkletimeon;
+#ifndef ALICE_VITA
 	int        lightstyle;
 	int        physicsRate;
 	float      scale;
+#endif
 	str        swipe_shader;
 	str        swipe_tag_start;
 	str        swipe_tag_end;
@@ -144,9 +173,11 @@ public:
 	float      swipe_life;
 	float      decal_orientation;
 	float      decal_radius;
+#ifndef ALICE_VITA
 	int        deadtime;
 	randtype_t accelRandType[3];
 	Vector     accelBase;
+#endif
 	Vector     minVel;
 	Vector     constraint;
 	Vector     constraintCenter;
@@ -194,6 +225,8 @@ inline cg_common_data::cg_common_data() {
 }
 
 #ifdef ALICE_VITA
+bool CG_AnonymousSwipeIdle( void );
+
 // Only the transform of the previous sample is read. Keep the current
 // entity intact, as animation commands receive it by reference.
 struct TempModelPose {
@@ -216,27 +249,39 @@ public:
 
 	class ctempmodel_t *next;
 	class ctempmodel_t *prev;
+#ifdef ALICE_VITA
+	// Keep per-frame state close to the active-list link and cgd prefix.
+	unsigned spriteAxes;
+	int      number;
+	int      lastPhysicsTime;
+	int      aliveTime;
+	qboolean addedOnce;
+	qboolean lastEntValid;
+#endif
 
 	cg_common_data cgd;
 	str            modelname;
 
 	TempModelPose lastEnt;
 	refEntity_t   ent;
-#ifdef ALICE_VITA
-	unsigned      spriteAxes;
-#endif
 
+#ifndef ALICE_VITA
 	int      number;
+#endif
 	int      lastAnimTime;
+#ifndef ALICE_VITA
 	int      lastPhysicsTime;
+#endif
 	int      killTime;
 	int      next_bouncesound_time;
 	Vector   perp;
 	int      seed;
 	int      twinkleTime;
+#ifndef ALICE_VITA
 	int      aliveTime;
 	qboolean addedOnce;
 	qboolean lastEntValid;
+#endif
 
 	void ( *touchfcn )( ctempmodel_t *ct, trace_t *trace );
 };

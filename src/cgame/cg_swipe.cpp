@@ -14,6 +14,26 @@ extern refEntity_t *current_entity;
 extern int          current_tiki;
 extern centity_t   *current_centity;
 
+#ifdef ALICE_VITA
+// SwipeOn, SwipeOff and ClearSwipes are the only writers of enabled.
+// Remember whether a swipe can use the sentinel number. Still dispatch the
+// event when the developer has requested the event trace or timer.
+static bool anonymousSwipe;
+
+bool CG_AnonymousSwipeIdle( void ) {
+	extern cvar_t *g_showevents, *g_timeevents;
+#ifdef ALICE_VITA_VERIFY_TEMP_SWIPES
+	bool found = false;
+	for ( int i = 0; i < MAX_SWIPES; ++i )
+		if ( m_swipes[i].enabled && m_swipes[i].entitynum == -1 ) found = true;
+	if ( found != anonymousSwipe )
+		cgi.Error( ERR_DROP, "Anonymous swipe state mismatch" );
+#endif
+	return !anonymousSwipe && g_showevents && !g_showevents->integer &&
+	       g_timeevents && !g_timeevents->integer;
+}
+#endif
+
 void ClientGameCommandManager::SwipeOn( Event *ev ) {
 	// Make a swipe for this if available
 	int       i;
@@ -50,6 +70,9 @@ void ClientGameCommandManager::SwipeOn( Event *ev ) {
 		swipe.Init();
 		swipe.enabled = qtrue;
 		swipe.entitynum = current_entity_number;
+#ifdef ALICE_VITA
+		if ( current_entity_number == -1 ) anonymousSwipe = true;
+#endif
 	}
 
 	swipe.shader = cgi.R_RegisterShader( ev->GetString( 1 ) );
@@ -74,6 +97,10 @@ void ClientGameCommandManager::SwipeOff( Event *ev ) {
 			was_enabled = qtrue;
 		}
 	}
+
+#ifdef ALICE_VITA
+	if ( current_entity_number == -1 ) anonymousSwipe = false;
+#endif
 
 	if ( was_enabled ) {
 		//cgi.R_SwipeBegin ( 0.f, 0.f, -1 );
@@ -203,6 +230,10 @@ void ClientGameCommandManager::Swipe( Event *ev ) {
 
 void ClientGameCommandManager::ClearSwipes( void ) {
 	int i;
+
+#ifdef ALICE_VITA
+	anonymousSwipe = false;
+#endif
 
 	for ( i = 0; i < MAX_SWIPES; i++ ) {
 		swipething_t &swipe = m_swipes[i];

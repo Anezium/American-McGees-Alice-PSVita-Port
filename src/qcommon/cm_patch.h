@@ -24,6 +24,7 @@ typedef struct patchCollide_s {
 	int		numFacets;
 	facet_t	*facets;
 #ifdef ALICE_VITA
+	vitaTraceBox_t	*facetSweep;
 	vec3_t	sweep[2];			// Conservative bounds from the final facet equations
 #endif
 } patchCollide_t;

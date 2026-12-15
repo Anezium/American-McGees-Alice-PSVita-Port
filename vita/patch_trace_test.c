@@ -46,8 +46,11 @@ static float coord(void) {
 static void check_sweep(void) {
     patchPlane_t planes[12] = {0};
     facet_t faces[2] = {0};
+    vitaTraceBox_t boxes[2];
+    unsigned culled = 0;
     patchCollide_t pc = {
-        .planes = planes, .numPlanes = 12, .facets = faces, .numFacets = 2
+        .planes = planes, .numPlanes = 12, .facets = faces, .numFacets = 2,
+        .facetSweep = boxes
     };
     unsigned skipped[2] = {0}, reached[2] = {0};
     for (unsigned trial = 0; trial < 25000; ++trial) {
@@ -106,12 +109,22 @@ static void check_sweep(void) {
             }
             const int miss = CM_VitaMissesPatch(&tw, &pc);
             if (miss) skipped[tw.isPoint]++;
+            if (!tw.isPoint) {
+                sphere_t cap = {0};
+                tw.useNodeBounds = 1;
+                CM_VitaSweepBox(&tw, &cap, &tw.query);
+                if (!miss)
+                    for (int i = 0; i < 2; ++i)
+                        culled += CM_VitaSeparate(&tw.query, boxes+i);
+            }
             debugPatchCollide = NULL;
             debugFacet = NULL;
             CM_TraceThroughPatchCollide(&tw, &pc);
             if (debugFacet) ++reached[tw.isPoint];
         }
     }
+    assert(culled > 0);
+    printf("Facet bounds excluded %u candidates inside aggregate bounds\n", culled);
     assert(skipped[0] > 10000 && skipped[1] > 10000);
     assert(reached[0] >= 25000 && reached[1] >= 25000);
     printf("Swept bounds agree over 250000 tests, %u boxes and %u rays skipped\n",

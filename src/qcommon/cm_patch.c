@@ -3,6 +3,7 @@
 #include "cm_polylib.h"
 #ifdef ALICE_VITA
 #include <float.h>
+#include "cm_vita_tree.h"
 #endif
 
 #define	NORMAL_EPSILON	0.0001
@@ -1044,7 +1045,15 @@ static void CM_PatchCollideFromGrid( cGrid_t *grid, patchCollide_t *pf ) {
 	// copy the results out
 	pf->numPlanes = numPlanes;
 	pf->numFacets = numFacets;
+#ifdef ALICE_VITA
+	// Keep the packed bounds separate from facet_t's large edge arrays.
+	// Small patches only use the existing aggregate rejection.
+	int boxes = numFacets >= 8 ? numFacets : 0;
+	pf->facets = Hunk_Alloc( numFacets * sizeof( *pf->facets ) + boxes * sizeof( *pf->facetSweep ) );
+	pf->facetSweep = boxes ? (vitaTraceBox_t *)(pf->facets + numFacets) : NULL;
+#else
 	pf->facets = Hunk_Alloc( numFacets * sizeof( *pf->facets ) );
+#endif
 	Com_Memcpy( pf->facets, facets, numFacets * sizeof( *pf->facets ) );
 	pf->planes = Hunk_Alloc( numPlanes * sizeof( *pf->planes ) );
 	Com_Memcpy( pf->planes, planes, numPlanes * sizeof( *pf->planes ) );
@@ -1075,6 +1084,11 @@ static void CM_VitaPatchBounds( patchCollide_t *pc ) {
 			} else if ( limit > low[k] ) {
 				low[k] = limit;
 			}
+		}
+		if ( pc->facetSweep ) {
+			vitaTraceBox_t *box = pc->facetSweep + i;
+			*box = (vitaTraceBox_t){ {32767,32767,32767}, {-32768,-32768,-32768} };
+			CM_VitaGrowBox( box, low, high );
 		}
 		for ( int k = 0; k < 3; ++k ) {
 			if ( low[k] < pc->sweep[0][k] ) pc->sweep[0][k] = low[k];
@@ -1424,6 +1438,12 @@ static void CM_TracePatchFacets( traceWork_t *tw, const struct patchCollide_s *p
 
 	facet = pc->facets;
 	for ( i = 0 ; i < pc->numFacets ; i++, facet++ ) {
+#ifdef ALICE_VITA
+		// The same conservative bounds as the BSP nodes, now per facet.
+		// Query covers the original sweep. Preserve ties in the original order.
+		if ( tw->useNodeBounds && pc->facetSweep &&
+		     CM_VitaSeparate( &tw->query, pc->facetSweep + i ) ) continue;
+#endif
 		enterFrac = -1.0;
 		leaveFrac = 1.0;
 		hitnum = -1;
@@ -1491,11 +1511,30 @@ void CM_TraceThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *
 		traceWork_t reference = *tw;
 		const patchCollide_t *beforePatch = debugPatchCollide;
 		const facet_t *beforeFacet = debugFacet;
+		reference.useNodeBounds = 0;
 		CM_TracePatchFacets( &reference, pc );
 		if ( memcmp( &tw->trace, &reference.trace, sizeof( tw->trace ) ) ||
 		     debugPatchCollide != beforePatch || debugFacet != beforeFacet )
 			Com_Error( ERR_DROP, "Vita patch bounds mismatch" );
 #endif
+		return;
+	}
+#endif
+#if defined(ALICE_VITA) && defined(ALICE_VITA_VERIFY_PATCHES)
+	if ( tw->useNodeBounds && pc->facetSweep ) {
+		traceWork_t reference = *tw;
+		const patchCollide_t *beforePatch = debugPatchCollide;
+		const facet_t *beforeFacet = debugFacet;
+		reference.useNodeBounds = 0;
+		CM_TracePatchFacets( &reference, pc );
+		const patchCollide_t *expectPatch = debugPatchCollide;
+		const facet_t *expectFacet = debugFacet;
+		debugPatchCollide = beforePatch;
+		debugFacet = beforeFacet;
+		CM_TracePatchFacets( tw, pc );
+		if ( memcmp( &tw->trace, &reference.trace, sizeof(tw->trace) ) ||
+		     debugPatchCollide != expectPatch || debugFacet != expectFacet )
+			Com_Error( ERR_DROP, "Vita facet bounds mismatch" );
 		return;
 	}
 #endif

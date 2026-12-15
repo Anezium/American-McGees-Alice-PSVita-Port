@@ -142,28 +142,26 @@ void R_Sphere_Light_Sun( void ) {
 	}
 }
 
-bool R_Sphere_CalculateSphereOrigin( void ) {
-	trRefEntity_t *ent;
+static bool R_Sphere_DeriveOrigin( const trRefEntity_t *ent, vec3_t world, vec3_t local, float *extent ) {
 	dtiki_t       *data;
 	float         *bounds;
 	vec3_t         center;
 	vec3_t         origin;
 	vec3_t         lightOrigin;
 
-	ent = backEnd.currentEntity;
 	data = ent->e.tiki;
-	if ( !data || !backEnd.currentEntity->e.nf ) {
+	if ( !data || !ent->e.nf ) {
 		return false;
 	}
 
 	if ( data->skelIndex < 0 ) {
 		bounds = ent->e.nf;
 		float radius = ( (tikiFrame_t *)bounds )->radius * ent->e.scale * data->load_scale;
-		backEnd.sphereRadius = radius * 0.5;
+		*extent = radius * 0.5;
 	} else {
 		bounds = ent->e.nf;
 		float radius = ( (skelFrame_t *)bounds )->radius * ent->e.scale * data->load_scale;
-		backEnd.sphereRadius = radius * 0.5;
+		*extent = radius * 0.5;
 	}
 
 	if ( ent->e.renderfx & RF_LIGHTING_ORIGIN ) {
@@ -189,11 +187,19 @@ bool R_Sphere_CalculateSphereOrigin( void ) {
 	VectorMA( origin, center[2], ent->e.axis[2], origin );
 	VectorAdd( origin, lightOrigin, origin );
 
-	VectorCopy( origin, backEnd.sphereOrigin );
-	VectorCopy( center, backEnd.sphereLocalOrigin );
+	VectorCopy( origin, world );
+	VectorCopy( center, local );
 
 	return true;
 }
+bool R_Sphere_CalculateSphereOrigin( void ) {
+	return R_Sphere_DeriveOrigin( backEnd.currentEntity, backEnd.sphereOrigin,
+								  backEnd.sphereLocalOrigin, &backEnd.sphereRadius );
+}
+
+#ifdef ALICE_VITA
+#include "tr_vita_ray.h"
+#endif
 
 bool R_Sphere_SetupGlobals( void ) {
 	vec3_t leafOffsets[9] = {
@@ -558,7 +564,7 @@ void R_Sphere_AddLight( spherel_t *thislight, bool lit ) {
 	// zero from the same cached byte. The light's color still contributes.
 #ifdef ALICE_VITA
 	if ( lit && thislight->needs_trace && s_cachefade != 0 ) {
-		lit = !CM_VitaLightBlocked( backEnd.sphereOrigin, thislight->origin );
+		lit = !RB_VitaLightBlocked( backEnd.sphereOrigin, thislight->origin );
 	}
 #else
 	if ( lit && thislight->needs_trace ) {

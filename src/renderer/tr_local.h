@@ -1706,6 +1706,9 @@ typedef struct {
 enum { VITA_SPRITE_LIMIT = 1024 };
 void RB_VitaQueueSkin( const drawSurf_t *surfs, int n, const drawSurfsCommand_t *sprites );
 int RB_VitaSpriteCount( const void *cmd );
+int RB_VitaBeginLightPrep( void );
+void RB_VitaOfferLights( const trRefEntity_t *ent );
+int RB_VitaTraceLights( unsigned index );
 void RB_VitaProjectSprites( const drawSurfsCommand_t *cmd, int first, int end );
 int RB_VitaEmitSprite( refSprite_t *spr, int index );
 #endif

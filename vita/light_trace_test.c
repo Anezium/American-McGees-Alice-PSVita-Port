@@ -5,7 +5,67 @@
 #include <assert.h>
 #include <stdint.h>
 
-int c_brush_traces;
+int c_brush_traces, c_patch_traces, c_traces;
+clipMap_t cm;
+int VectorCompare(const vec3_t a, const vec3_t b) {
+    return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+}
+static cvar_t curves;
+cvar_t *cm_noCurves = &curves;
+
+// This fixture contains only brushes. Patch-only traces use the real
+// implementation in patch_trace_test.
+void CM_TraceThroughPatchCollide(traceWork_t *tw, const struct patchCollide_s *pc) {
+    (void)tw; (void)pc;
+    abort();
+}
+int CM_VitaPatchBlocksLight(traceWork_t *tw, const struct patchCollide_s *pc) {
+    (void)tw; (void)pc;
+    abort();
+}
+
+// Exercise both directions of the point splitter, on and near an
+// axial boundary and behind an oblique plane. The same brush can be
+// present in several leaves. The worker must leave visit stamps alone.
+static void check_world(traceWork_t tw, cbrush_t *brush, unsigned n) {
+    cplane_t planes[3] = {
+        { .normal = {1,0,0}, .type = 0, .dist = brush->bounds[n&1][0] },
+        { .normal = {0,1,0}, .type = 1, .dist = brush->bounds[n&1][1] },
+        { .normal = {0.6f,0,-0.8f}, .type = 3 }
+    };
+    planes[2].dist = DotProduct(planes[2].normal, brush->bounds[n&1]);
+    cNode_t nodes[3] = { { .plane = planes, .children = {1,2} },
+                         { .plane = planes+1, .children = {-1,-2} },
+                         { .plane = planes+2, .children = {-3,-4} } };
+    cLeaf_t leaves[4] = {0};
+    for (int i = 0; i < 4; ++i) leaves[i].numLeafBrushes = (n >> (i+1)) & 1;
+    int zero = 0;
+    cm = (clipMap_t){ .nodes = nodes, .numNodes = 3, .leafs = leaves, .numLeafs = 4,
+                     .leafbrushes = &zero, .brushes = brush, .checkcount = 41 };
+    brush->contents = (n % 11) ? CONTENTS_SOLID : CONTENTS_WATER;
+    brush->checkcount = 37;
+    curves.integer = (n >> 5) & 1;
+    tw.contents = CONTENTS_SOLID;
+    tw.anyHit = 1;
+    int mode = CM_VitaLightMode();
+    assert(mode == curves.integer);
+    int got = CM_VitaReadLight(tw.start, tw.end, mode);
+    assert(cm.checkcount == 41 && brush->checkcount == 37);
+    if (VectorCompare(tw.start, tw.end)) {
+        assert(got == -1);
+    } else {
+        ++cm.checkcount;
+        CM_TraceThroughTree(&tw, 0, 0.f, 1.f, tw.start, tw.end);
+        assert(got == (tw.trace.fraction < 1.f));
+        if (n % 32 == 31 && brush->contents == CONTENTS_SOLID) {
+            brush->axialBounds = 0;
+            assert(CM_VitaReadLight(tw.start, tw.end, mode) == -1);
+            brush->axialBounds = 1;
+        }
+    }
+    cm = (clipMap_t){0};
+    assert(CM_VitaLightMode() == -1);
+}
 
 static uint32_t state = 0x7d7a2999;
 static uint32_t random_bits(void) {
@@ -141,6 +201,7 @@ int main(void) {
             p->signbits = k & 1 ? 2 : 0;
             p->dist = DotProduct(p->normal, brush.bounds[k & 1]);
         }
+        check_world(tw, &brush, n);
         int blocked = CM_LightHitsBrush(&tw, &brush);
         CM_TraceThroughBrush(&tw, &brush);
         assert(blocked == (tw.trace.fraction < 1));

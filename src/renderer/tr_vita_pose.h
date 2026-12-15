@@ -60,6 +60,10 @@ static int R_VitaPrepThread( SceSize size, void *unused ) {
 		}
 		// Lower priority than the last mesh. Stop at a short block
 		// boundary when the main thread finishes drawing the world.
+		if ( n > 0 ) {
+			for ( unsigned i = 0; !atomic_load_explicit( &prep.stopSprites, memory_order_acquire ); ++i )
+				if ( !RB_VitaTraceLights( i ) ) break;
+		}
 		if ( n > 0 && prep.sprites ) {
 			int count = prep.sprites->numDrawSurfs;
 			if ( count > VITA_SPRITE_LIMIT ) count = VITA_SPRITE_LIMIT;
@@ -168,6 +172,7 @@ int RB_VitaSpriteCount( const void *cmd ) {
 
 void RB_VitaQueueSkin( const drawSurf_t *surfs, int n, const drawSurfsCommand_t *sprites ) {
 	RB_VitaJoinSkin();
+	const int wantLights = RB_VitaBeginLightPrep();
 	prep.sprites = NULL;
 	atomic_store_explicit( &prep.projected, 0, memory_order_relaxed );
 	if ( r_showskel->integer || backEnd.refdef.num_entities < 1 ) return;
@@ -181,6 +186,9 @@ void RB_VitaQueueSkin( const drawSurf_t *surfs, int n, const drawSurfsCommand_t 
 		if ( entity == ENTITYNUM_WORLD || entity >= backEnd.refdef.num_entities ) continue;
 		const trRefEntity_t *ent = &backEnd.refdef.entities[entity];
 		surfaceType_t type = *(const surfaceType_t *)surfs[i].surface;
+		if ( wantLights && ( type == SF_TIKI_MESH || type == SF_SKEL_MESH ) &&
+			 ( ent->e.renderfx & ( RF_INVISIBLE | RF_EXTRALIGHT ) ) )
+			RB_VitaOfferLights( ent );
 		if ( type == SF_TIKI_MESH ) {
 			used += R_VitaQueueBlend( ent, surfs[i].surface, used );
 			continue;
@@ -201,10 +209,8 @@ void RB_VitaQueueSkin( const drawSurf_t *surfs, int n, const drawSurfsCommand_t 
 		used += count;
 	}
 	if ( used < 256 ) return;
-	if ( sprites && sprites->numDrawSurfs >= 48 ) {
-		prep.sprites = sprites;
-		atomic_store_explicit( &prep.stopSprites, 0, memory_order_relaxed );
-	}
+	if ( sprites && sprites->numDrawSurfs >= 48 ) prep.sprites = sprites;
+	atomic_store_explicit( &prep.stopSprites, 0, memory_order_relaxed );
 	// Acquire the next immutable list in the worker. It publishes only a
 	// complete prefix, so the reader never touches a partial mesh.
 	atomic_store_explicit( &prep.available, 0, memory_order_relaxed );

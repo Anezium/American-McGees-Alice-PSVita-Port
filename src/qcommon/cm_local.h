@@ -190,6 +190,9 @@ cmodel_t	*CM_ClipHandleToModel( clipHandle_t handle );
 
 // cm_patch.c
 struct patchCollide_s	*CM_GeneratePatchCollide( int width, int height, vec3_t *points, float subdivisions );
+#ifdef ALICE_VITA
+int CM_VitaPatchBlocksLight( traceWork_t *tw, const struct patchCollide_s *pc );
+#endif
 void CM_TraceThroughPatchCollide( traceWork_t *tw, const struct patchCollide_s *pc );
 qboolean CM_PositionTestInPatchCollide( traceWork_t *trace, const struct patchCollide_s *collide );
 void CM_ClearLevelPatches( void );

@@ -1315,7 +1315,7 @@ static inline float CM_VitaIntersection( float d1, float d2 ) {
 // Most points miss the surface planes. Only project a bevel when its
 // facet can still win, preserving the original division and tie rules.
 // In particular, a zero crossing is *not* an intersection at t = 0.
-static void CM_VitaPointPatch( traceWork_t *tw, const patchCollide_t *pc ) {
+static void CM_VitaPointPatch( traceWork_t *tw, const patchCollide_t *pc, int debug ) {
 	static cvar_t *cv;
 	for ( int i = 0; i < pc->numFacets; ++i ) {
 		const facet_t *facet = &pc->facets[i];
@@ -1339,17 +1339,25 @@ static void CM_VitaPointPatch( traceWork_t *tw, const patchCollide_t *pc ) {
 			if ( ( !( d3 <= 0 ) ^ facet->borderInward[j] ) ? t > intersect : t < intersect ) break;
 		}
 		if ( j != facet->numBorders ) continue;
-
-		if ( !cv ) cv = Cvar_Get( "r_debugSurfaceUpdate", "1", 0 );
-		if ( cv->integer ) {
-			debugPatchCollide = pc;
-			debugFacet = facet;
+		if ( debug ) {
+			if ( !cv ) cv = Cvar_Get( "r_debugSurfaceUpdate", "1", 0 );
+			if ( cv->integer ) {
+				debugPatchCollide = pc;
+				debugFacet = facet;
+			}
 		}
 		tw->trace.fraction = ( d1 - SURFACE_CLIP_EPSILON ) / ( d1 - d2 );
 		if ( tw->trace.fraction < 0 ) tw->trace.fraction = 0;
 		VectorCopy( s, tw->trace.plane.normal );
 		tw->trace.plane.dist = s[3];
 	}
+}
+
+// Worker queries must not change the renderer's debug selection.
+int CM_VitaPatchBlocksLight( traceWork_t *tw, const struct patchCollide_s *pc ) {
+	if ( CM_VitaMissesPatch( tw, pc ) ) return 0;
+	CM_VitaPointPatch( tw, pc, 0 );
+	return tw->trace.fraction < 1.f;
 }
 #endif
 
@@ -1419,7 +1427,7 @@ static void CM_TracePatchFacets( traceWork_t *tw, const struct patchCollide_s *p
 		const patchCollide_t *beforePatch = debugPatchCollide;
 		const facet_t *beforeFacet = debugFacet;
 #endif
-		CM_VitaPointPatch( tw, pc );
+		CM_VitaPointPatch( tw, pc, 1 );
 #ifdef ALICE_VITA_VERIFY_PATCHES
 		const patchCollide_t *resultPatch = debugPatchCollide;
 		const facet_t *resultFacet = debugFacet;

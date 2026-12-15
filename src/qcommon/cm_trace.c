@@ -1043,6 +1043,8 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 #ifdef ALICE_VITA
 // Only the existence of an occluder is observable in the sphere light
 // fade. Use the same tree, leaf order, solid mask and curves as CM_BoxTrace.
+#include "cm_vita_light.h"
+
 int CM_VitaLightBlocked( const vec3_t start, const vec3_t end ) {
 	trace_t ref;
 	if ( sphere.use || !cm.numNodes || VectorCompare( start, end ) ) {

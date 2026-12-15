@@ -177,7 +177,11 @@ int main(void) {
             }
             debugPatchCollide = NULL;
             debugFacet = NULL;
+            traceWork_t job = tw;
+            int blocked = CM_VitaPatchBlocksLight(&job, &pc);
+            assert(!debugFacet && !debugPatchCollide);
             CM_TraceThroughPatchCollide(&tw, &pc);
+            if (k >= 2) assert(blocked == (tw.trace.fraction < 1));
             if (debugFacet) ++hits;
             else ++misses;
         }

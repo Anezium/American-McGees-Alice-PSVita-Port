@@ -2007,6 +2007,19 @@ void RB_SkelMesh( skelSurface_t *surf ) {
 	}
 }
 
+#if defined(ALICE_VITA) && defined(__arm__)
+#ifdef ALICE_VITA_VERIFY_ROUND
+void R_VerifyRounded( float f, long rounded ) {
+	static unsigned count;
+	long expected = lrintf( f );
+	if ( expected != rounded )
+		ri.Error( ERR_FATAL, "Light rounding: %.9g produced %ld, expected %ld", f, rounded, expected );
+	++count;
+	if ( count >= 65536 && !(count & (count - 1)) )
+		ri.Printf( PRINT_ALL, "ROUND PROOF: values=%u\n", count );
+}
+#endif
+#else
 long myftol( float f ) {
 #ifdef ALICE_VITA
 	return lrintf( f );
@@ -2017,6 +2030,7 @@ long myftol( float f ) {
 	__asm mov eax, tmp
 #endif
 }
+#endif
 
 /*
 ** RB_CalcSpecularAlpha

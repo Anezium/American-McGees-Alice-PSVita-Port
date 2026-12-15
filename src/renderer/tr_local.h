@@ -15,7 +15,26 @@ extern "C" {
 typedef unsigned int glIndex_t;
 
 // fast float to int conversion
+#if defined(ALICE_VITA) && defined(__arm__)
+// Vertex lighting converts three channels per vertex. VCVTR uses the
+// current VFP rounding mode (nearest, ties to even), unlike a C cast or
+// VCVT. Preserve the float argument and transfer the integer bits.
+#ifdef ALICE_VITA_VERIFY_ROUND
+void R_VerifyRounded( float f, long rounded );
+#endif
+static inline long myftol( float f ) {
+	float encoded;
+	int value;
+	__asm__( "vcvtr.s32.f32 %0, %1" : "=t"(encoded) : "t"(f) );
+	__builtin_memcpy( &value, &encoded, sizeof(value) );
+#ifdef ALICE_VITA_VERIFY_ROUND
+	R_VerifyRounded( f, value );
+#endif
+	return value;
+}
+#else
 long myftol( float f );
+#endif
 
 #define	FOG_TABLE_SIZE		256
 #define	FARPLANE_FOG_S		256

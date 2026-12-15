@@ -114,6 +114,8 @@ host-check:
 	$(BUILD)/host/event_owners_test
 	$(HOST_CXX) $(HOST_FLAGS) -std=c++11 queue_hints_test.cpp -o $(BUILD)/host/queue_hints_test
 	$(BUILD)/host/queue_hints_test
+	$(HOST_CXX) $(HOST_FLAGS) -std=c++11 -I../src/qcommon joint_test.cpp -o $(BUILD)/host/joint_test
+	$(BUILD)/host/joint_test
 	$(HOST_CC) $(HOST_FLAGS) -std=gnu99 -I../src -I../src/qcommon -ffunction-sections \
 	  -fdata-sections -Wl,--gc-sections light_trace_test.c -lm -o $(BUILD)/host/light_trace_test
 	$(BUILD)/host/light_trace_test

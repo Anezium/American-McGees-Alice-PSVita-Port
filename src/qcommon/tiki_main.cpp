@@ -282,7 +282,10 @@ static struct {
 	vec3_t  total;
 } vitaMotion[64];
 
+#include "tiki_vita_tags.h"
+
 static void TIKI_ClearMotion( int index ) {
+	TIKI_ClearTagPoses();
 	vitaMotion[index & 63].key = 0;
 }
 
@@ -982,6 +985,9 @@ qboolean TIKI_LoadSkel( const char *path, skelcache_t *cache ) {
 	FS_FCloseFile( file );
 
 	memset( cache, 0, sizeof( skelcache_t ) );
+#ifdef ALICE_VITA
+	TIKI_ClearTagPoses();
+#endif
 	strncpy( cache->name, path, sizeof( cache->name ) - 1 );
 
 	if ( LittleLong( pheader->ident ) != TIKI_SKEL_IDENT ) {
@@ -1039,6 +1045,9 @@ skelHeader_t *TIKI_GetSkel( int index ) {
 }
 
 void TIKI_FreeSkel( int index ) {
+#ifdef ALICE_VITA
+	TIKI_ClearTagPoses();
+#endif
 	if ( index >= 0 && index <= cache_maxskel ) {
 		if ( skelcache[index].skel ) {
 			Z_Free( skelcache[index].skel );
@@ -2041,6 +2050,9 @@ qboolean TIKI_TikiHandleValid( int handle, const char *name ) {
 }
 
 void TIKI_FreeTiki( int handle ) {
+#ifdef ALICE_VITA
+	TIKI_ClearTagPoses();
+#endif
 	dtiki_t        *tiki;
 	dtikianimdef_t *animdef;
 	int             i;
@@ -3709,6 +3721,9 @@ qboolean TIKI_LoadSkel_V2( const char *path, skelcache_t *cache ) {
 	FS_FCloseFile( file );
 
 	memset( cache, 0, sizeof( skelcache_t ) );
+#ifdef ALICE_VITA
+	TIKI_ClearTagPoses();
+#endif
 	strncpy( cache->name, path, sizeof( cache->name ) - 1 );
 
 	if ( LittleLong( pheader->ident ) != TIKI_SKEL_IDENT ) {
@@ -5145,6 +5160,9 @@ qboolean TIKI_LoadTIKI( const char *path, tikicache_t *cache ) {
 	}
 
 	memset( cache, 0, sizeof( tikicache_t ) );
+#ifdef ALICE_VITA
+	TIKI_ClearTagPoses();
+#endif
 	strncpy( cache->name, path, sizeof( cache->name ) - 1 );
 #ifdef ALICE_VITA
 	cache->tokenBytes = TIKI_PlainTokenBytes( cache->name );
@@ -5577,6 +5595,13 @@ orientation_t TIKI_Tag_Orientation( int handle, int anim, int frame, int tagnum,
 					if ( !skel ) {
 						Com_Printf( "TIKI_Tag_Orientation : NULL skelmodel.\n" );
 					} else if ( frame < skelanim->numFrames && frame >= 0 ) {
+#ifdef ALICE_VITA
+						vitaTagPose_t *slot = TIKI_TagSlot( handle, anim, frame, tagnum );
+						const bool cached = TIKI_TagHit( slot, handle, anim, frame, tagnum, scale, bone_controllers );
+#ifndef ALICE_VITA_VERIFY_TAGS
+						if ( cached ) return slot->local;
+#endif
+#endif
 						skelframe = (skelFrame_t *)( (byte *)skelanim + skelanim->ofsFrames + ( skelanim->numbones * sizeof( skelBone_t ) + sizeof( skelFrame_t ) - sizeof( skelBone_t ) ) * frame );
 						numbones = TIKI_GetBoneDependencies( skel, tagnum, bonelist );
 						bones = (skelBoneName_t *)( (byte *)skel + skel->ofsBones );
@@ -5621,6 +5646,17 @@ orientation_t TIKI_Tag_Orientation( int handle, int anim, int frame, int tagnum,
 
 						s = tiki->load_scale * totalscale;
 						VectorScale( orient.origin, s, orient.origin );
+#ifdef ALICE_VITA
+#ifdef ALICE_VITA_VERIFY_TAGS
+						if ( cached && memcmp( &orient, &slot->local, sizeof(orient) ) )
+							TIKI_Error( "Vita joint mismatch: %d %d %d %d", handle, anim, frame, tagnum );
+						static unsigned calls, hits;
+						hits += cached;
+						if ( !(++calls & 2047) )
+							Com_Printf( "JOINT PROOF: hit=%u total=%u\n", hits, calls );
+#endif
+						TIKI_StoreTag( slot, handle, anim, frame, tagnum, scale, bone_controllers, orient );
+#endif
 					} else {
 						TIKI_Error( "TIKI_Tag_Orientation: frame %d out of range for anim %d in %s.\n", frame, anim, tiki->name );
 						return orient;

@@ -1215,7 +1215,7 @@ void Entity::Resize( Event *ev ) {
 	scale_bbox = qfalse;
 	numframes = ev->GetFloat( 2 ) * 20.0;
 
-	if ( ev->GetBoolean( 5 ) ) {
+	if ( ev->NumArgs() >= 5 && ev->GetBoolean( 5 ) ) {
 		edict->s.scale = ev->GetFloat( 3 ) * oldscale;
 		endscale = ev->GetFloat( 4 ) * oldscale;
 	} else {

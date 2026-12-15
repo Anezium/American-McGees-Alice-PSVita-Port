@@ -545,6 +545,10 @@ void CL_InitCGame( void ) {
 	// the loading screen is still active, before its first snapshot.
 	extern void Vita_PreloadCues( const char *map );
 	Vita_PreloadCues( cl.mapname );
+	// Match the UI's no-mipmap registration. The first autosave used to
+	// read these from the card while trying to present its notification.
+	re.RegisterShaderNoMip( "notification_dialog.tga" );
+	re.RegisterShaderNoMip( "ui/quicksavecam/quicksavecam" );
 #endif
 	CL_UpdateLoadingScreen();
 	// we will send a usercmd this frame, which

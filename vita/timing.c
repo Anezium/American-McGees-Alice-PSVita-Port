@@ -122,9 +122,19 @@ void __wrap_Com_Frame(void) {
 }
 
 extern void __real_Sys_Print(const char *msg);
-// The progress heartbeat is useful for the bench, but writing it to the
-// card during a timed frame alone took up to 6 ms. Keep errors synchronous.
-static char heartbeats[16384];
+// Developer-only heartbeats and save progress can block on the card for
+// several milliseconds. Retain them in the report. Keep errors synchronous.
+static char heartbeats[32768];
+static int progress_line(const char *msg) {
+    static const char *const prefixes[] = {
+        "GXM: present=", "Saving game...", "SV_ArchiveLevelFile()",
+        "SV_ArchiveServerFile(", "G_ArchiveLevel: ActiveList has ",
+        "copy " VITA_DATA_DIR "/save/", "VITA: save committed "
+    };
+    for (unsigned i = 0; i < sizeof(prefixes) / sizeof(*prefixes); ++i)
+        if (!strncmp(msg, prefixes[i], strlen(prefixes[i]))) return 1;
+    return 0;
+}
 static unsigned used;
 static int buffering;
 void Vita_TimeScene(int active) {
@@ -137,7 +147,7 @@ void Vita_TimeScene(int active) {
 void __wrap_Sys_Print(const char *msg) {
     unsigned start = sceKernelGetProcessTimeLow();
     int main_thread = __atomic_load_n(&engine, __ATOMIC_RELAXED) == sceKernelGetThreadId();
-    if (main_thread && buffering && !strncmp(msg, "GXM: present=", 13) &&
+    if (main_thread && buffering && progress_line(msg) &&
         strlen(msg) < sizeof(heartbeats) - used) {
         size_t len = strlen(msg);
         memcpy(heartbeats + used, msg, len + 1);

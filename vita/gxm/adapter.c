@@ -320,6 +320,16 @@ COMMAND(DrawElements, GLenum mode, GLsizei count, GLenum type, const GLvoid *ele
     submit(count, 1);
 }
 
+// Equivalent to enabling and binding the three client arrays for the
+// renderer's one-pass, vertex-coloured materials. Keep the same indexed
+// submission and texture ordering, including overlapping translucent FX.
+static void draw_vertex_stage(void) {
+    s.rgba = (Array){(byte *)tess.svars.colors, 4, 1};
+    s.uv[s.client] = (Array){(byte *)tess.texCoords, sizeof(tess.texCoords[0]), 1};
+    s.xyz = (Array){(byte *)tess.xyz, sizeof(tess.xyz[0]), 1};
+    cmdDrawElements(GL_TRIANGLES, tess.numIndexes, GL_INDEX_TYPE, tess.indexes);
+}
+
 COMMAND(Begin, GLenum mode) { s.primitive = mode; s.count = 0; }
 COMMAND(Vertex3f, GLfloat x, GLfloat y, GLfloat z) {
     if (s.count >= SHADER_MAX_VERTEXES) Sys_Error("GXM immediate batch too large");
@@ -453,6 +463,7 @@ void GLimp_Init(void) {
     qglActiveTextureARB = active;
     qglClientActiveTextureARB = client_active;
     qglMultiTexCoord2fARB = multi_coord;
+    rbVitaDrawVertexStage = draw_vertex_stage;
 }
 
 void GLimp_EndFrame(void) {

@@ -1985,6 +1985,20 @@ SHADER OPTIMIZATION AND FOGGING
 ========================================================================================
 */
 
+#ifdef ALICE_VITA
+// Only the unmodified RGBA and primary UV arrays. The runtime iterator
+// also checks the actual view, lighting and client state of this batch.
+static qboolean VitaVertexStage( const shader_t *s, const shaderStage_t *p ) {
+	return s->numUnfoggedPasses == 1 && !s->numDeforms && !s->polygonOffset &&
+		!s->isSky && p->active && !p->isDetail && !p->adjustColorsForFog &&
+		!p->multitextureEnv && !p->bundle[1].image[0] &&
+		p->bundle[0].image[0] && !p->bundle[0].vertexLightmap &&
+		p->bundle[0].tcGen == TCGEN_TEXTURE && !p->bundle[0].numTexMods &&
+		( p->rgbGen == CGEN_VERTEX || p->rgbGen == CGEN_EXACT_VERTEX ) &&
+		( p->alphaGen == AGEN_VERTEX || p->alphaGen == AGEN_SKIP );
+}
+#endif
+
 /*
 ===================
 ComputeStageIteratorFunc
@@ -2010,6 +2024,13 @@ void ComputeStageIteratorFunc( void )
 	{
 		return;
 	}
+
+#ifdef ALICE_VITA
+	if ( rbVitaDrawVertexStage && VitaVertexStage( &shader, unfoggedStages ) ) {
+		shader.optimalStageIteratorFunc = RB_StageIteratorVitaVertex;
+		return;
+	}
+#endif
 
 	//
 	// see if this can go into the vertex lit fast path
@@ -3219,6 +3240,10 @@ void	R_ShaderList_f (void) {
 			ri.Printf( PRINT_ALL, "lmmt" );
 		} else if ( shader->optimalStageIteratorFunc == RB_StageIteratorVertexLitTextureUnfogged ) {
 			ri.Printf( PRINT_ALL, "vlt " );
+#ifdef ALICE_VITA
+		} else if ( shader->optimalStageIteratorFunc == RB_StageIteratorVitaVertex ) {
+			ri.Printf( PRINT_ALL, "rgba" );
+#endif
 		} else {
 			ri.Printf( PRINT_ALL, "    " );
 		}

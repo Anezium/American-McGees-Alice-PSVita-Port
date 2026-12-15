@@ -1239,6 +1239,28 @@ void RB_StageIteratorGeneric( void ) {
 	}
 }
 
+#ifdef ALICE_VITA
+void (*rbVitaDrawVertexStage)( void );
+
+void RB_StageIteratorVitaVertex( void ) {
+	if ( !tess.vertexColorValid || tr.identityLight != 1 || tess.fogNum ||
+	     tess.dlightBits || tess.numPasses != 1 || !tess.xstages[0] ||
+	     tess.xstages[1] || backEnd.projection2D || r_logFile->integer ||
+	     qglLockArraysEXT || qglUnlockArraysEXT || !rbVitaDrawVertexStage ) {
+		RB_StageIteratorGeneric();
+		return;
+	}
+	shaderStage_t *pass = tess.xstages[0];
+	GL_Cull( tess.shader->cullType );
+	setArraysOnce = qtrue;
+	// Preserve the scratch array and client pointers used by later passes.
+	memcpy( tess.svars.colors, tess.vertexColors, tess.numVertexes * sizeof( tess.vertexColors[0] ) );
+	R_BindAnimatedImage( &pass->bundle[0] );
+	GL_State( pass->stateBits );
+	rbVitaDrawVertexStage();
+}
+#endif
+
 void RB_StageIteratorVertexLitTextureUnfogged( void ) {
 	shaderCommands_t *input;
 	shader_t         *shader;

@@ -1408,6 +1408,10 @@ void RB_CheckOverflow( int verts, int indexes );
 extern void ( *rb_surfaceTable[SF_NUM_SURFACE_TYPES] )( void * );
 
 void RB_StageIteratorGeneric( void );
+#ifdef ALICE_VITA
+void RB_StageIteratorVitaVertex( void );
+extern void (*rbVitaDrawVertexStage)( void );
+#endif
 void RB_StageIteratorSky( void );
 void RB_StageIteratorVertexLitTextureUnfogged( void );
 void RB_StageIteratorLightmappedMultitextureUnfogged( void );

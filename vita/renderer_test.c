@@ -217,7 +217,47 @@ static void portals(void) {
     }
 }
 
+static void vertex_stages(void) {
+    shader_t s = {0};
+    shaderStage_t p = {0};
+    static image_t texture;
+    s.numUnfoggedPasses = 1;
+    p.active = qtrue;
+    p.bundle[0].image[0] = &texture;
+    p.bundle[0].tcGen = TCGEN_TEXTURE;
+    p.rgbGen = CGEN_VERTEX;
+    p.alphaGen = AGEN_VERTEX;
+    assert(VitaVertexStage(&s, &p));
+    p.rgbGen = CGEN_EXACT_VERTEX;
+    p.alphaGen = AGEN_SKIP;
+    assert(VitaVertexStage(&s, &p));
+#define EXCLUDE(field, value) do { \
+    __typeof__(field) saved = (field); \
+    (field) = (value); \
+    assert(!VitaVertexStage(&s, &p)); \
+    (field) = saved; \
+} while (0)
+    EXCLUDE(s.numUnfoggedPasses, 2);
+    EXCLUDE(s.numDeforms, 1);
+    EXCLUDE(s.polygonOffset, qtrue);
+    EXCLUDE(s.isSky, qtrue);
+    EXCLUDE(p.active, qfalse);
+    EXCLUDE(p.isDetail, qtrue);
+    EXCLUDE(p.adjustColorsForFog, ACFF_MODULATE_RGB);
+    EXCLUDE(p.multitextureEnv, MTENV_MODULATE);
+    EXCLUDE(p.bundle[1].image[0], &texture);
+    EXCLUDE(p.bundle[0].image[0], NULL);
+    EXCLUDE(p.bundle[0].vertexLightmap, qtrue);
+    EXCLUDE(p.bundle[0].tcGen, TCGEN_LIGHTMAP);
+    EXCLUDE(p.bundle[0].numTexMods, 1);
+    EXCLUDE(p.rgbGen, CGEN_LIGHTING_DIFFUSE);
+    EXCLUDE(p.alphaGen, AGEN_ENTITY);
+    EXCLUDE(p.alphaGen, AGEN_IDENTITY);
+#undef EXCLUDE
+}
+
 int main(void) {
+    vertex_stages();
     sprites();
     portals();
     transitions();

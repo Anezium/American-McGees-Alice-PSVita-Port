@@ -76,6 +76,55 @@ static inline void R_VitaNormalizeNormals( vec4_t *normals, int count, int wide 
 	}
 }
 
+// Process the common one-weight records in pairs. Interleave four independent
+// dot products. The scalar term order, zero accumulator, weight and final
+// model scale are unchanged, even for one non-unit weight.
+static inline void R_VitaSkinPair( const skelVertex_t *v0, const skelVertex_t *v1,
+                                   const skelBoneCache_t *bones, float scale,
+                                   vec4_t *xyz, vec4_t *normals, vec2_t (*uv)[2] ) {
+	const skelWeight_t *w0 = v0->weights, *w1 = v1->weights;
+	const skelBoneCache_t *a = &bones[w0->boneIndex], *b = &bones[w1->boneIndex];
+	float32x4_t zero = vdupq_n_f32( 0 );
+	float32x4_t n0 = R_VitaSkinWords( v0, offsetof(skelVertex_t, normal) );
+	float32x4_t n1 = R_VitaSkinWords( v1, offsetof(skelVertex_t, normal) );
+	float32x4_t o0 = R_VitaSkinWords( w0, offsetof(skelWeight_t, boneWeight) );
+	float32x4_t o1 = R_VitaSkinWords( w1, offsetof(skelWeight_t, boneWeight) );
+
+	float32x4_t ax = R_VitaSkinWords( a, offsetof(skelBoneCache_t, matrix[0]) - 4 );
+	float32x4_t bx = R_VitaSkinWords( b, offsetof(skelBoneCache_t, matrix[0]) - 4 );
+	float32x4_t u = vmulq_lane_f32( ax, vget_low_f32(n0), 0 );
+	float32x4_t v = vmulq_lane_f32( bx, vget_low_f32(n1), 0 );
+	float32x4_t x = vmulq_lane_f32( ax, vget_low_f32(o0), 1 );
+	float32x4_t y = vmulq_lane_f32( bx, vget_low_f32(o1), 1 );
+
+	float32x4_t ay = R_VitaSkinWords( a, offsetof(skelBoneCache_t, matrix[1]) - 4 );
+	float32x4_t by = R_VitaSkinWords( b, offsetof(skelBoneCache_t, matrix[1]) - 4 );
+	u = vmlaq_lane_f32( u, ay, vget_low_f32(n0), 1 );
+	v = vmlaq_lane_f32( v, by, vget_low_f32(n1), 1 );
+	x = vmlaq_lane_f32( x, ay, vget_high_f32(o0), 0 );
+	y = vmlaq_lane_f32( y, by, vget_high_f32(o1), 0 );
+
+	float32x4_t az = R_VitaSkinWords( a, offsetof(skelBoneCache_t, matrix[2]) - 4 );
+	float32x4_t bz = R_VitaSkinWords( b, offsetof(skelBoneCache_t, matrix[2]) - 4 );
+	u = vmlaq_lane_f32( u, az, vget_high_f32(n0), 0 );
+	v = vmlaq_lane_f32( v, bz, vget_high_f32(n1), 0 );
+	x = vmlaq_lane_f32( x, az, vget_high_f32(o0), 1 );
+	y = vmlaq_lane_f32( y, bz, vget_high_f32(o1), 1 );
+
+	float32x4_t ao = R_VitaSkinWords( a, offsetof(skelBoneCache_t, offset) - 4 );
+	float32x4_t bo = R_VitaSkinWords( b, offsetof(skelBoneCache_t, offset) - 4 );
+	x = vmulq_lane_f32( vaddq_f32(ao, x), vget_low_f32(o0), 0 );
+	y = vmulq_lane_f32( vaddq_f32(bo, y), vget_low_f32(o1), 0 );
+	vst1q_f32( normals[0], vextq_f32(u, zero, 1) );
+	vst1q_f32( normals[1], vextq_f32(v, zero, 1) );
+	x = vmulq_n_f32( vaddq_f32(zero, x), scale );
+	y = vmulq_n_f32( vaddq_f32(zero, y), scale );
+	vst1_f32( uv[0][0], vld1_f32(v0->texCoords) );
+	vst1_f32( uv[1][0], vld1_f32(v1->texCoords) );
+	vst1q_f32( xyz[0], vextq_f32(x, zero, 1) );
+	vst1q_f32( xyz[1], vextq_f32(y, zero, 1) );
+}
+
 static inline void R_VitaSkinVertices( const skelVertex_t *v, const skelBoneCache_t *bones,
                                       float scale, int count, vec4_t *xyz, vec4_t *normals,
                                       vec2_t (*uv)[2] ) {
@@ -84,6 +133,15 @@ static inline void R_VitaSkinVertices( const skelVertex_t *v, const skelBoneCach
 	float32x4_t zero = vdupq_n_f32( 0 );
 	for ( int i = 0; i < count; ++i ) {
 		const skelWeight_t *w = v->weights;
+		if ( v->numWeights == 1 && count - i >= 2 ) {
+			const skelVertex_t *next = (const skelVertex_t *)(w + 1);
+			if ( next->numWeights == 1 ) {
+				R_VitaSkinPair( v, next, bones, scale, xyz + i, normals + i, uv + i );
+				v = (const skelVertex_t *)(next->weights + 1);
+				++i;
+				continue;
+			}
+		}
 		vitaPose_t first = R_VitaPose( &bones[w->boneIndex] );
 		float32x4_t n = R_VitaSkinWords( v, offsetof(skelVertex_t, normal) );
 		float32x4_t axis = vmulq_lane_f32( first.x, vget_low_f32(n), 0 );

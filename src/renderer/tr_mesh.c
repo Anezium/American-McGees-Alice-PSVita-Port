@@ -648,10 +648,18 @@ void QuatMult( const float *q1, const float *q2, float *out ) {
 	out[3] = q1[3] * q2[3] - q1[0] * q2[0] - q2[1] * q1[1] - q1[2] * q2[2];
 }
 
+#ifdef ALICE_VITA
+#include "vita_bone.h"
+#endif
+
 void R_GetBone( int bonenum, void *frame, skelBoneName_t *bp, float *dest ) {
 	skelBone_t *b;
 
 	b = &( (skelFrame_t *)frame )->bones[bonenum];
+#ifdef ALICE_VITA
+	if ( Vita_DecodeBone( b, dest ) )
+		return;
+#endif
 
 	dest[4] = b->shortOffset[0] * TIKI_BONE_OFFSET_MULTIPLIER_RECIPROCAL;
 	dest[5] = b->shortOffset[1] * TIKI_BONE_OFFSET_MULTIPLIER_RECIPROCAL;

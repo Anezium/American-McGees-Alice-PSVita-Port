@@ -2747,10 +2747,18 @@ int TIKI_GetBoneDependencies( skelHeader_t *skel, int boneNum, int *boneList ) {
 	return num;
 }
 
+#ifdef ALICE_VITA
+#include "vita_bone.h"
+#endif
+
 void R_GetBone( int bonenum, void *frame, skelBoneName_t *bp, float *dest ) {
 	skelBone_t *b;
 
 	b = &( (skelFrame_t *)frame )->bones[bonenum];
+#ifdef ALICE_VITA
+	if ( Vita_DecodeBone( b, dest ) )
+		return;
+#endif
 
 	dest[4] = b->shortOffset[0] * TIKI_BONE_OFFSET_MULTIPLIER_RECIPROCAL;
 	dest[5] = b->shortOffset[1] * TIKI_BONE_OFFSET_MULTIPLIER_RECIPROCAL;

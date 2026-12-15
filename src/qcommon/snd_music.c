@@ -1,7 +1,14 @@
 #include "snd_local.h"
 #include "client.h"
+#ifdef ALICE_VITA
+#include "../../vita/music/player.h"
+#endif
 
 void MUSIC_FreeSongs( void ) {
+#ifdef ALICE_VITA
+	VitaMusic_FreeSongs();
+	memset( music_songs, 0, sizeof( music_songs ) );
+#else
 	int    i;
 	int    handle;
 	sfx_t *sfx;
@@ -20,6 +27,7 @@ void MUSIC_FreeSongs( void ) {
 		memset( &music_songs[i], 0, sizeof( music_songs[i] ) );
 	}
 
+#endif
 	music_numsongs = 0;
 }
 
@@ -77,16 +85,22 @@ int MUSIC_FindSong( const char *name ) {
 
 void MUSIC_RegisterSongs( void ) {
 	int i;
+#ifndef ALICE_VITA
 	int sfx;
+#endif
 
 	for ( i = 0; i < music_numsongs; i++ ) {
 		CL_UpdateLoadingScreen();
+#ifdef ALICE_VITA
+		VitaMusic_Register( i, music_songs[i].path );
+#else
 		sfx = S_RegisterSong( music_songs[i].path );
 		if ( sfx ) {
 			music_songs[i].sfx = &s_knownSfx[sfx];
 		} else {
 			music_songs[i].sfx = NULL;
 		}
+#endif
 	}
 
 	CL_UpdateLoadingScreen();

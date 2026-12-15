@@ -1,6 +1,6 @@
 native := $(BUILD)/native
 shaders := paint_v world_v paint_f clip_f world_f cut_f
-native_objs := $(native)/main.o $(addprefix $(BUILD)/,runtime.o audio.o combined.o) \
+native_objs := $(native)/main.o $(addprefix $(BUILD)/,runtime.o audio.o combined.o) $(music_objects) \
   $(native)/adapter.o $(native)/device.o $(addprefix $(native)/,$(addsuffix .o,$(shaders)))
 native_libs := -lSceAudio_stub -lSceCtrl_stub -lSceDisplay_stub -lSceGxm_stub \
   -lSceSysmem_stub -lSceSysmodule_stub -lSceIofilemgr_stub -lSceLibKernel_stub -lScePower_stub -lm

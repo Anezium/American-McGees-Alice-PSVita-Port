@@ -2,6 +2,7 @@
 #include <psp2/kernel/threadmgr.h>
 #include "snd_local.h"
 #include "snd_public.h"
+#include "music/player.h"
 
 enum { FRAMES = 512, SAMPLES = 32768 };
 static short ring[SAMPLES];
@@ -29,6 +30,7 @@ static int output( SceSize size, void *arg ) {
 		}
 		float volume = gain;
 		sceKernelUnlockMutex( lock, 1 );
+		VitaMusic_Mix( block, FRAMES );
 		if ( volume != 1.0f ) {
 			for ( int i = 0; i < FRAMES * 2; ++i )
 				block[i] = (short)(block[i] * volume);
@@ -49,6 +51,7 @@ void SNDDMA_Shutdown( void ) {
 	}
 	if ( port >= 0 )
 		sceAudioOutReleasePort( port );
+	VitaMusic_Shutdown();
 	if ( lock >= 0 )
 		sceKernelDeleteMutex( lock );
 	thread = port = lock = -1;
@@ -68,7 +71,8 @@ qboolean SNDDMA_Init( void ) {
 	dma = (dma_t){ 2, SAMPLES, 1, 16, 48000, (byte *)ring };
 	cursor = fadeDuration = 0;
 	gain = 1.0f;
-	thread = sceKernelCreateThread( "AlicePCM", output, 0x10000100, 32768, 0, 0, NULL );
+	VitaMusic_Init();
+	thread = sceKernelCreateThread( "AlicePCM", output, 0x10000100, 131072, 0, 0, NULL );
 	if ( thread < 0 )
 		goto failed;
 	__atomic_store_n( &running, 1, __ATOMIC_RELEASE );
@@ -81,8 +85,8 @@ qboolean SNDDMA_Init( void ) {
 	S_real_ClearLoopingSounds = S_QUAKE_ClearLoopingSounds;
 	S_real_AddLoopingSound = S_QUAKE_AddLoopingSound;
 	S_real_Respatialize = S_QUAKE_Respatialize;
-	S_real_StopAllSounds = S_QUAKE_StopAllSounds;
-	S_real_Update = S_QUAKE_Update;
+	S_real_StopAllSounds = VitaMusic_Stop;
+	S_real_Update = VitaMusic_Update;
 	S_real_StopSound = S_QUAKE_StopSound;
 	return qtrue;
 
@@ -112,13 +116,3 @@ void S_FadeSound( float milliseconds ) {
 	gain = 1.0f;
 	SNDDMA_Submit();
 }
-
-// The PCM mixer handles WAV effects. No compressed stream is registered yet.
-void S_MILES_ReleaseMP3Memory( void ) {}
-qboolean S_MILES_Preload_MP3File( const char *name ) { return qfalse; }
-qboolean S_MILES_Play_LoadedMP3( int loop ) { return qfalse; }
-int MUSIC_CurrentSongChannel( void ) { return -1; }
-void MUSIC_StopChannel( int channel ) {}
-qboolean MUSIC_PlaySong( const char *name ) { return qfalse; }
-void MUSIC_UpdateMusicVolumes( void ) {}
-void MUSIC_CheckForStoppedSongs( void ) {}

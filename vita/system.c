@@ -41,12 +41,27 @@ void Sys_FreeFileList( char **list ) {
 }
 
 char **Sys_ListFiles( const char *directory, const char *extension, int *numfiles ) {
+	// With no explicit extension the PC menu passes a search pattern such
+	// as "save/*.ssv". sceIoDopen requires the directory alone.
+	char parent[MAX_OSPATH];
+	*numfiles = 0;
+	if ( !extension || !*extension ) {
+		const char *leaf = strrchr( directory, '/' );
+		if ( leaf && leaf[1] == '*' && ( !leaf[2] || leaf[2] == '.' ) ) {
+			size_t n = leaf - directory;
+			if ( !n || n >= sizeof( parent ) )
+				return NULL;
+			memcpy( parent, directory, n );
+			parent[n] = 0;
+			extension = leaf + 2;
+			directory = parent;
+		}
+	}
 	const int directories = extension && !strcmp( extension, "/" );
 	const size_t suffix = directories || !extension ? 0 : strlen( extension );
 	char **list = NULL;
 	int count = 0, capacity = 0;
 	SceIoDirent entry;
-	*numfiles = 0;
 	SceUID fd = sceIoDopen( directory );
 	if ( fd < 0 )
 		return NULL;

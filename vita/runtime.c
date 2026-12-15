@@ -4,6 +4,9 @@
 #include "q_shared.h"
 #include "qcommon.h"
 #include "keycodes.h"
+#include "client.h"
+#include "bg_public.h"
+#include "pad.h"
 
 static SceUID logFile = -1;
 static char clipboard[1024];
@@ -66,49 +69,63 @@ sysEvent_t Sys_GetEvent( void ) {
 	return (sysEvent_t){ .evTime = Sys_Milliseconds(), .evType = SE_NONE };
 }
 
-static int stick( int axis ) {
-	int value = axis - 128;
-	return value > 24 ? value - 24 : value < -24 ? value + 24 : 0;
-}
-
 void IN_Frame( void ) {
-	static const struct { unsigned bit; int key; } buttons[] = {
-		{ SCE_CTRL_START, K_ESCAPE }, { SCE_CTRL_SELECT, K_TAB },
-		{ SCE_CTRL_UP, K_UPARROW }, { SCE_CTRL_DOWN, K_DOWNARROW },
-		{ SCE_CTRL_LEFT, K_LEFTARROW }, { SCE_CTRL_RIGHT, K_RIGHTARROW },
-		{ SCE_CTRL_CROSS, K_ENTER }, { SCE_CTRL_CIRCLE, K_MOUSE2 },
-		{ SCE_CTRL_SQUARE, K_CTRL }, { SCE_CTRL_TRIANGLE, K_SPACE },
-		{ SCE_CTRL_LTRIGGER, K_SHIFT }, { SCE_CTRL_RTRIGGER, K_MOUSE1 },
-		{ 1u << 24, 'w' }, { 1u << 25, 's' }, { 1u << 26, 'a' }, { 1u << 27, 'd' }
+	static const struct { unsigned bit; int game, menu; } buttons[] = {
+		{ SCE_CTRL_START, K_ESCAPE, K_ESCAPE }, { SCE_CTRL_SELECT, K_TAB, K_TAB },
+		{ SCE_CTRL_UP, 'c', K_UPARROW }, { SCE_CTRL_DOWN, 0, K_DOWNARROW },
+		{ SCE_CTRL_LEFT, K_MWHEELUP, K_LEFTARROW }, { SCE_CTRL_RIGHT, K_MWHEELDOWN, K_RIGHTARROW },
+		{ SCE_CTRL_CROSS, K_SPACE, K_ENTER }, { SCE_CTRL_CIRCLE, 'f', K_ESCAPE },
+		{ SCE_CTRL_SQUARE, K_ENTER, K_JOY16 }, { SCE_CTRL_TRIANGLE, 0, K_ESCAPE },
+		{ SCE_CTRL_LTRIGGER, K_MOUSE2, K_JOY9 }, { SCE_CTRL_RTRIGGER, K_MOUSE1, K_JOY10 },
+		{ 1u << 24, K_SHIFT, 0 }
 	};
+	// Release the key that was pressed, even if a menu opened in between.
+	static int held[sizeof( buttons ) / sizeof( buttons[0] )];
 	static unsigned previous;
-	static int last;
-	SceCtrlData pad;
-	if ( sceCtrlPeekBufferPositive( 0, &pad, 1 ) < 1 )
-		return;
+	static int wasGame;
+	SceCtrlData pad = {0};
+	if ( sceCtrlPeekBufferPositive( 0, &pad, 1 ) < 1 ) {
+		pad.buttons = 0;
+		pad.lx = pad.ly = pad.rx = pad.ry = 128;
+	}
 #ifdef ALICE_DEVICE_TEST
 	extern void Vita_ExercisePad( SceCtrlData *pad );
 	Vita_ExercisePad( &pad );
 #endif
+	int cut = cls.state == CA_CINEMATIC || (cls.state == CA_ACTIVE && (cl.snap.ps.stats[STAT_CINEMATIC] & 1));
+	int game = cls.state == CA_ACTIVE && !cls.keyCatchers && !cut && !UI_MenuUp();
+	int move[2] = {0}, look[2] = {0};
 	unsigned down = pad.buttons & 0x00ffffffu;
-	if ( pad.ly < 80 ) down |= 1u << 24;
-	if ( pad.ly > 176 ) down |= 1u << 25;
-	if ( pad.lx < 80 ) down |= 1u << 26;
-	if ( pad.lx > 176 ) down |= 1u << 27;
+	if ( game ) {
+		float radius = vita_stick( pad.lx, pad.ly, 127 * 128, move );
+		vita_stick( pad.rx, pad.ry, 32767, look );
+		if ( radius > 0 && cl_run && (radius >= .65f) != !!cl_run->integer )
+			down |= 1u << 24;
+	}
+	if ( game || wasGame ) {
+		queue( SE_JOYSTICK_AXIS, AXIS_SIDE, move[0] );
+		queue( SE_JOYSTICK_AXIS, AXIS_FORWARD, move[1] );
+		queue( SE_JOYSTICK_AXIS, AXIS_UP, look[0] );
+		queue( SE_JOYSTICK_AXIS, AXIS_ROLL, look[1] );
+	}
 	for ( unsigned i = 0; i < sizeof( buttons ) / sizeof( buttons[0] ); ++i ) {
-		if ( ( previous ^ down ) & buttons[i].bit )
-			queue( SE_KEY, buttons[i].key, !!( down & buttons[i].bit ) );
+		unsigned bit = buttons[i].bit;
+		if ( held[i] && ( !(down & bit) || wasGame != game ) ) {
+			queue( SE_KEY, held[i], 0 );
+			held[i] = 0;
+		}
+		if ( !(down & bit) || (previous & bit) ) continue;
+		int key = game ? buttons[i].game : buttons[i].menu;
+		if ( cut && bit == SCE_CTRL_CROSS ) key = K_ESCAPE;
+		if ( game && bit == SCE_CTRL_TRIANGLE && cl.snap.ps.pm_type == PM_DEAD ) key = K_ENTER;
+		if ( game && bit == SCE_CTRL_DOWN ) Cbuf_AddText( "inventory\n" );
+		if ( key ) {
+			held[i] = key;
+			queue( SE_KEY, key, 1 );
+		}
 	}
 	previous = down;
-	int now = Sys_Milliseconds(), dt = now - last;
-	if ( dt <= 0 )
-		return;
-	last = now;
-	if ( dt > 50 ) dt = 50;
-	int dx = stick( pad.rx ) * dt / 100;
-	int dy = stick( pad.ry ) * dt / 100;
-	if ( dx || dy )
-		queue( SE_MOUSE, dx, dy );
+	wasGame = game;
 }
 
 char *Sys_GetWholeClipboard( void ) {

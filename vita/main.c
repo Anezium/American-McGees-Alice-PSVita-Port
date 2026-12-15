@@ -86,7 +86,7 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 	if ( ms < 10300 || (ms >= 13800 && ms < 17700) )
 		pad->ly = 0;
 	if ( (ms >= 6800 && ms < 7100) || (ms >= 14800 && ms < 15100) )
-		pad->buttons |= SCE_CTRL_TRIANGLE;
+		pad->buttons |= SCE_CTRL_CROSS;
 	if ( ms >= 10500 && ms < 11600 )
 		pad->lx = 0;
 	if ( ms >= 12000 && ms < 12400 )

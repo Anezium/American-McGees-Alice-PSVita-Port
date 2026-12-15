@@ -3,6 +3,7 @@
 #include "server.h"
 #include "client.h"
 #include "gxm/pack.h"
+#include "pad.h"
 
 _Static_assert( sizeof( void * ) == 4 && sizeof( qboolean ) == 4, "PC module ABI" );
 
@@ -34,6 +35,11 @@ static int platform_checks( void ) {
 	Sys_FreeFileList( files );
 	if ( !valid )
 		return report( "SFO lookup failed\n", 7 );
+	files = Sys_ListFiles( "app0:sce_sys/*.sfo", "", &count );
+	valid = count == 1 && !strcmp( files[0], "param.sfo" ) && !files[1];
+	Sys_FreeFileList( files );
+	if ( !valid )
+		return report( "Save pattern lookup failed\n", 18 );
 	files = Sys_ListFiles( "app0:", "/", &count );
 	valid = 0;
 	for ( int i = 0; i < count; ++i )
@@ -45,6 +51,12 @@ static int platform_checks( void ) {
 }
 
 static int engine_checks( void ) {
+	int axis[2];
+	if ( vita_stick( 128, 104, 16256, axis ) != 0 || axis[0] || axis[1] ||
+	     vita_stick( 128, 0, 16256, axis ) != 1 || axis[0] || axis[1] != -16256 ||
+	     vita_stick( 255, 255, 32767, axis ) != 1 || axis[0] != axis[1] || axis[0] != 23170 ||
+	     vita_stick( 192, 128, 16256, axis ) >= .65f || axis[0] <= 0 || axis[1] )
+		return report( "Vita stick mapping failed\n", 17 );
 	uint32_t inputs[35];
 	uint16_t indices[36];
 	for ( unsigned n = 1; n <= 35; ++n ) {

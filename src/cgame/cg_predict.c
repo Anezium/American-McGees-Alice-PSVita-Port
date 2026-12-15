@@ -10,6 +10,9 @@
 // like fragments bouncing off walls
 
 #include "cg_local.h"
+#ifdef ALICE_VITA
+#include "../qcommon/vita_lens.h"
+#endif
 
 static pmove_t cg_pmove;
 
@@ -379,6 +382,10 @@ static void CG_ClipMoveToEntities( const vec3_t start, const vec3_t mins, const 
 		if ( trace.allsolid || trace.fraction < tr->fraction ) {
 			trace.entityNum = ent->number;
 			*tr = trace;
+#ifdef ALICE_VITA
+			if ( cliptoentities == VITA_CLIP_LENS && trace.fraction < 1.0f )
+				return;
+#endif
 		} else if ( trace.startsolid ) {
 			tr->startsolid = qtrue;
 		}
@@ -417,6 +424,24 @@ void CG_Trace( trace_t *result, const vec3_t start, const vec3_t mins, const vec
 	if ( t.startsolid )
 		t.entityNum = ENTITYNUM_WORLD;
 
+#ifdef ALICE_VITA
+	if ( cliptoentities == VITA_CLIP_LENS ) {
+		// Once blocked, another hit can only shorten the segment. An
+		// all-solid result always has fraction zero. Starting inside a
+		// brush but exiting it can still leave fraction one.
+#ifdef ALICE_VITA_VERIFY_TRACES
+		trace_t full = t;
+#endif
+		if ( !(t.fraction < 1.0f) )
+			CG_ClipMoveToEntities( start, mins, maxs, end, skipNumber, mask, &t, cylinder, cliptoentities );
+#ifdef ALICE_VITA_VERIFY_TRACES
+		CG_ClipMoveToEntities( start, mins, maxs, end, skipNumber, mask, &full, cylinder, CLIP_ENTITIES );
+		if ( (t.fraction == 1.0f && !(t.contents & CONTENTS_BODY)) !=
+		     (full.fraction == 1.0f && !(full.contents & CONTENTS_BODY)) )
+			cgi.Error( ERR_DROP, "Flare visibility mismatch" );
+#endif
+	} else
+#endif
 	if ( cliptoentities & CLIP_ENTITIES ) {
 		// check all other solid models
 		CG_ClipMoveToEntities( start, mins, maxs, end, skipNumber, mask, &t, cylinder, cliptoentities );

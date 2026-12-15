@@ -1,4 +1,7 @@
 #include "tr_local.h"
+#ifdef ALICE_VITA
+#include "../qcommon/vita_lens.h"
+#endif
 
 class lens_flare {
 public:
@@ -109,8 +112,12 @@ bool lens_flare::CheckRange( void ) {
 
 bool lens_flare::CheckRay( void ) {
 	trace_t trace;
+	int clip = CLIP_ENTITIES;
+#ifdef ALICE_VITA
+	if ( !in_portal_sky ) clip = VITA_CLIP_LENS;
+#endif
 
-	ri.GetSharedHandle()->clientTrace( &trace, backEnd.viewParms.or.origin, NULL, NULL, trace_end, -1, CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_BODY, qfalse, CLIP_ENTITIES, "lens_flare::CheckRay" );
+	ri.GetSharedHandle()->clientTrace( &trace, backEnd.viewParms.or.origin, NULL, NULL, trace_end, -1, CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_BODY, qfalse, clip, "lens_flare::CheckRay" );
 
 	if ( trace.contents & CONTENTS_BODY ) {
 		return false;

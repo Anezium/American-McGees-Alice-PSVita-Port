@@ -120,6 +120,9 @@ host-check:
 	  -fdata-sections -Wl,--gc-sections light_trace_test.c -lm -o $(BUILD)/host/light_trace_test
 	$(BUILD)/host/light_trace_test
 	$(HOST_CC) $(HOST_FLAGS) -std=gnu99 -I../src -I../src/qcommon -ffunction-sections \
+	  -fdata-sections -Wl,--gc-sections point_mask_test.c -lm -o $(BUILD)/host/point_mask_test
+	$(BUILD)/host/point_mask_test
+	$(HOST_CC) $(HOST_FLAGS) -std=gnu99 -I../src -I../src/qcommon -ffunction-sections \
 	  -fdata-sections -Wl,--gc-sections patch_trace_test.c -lm -o $(BUILD)/host/patch_trace_test
 	$(BUILD)/host/patch_trace_test
 	$(HOST_CC) $(HOST_FLAGS) -std=gnu99 -I../src -I../src/qcommon lip_test.c -o $(BUILD)/host/lip_test

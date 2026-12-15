@@ -1,5 +1,6 @@
 #include "cm_local.h"
 #ifdef ALICE_VITA
+#include "cm_vita_point.h"
 #include <float.h>
 #endif
 
@@ -364,12 +365,14 @@ CM_PointContents
 */
 int CM_PointContents( const vec3_t p, clipHandle_t model ) {
 	int			leafnum;
+	cLeaf_t		*leaf;
+#if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_POINTS)
 	int			i, k;
 	int			brushnum;
-	cLeaf_t		*leaf;
 	cbrush_t	*b;
 	int			contents;
 	float		d;
+#endif
 	cmodel_t	*clipm;
 
 	if (!cm.numNodes) {	// map not loaded
@@ -384,6 +387,13 @@ int CM_PointContents( const vec3_t p, clipHandle_t model ) {
 		leaf = &cm.leafs[leafnum];
 	}
 
+#ifdef ALICE_VITA
+	int bits = CM_VitaPointMask( p, leaf );
+#ifndef ALICE_VITA_VERIFY_POINTS
+	return bits;
+#endif
+#endif
+#if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_POINTS)
 	contents = 0;
 	for (k=0 ; k<leaf->numLeafBrushes ; k++) {
 		brushnum = cm.leafbrushes[leaf->firstLeafBrush+k];
@@ -404,7 +414,14 @@ int CM_PointContents( const vec3_t p, clipHandle_t model ) {
 		}
 	}
 
+#ifdef ALICE_VITA
+	static unsigned verified;
+	if ( contents != bits )
+		Com_Error( ERR_FATAL, "Point mask mismatch model=%i scalar=%x got=%x", model, contents, bits );
+	if ( !( ++verified & 16383u ) ) Com_Printf( "MASK PROOF: count=%u\n", verified );
+#endif
 	return contents;
+#endif
 }
 
 

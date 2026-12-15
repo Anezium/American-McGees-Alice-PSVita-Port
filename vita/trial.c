@@ -26,7 +26,7 @@ static const char *const campaignStops[] = {
 static char levels[48][MAX_QPATH];
 enum { CAMPAIGN_VISITS = sizeof(campaignStops) / sizeof(*campaignStops) };
 _Static_assert(CAMPAIGN_VISITS <= sizeof(levels) / sizeof(*levels), "campaign itinerary too large");
-static int campaign;
+static int campaign, checkSaves, restoring;
 static int count, index_now, first = -1, last = -1, snapshots;
 static int checkpoint, phase, origin_time, phase_time;
 static vec3_t origin;
@@ -47,7 +47,8 @@ static void empty_save_folder(void) {
 }
 
 int Vita_TrialInit(const char *request, char *map) {
-    campaign = !strcmp(request, "campaign");
+    checkSaves = !strcmp(request, "campaign-reload");
+    campaign = checkSaves || !strcmp(request, "campaign");
     if (campaign) {
         empty_save_folder();
         count = CAMPAIGN_VISITS;
@@ -123,10 +124,11 @@ int Vita_TrialFrame(void) {
     Com_sprintf(expected, sizeof(expected), "maps/%s.bsp", levels[index_now]);
     if (campaign && first < 0) {
         const char *server = Cvar_VariableString("mapname");
-        if (Q_stricmp(server, campaignStops[index_now])) return 0;
+        if (Q_stricmp(server, restoring ? levels[index_now] : campaignStops[index_now])) return 0;
         if (Q_stricmp(cl.mapname, expected))
             Sys_Error("Campaign preload path %s, expected %s", cl.mapname, expected);
-        Com_Printf("TRIAL: visit=%d server=%s file=%s\n", index_now + 1, server, cl.mapname);
+        Com_Printf("TRIAL: %s=%d server=%s file=%s\n", restoring ? "reload" : "visit",
+                   index_now + 1, server, cl.mapname);
     }
     if (Q_stricmp(cl.mapname, expected)) return 0;
     int t = cl.snap.serverTime;
@@ -141,12 +143,24 @@ int Vita_TrialFrame(void) {
     if (t - first < 5000 || snapshots < 30) return 0;
     Com_Printf("TRIAL: level=%s snapshots=%d elapsed=%d\n", levels[index_now], snapshots, t - first);
     if (++index_now == count) {
+        if (restoring) {
+            Com_Printf("TRIAL: reload PASS slots=%d\n", count - 1);
+            return 1;
+        }
         Com_Printf("TRIAL: %s PASS levels=%d\n", campaign ? "campaign" : "route", count);
-        return 1;
+        if (!checkSaves) return 1;
+        // The first entry used map, so begin with the first gamemap save.
+        index_now = 1;
+        restoring = 1;
     }
     snapshots = 0;
     first = last = -1;
-    if (campaign)
+    if (restoring) {
+        int slot = 0;
+        for (int i = 1; i < index_now; ++i)
+            if (!strcmp(levels[i], levels[index_now])) ++slot;
+        Cbuf_AddText(va("loadgame %s%04d\n", levels[index_now], slot));
+    } else if (campaign)
         Cbuf_AddText(va("gamemap \"%s\"\n", campaignStops[index_now]));
     else
         Cbuf_AddText(va("map %s\n", levels[index_now]));

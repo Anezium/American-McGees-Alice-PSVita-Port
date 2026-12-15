@@ -192,6 +192,10 @@ seconds of simulation. This reproduces the cache selection used when
 entering a level from another one. Travel is triggered by the harness
 and bypasses the puzzles and exit volumes.
 
+Use `BOOT_TRIAL=campaign-reload` to continue the run by loading all 38
+automatic saves from that profile, including the numbered return slots.
+The test waits for another five seconds of simulation per load.
+
 ## Boundaries
 
 The linker resolves each module's COMDATs before localizing all definitions

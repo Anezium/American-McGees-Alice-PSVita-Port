@@ -295,6 +295,13 @@ static int R_ProjectFragments( int numPoints, const vec3_t *points, const vec3_t
 	//increment view count for double check prevention
 	tr.viewCount++;
 
+#ifdef ALICE_VITA
+	// Also guard direct renderer callers. The verification build lets
+	// the same zero vector reach the unmodified reference projection.
+	if ( coarse && projection[0] == 0 && projection[1] == 0 && projection[2] == 0 )
+		return 0;
+#endif
+
 	//
 	VectorNormalize2( projection, projectionDir );
 	// find all the brushes that are to be considered

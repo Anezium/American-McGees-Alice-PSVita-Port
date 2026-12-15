@@ -136,6 +136,13 @@ void CG_ImpactMark( qhandle_t markShader, const vec3_t origin, const vec3_t dir,
 		cgi.Error( ERR_DROP, "CG_ImpactMark called with <= 0 radius" );
 	}
 
+#if defined(ALICE_VITA) && !defined(ALICE_VITA_VERIFY_MARKS)
+	// A trace starting inside a solid can have no impact plane. A
+	// zero projection cannot produce fragments. Its perpendicular basis
+	// would contain NaNs and send the box query through every BSP leaf.
+	if ( dir[0] == 0 && dir[1] == 0 && dir[2] == 0 ) return;
+#endif
+
 	// create the texture axis
 
 	if ( orientation ) {

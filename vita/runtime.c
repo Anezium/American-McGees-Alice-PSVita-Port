@@ -1,6 +1,8 @@
 #include <psp2/ctrl.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
+#include <stdatomic.h>
 #include "q_shared.h"
 #include "qcommon.h"
 #include "keycodes.h"
@@ -10,6 +12,8 @@
 #include "save.h"
 
 static SceUID logFile = -1;
+static SceUID logLock = -1;
+#include "log_queue.h"
 static char clipboard[1024];
 static sysEvent_t pending[32];
 static unsigned head, tail;
@@ -20,11 +24,26 @@ void Vita_OpenLog( void ) {
 	Sys_Mkdir( VITA_DATA_DIR );
 	Sys_Mkdir( VITA_DATA_DIR "/save" );
 	logFile = sceIoOpen( VITA_DATA_DIR "/engine.log", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666 );
+	if ( logFile >= 0 ) {
+		logLock = sceKernelCreateMutex( "AliceLogLock", 0, 0, NULL );
+		if ( logLock >= 0 ) log_start();
+	}
 }
 
 void Sys_Print( const char *msg ) {
-	if ( logFile >= 0 )
-		sceIoWrite( logFile, msg, strlen( msg ) );
+	if ( logLock >= 0 ) sceKernelLockMutex( logLock, 1, NULL );
+	if ( logFile >= 0 ) log_append( msg, strlen(msg) );
+	if ( logLock >= 0 ) sceKernelUnlockMutex( logLock, 1 );
+}
+
+void Vita_LogTick( void ) {
+	static unsigned previous;
+	unsigned now = sceKernelGetProcessTimeLow();
+	if ( now - previous < 250000u || logLock < 0 ) return;
+	previous = now;
+	sceKernelLockMutex( logLock, 1, NULL );
+	if ( writer.used ) log_submit();
+	sceKernelUnlockMutex( logLock, 1 );
 }
 
 void Sys_DebugPrint( const char *msg ) {
@@ -32,8 +51,13 @@ void Sys_DebugPrint( const char *msg ) {
 }
 
 static void exit_process( int result ) {
-	if ( logFile >= 0 )
+	if ( logLock >= 0 ) sceKernelLockMutex( logLock, 1, NULL );
+	if ( logFile >= 0 ) {
+		log_close();
 		sceIoClose( logFile );
+		logFile = -1;
+	}
+	if ( logLock >= 0 ) sceKernelUnlockMutex( logLock, 1 );
 	sceKernelExitProcess( result );
 }
 

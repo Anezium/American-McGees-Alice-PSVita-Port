@@ -19,6 +19,7 @@
 
 unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
 extern void Vita_OpenLog( void );
+extern void Vita_LogTick( void );
 extern unsigned Vita_PresentCount( void );
 #ifdef ALICE_DEVICE_TEST
 static int target = 30;
@@ -576,6 +577,7 @@ start_segment:
 	unsigned firstPresent = Vita_PresentCount();
 	for ( unsigned frame = 1; ; ++frame ) {
 		Com_Frame();
+		Vita_LogTick();
 		if ( test < 0 )
 			continue;
 		if ( frame == 1 )

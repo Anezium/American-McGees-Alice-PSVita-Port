@@ -15,14 +15,14 @@ int main(void) {
     for (unsigned i = 0; i < 500000; ++i) {
         // Include sparse missed refreshes, the two possible callback
         // positions relative to sampling, and clock and serial rollover.
-        now += PACE_PERIOD + (i % 173 ? 0u : 16683u);
+        now += PACE_PERIOD + (i % 211 ? 0u : 16683u);
         serial++;
-        unsigned ready = i % 173 ? 22532 : (i % 5 ? 36222 : 67000);
+        unsigned ready = i % 211 ? 22532 : (i % 5 ? 36222 : 67000);
         unsigned previous = lead;
         lead = pace_lead(lead, ready);
         assert(lead <= PACE_MAX_LEAD);
         assert(lead + PACE_DECAY >= previous);
-        if (i % 173 == 172) assert(!lead);
+        if (i % 211 == 210) assert(!lead);
         uint32_t anchor = pace_anchor(now, serial, lead);
         assert(anchor);
         // Already displayed. No more than 1 us due to the sentinel bit.

@@ -6,13 +6,13 @@
 // Two refreshes at 59.94 Hz. Each display callback publishes a fresh
 // anchor, so this estimate is extrapolated by at most a couple of frames.
 enum {
-    PACE_PERIOD = 33367, PACE_MAX_LEAD = 8500,
+    PACE_PERIOD = 33367, PACE_MAX_LEAD = 11000,
     PACE_HEADROOM = 3450, PACE_DECAY = 55
 };
 
 // The recurring server burst in the schools is about 39 frames apart.
 // Retain ~1.3 ms of headroom across that gap, then return to the ordinary
-// sampling time within six seconds. No extra frame of input in the queue.
+// sampling time within seven seconds. No extra frame of input in the queue.
 static inline unsigned pace_lead(unsigned old, unsigned ready) {
     unsigned goal = ready > PACE_PERIOD - PACE_HEADROOM ? ready - (PACE_PERIOD - PACE_HEADROOM) : 0;
     if (goal > PACE_MAX_LEAD) goal = PACE_MAX_LEAD;

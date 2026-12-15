@@ -15,6 +15,7 @@ short*   snd_out;
 #include "vita_pcm.h"
 #include "vita_window.h"
 
+_Static_assert( PCM_VOICES >= MAX_CHANNELS, "Window must fit all sound channels" );
 static PcmWindow pending;
 
 void VitaDiscardWindow( void ) {

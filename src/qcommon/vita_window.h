@@ -7,7 +7,9 @@
 // the next update's start survives. Snapshot the input samples, so a map
 // change or a released sound cannot invalidate a delayed read. The mixer
 // lock serializes replace, consume, clear and the immediate fallback.
-enum { PCM_VOICES = 16, PCM_FRAMES = 8192, PCM_TILE = 512 };
+// A dense effect can mix all 32 channels. Keep headroom for every source
+// so the 17th voice cannot force a full repaint of the lookahead window.
+enum { PCM_VOICES = 32, PCM_FRAMES = 8192, PCM_TILE = 512 };
 
 typedef struct {
 	const void *data;

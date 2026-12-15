@@ -75,6 +75,8 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/facade.bsp", "sound/character/shared/burned.wav" },
 		{ "maps/keep.bsp", "sound/character/shared/burned.wav" },
 		{ "maps/qlair.bsp", "sound/ambience/special/quake1.wav" },
+		// Resolve the same pain cue as grounds1 before entering combat.
+		{ "maps/qlair.bsp", "snd_onfire" },
 		{ "maps/qlair.bsp", "sound/ambience/special/quake2.wav" },
 		{ "maps/qlair.bsp", "sound/ambience/special/thronebreak3.wav" },
 		{ "maps/qlair.bsp", "sound/character/queen/vo/qnr001a.wav" },

@@ -84,7 +84,9 @@ int main(void) {
 	for ( unsigned i = 0; i < 3000; ++i ) {
 		unsigned first = cursor + (i % 7 ? 2400 : random_u(SIZE));
 		unsigned count = i % 5 ? 7200 : random_u(9001);
-		unsigned voices = i % 17 ? random_u(10) : 17;
+		unsigned voices = i % 17 ? random_u(10) : PCM_VOICES + 1;
+		if ( i % 29 == 0 ) voices = PCM_VOICES;
+		if ( i % 31 == 0 ) voices = 17;
 		update(cursor, first, count, voices);
 		unsigned steps = i % 31 ? random_u(6) : 40;
 		for ( unsigned j = 0; j < steps; ++j ) consume(&cursor);

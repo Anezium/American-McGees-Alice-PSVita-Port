@@ -3843,23 +3843,36 @@ void ClientGameCommandManager::AddTempModels( void ) {
 		current_tiki = p->cgd.tikihandle;
 
 #ifdef ALICE_VITA
-		// In between 10 Hz ticks a live, independent billboard only needs
-		// fade, age and position. Keep the existing paths for physics,
-		// random draws, callbacks, dead time, births and removals.
-		if ( p->freeBillboard && p->lastPhysicsTime && p->lastEntValid &&
-		     p->addedOnce && !cg.inDeadTime ) {
-			const int elapsed = cg.time - p->lastPhysicsTime;
-			if ( (unsigned)elapsed < 100u && (unsigned)p->aliveTime < (unsigned)p->cgd.life &&
+		// Keep an independent billboard on this path through its normal
+		// 10 Hz updates. Unusual clocks, dead time and expiry still use
+		// the general code. The classifier excludes callbacks and links.
+		if ( p->freeBillboard && p->lastPhysicsTime && !cg.inDeadTime ) {
+			int elapsed = cg.time - p->lastPhysicsTime;
+			if ( (unsigned)elapsed < 200u && (unsigned)p->aliveTime < (unsigned)p->cgd.life &&
 			     p->aliveTime + frameTime < p->cgd.life ) {
 				// Same arithmetic as the white, unit-alpha, no-delay fade.
 				float fade = 1.0f - (float)p->aliveTime / (float)p->cgd.life;
-				float frac = tickFraction[elapsed];
-				if ( effectTime && p->cgd.scaleRate )
+				if ( effectTime && p->cgd.scaleRate && p->addedOnce )
 					p->ent.scale *= VitaScaleRate( p->cgd.scaleRate * effectTime );
-				p->aliveTime += frameTime;
 				physics_rate = 100; // inherited by a newborn with a zero timestamp
 				unsigned packed = (unsigned)( 255 * fade ) * 0x01010101u;
 				memcpy( p->ent.shaderRGBA, &packed, sizeof( packed ) );
+				// StepFreeBillboard always accepts a classified particle.
+				// Reuse the normal step, including every random draw. A
+				// scheduled step also seeds the first pose if necessary.
+				const float tick = 100.0f / 1000.0f;
+				if ( elapsed >= 100 ) {
+					StepFreeBillboard( p, tick, tick * tick, scale );
+					p->lastPhysicsTime += 100;
+					elapsed -= 100;
+				}
+				p->aliveTime += frameTime;
+				if ( !p->lastEntValid ) {
+					StepFreeBillboard( p, tick, tick * tick, scale );
+					p->lastPhysicsTime = cg.time;
+					elapsed = 0;
+				}
+				float frac = tickFraction[elapsed];
 				memcpy( newEnt.shaderRGBA, &packed, sizeof( packed ) );
 				newEnt.scale = p->ent.scale;
 
@@ -3879,6 +3892,7 @@ void ClientGameCommandManager::AddTempModels( void ) {
 				newEnt.anim = newEnt.frame = newEnt.oldanim = newEnt.oldframe = 0;
 				newEnt.backlerp = 0.0f;
 				cgi.R_AddRefSpriteToScene( &newEnt );
+				p->addedOnce = qtrue;
 				++count;
 				current_tiki = -1;
 				continue;

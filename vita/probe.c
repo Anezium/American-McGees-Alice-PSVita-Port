@@ -8,6 +8,13 @@
 
 _Static_assert( sizeof( void * ) == 4 && sizeof( qboolean ) == 4, "PC module ABI" );
 
+// The ABI probe does not link the engine's memory file implementation.
+unsigned char *FS_VitaBeginLevel( fileHandle_t h, unsigned *available ) {
+	(void)h;
+	*available = 0;
+	return NULL;
+}
+
 // The module ABI probe links the client without the renderer.
 void R_VitaBeginWorld( const refdef_t *view, const byte *areas ) { (void)view; (void)areas; }
 int RB_VitaFinishWorld( void ) { return 0; }

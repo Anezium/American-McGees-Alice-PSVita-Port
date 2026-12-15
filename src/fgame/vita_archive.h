@@ -11,15 +11,34 @@ static inline unsigned VitaArchivePointer( char *out, int named, unsigned serial
 // interface. Track the logical end independently of disk/file-buffer
 // writes. Most nested object lengths are still in the open page.
 class VitaArchivePage {
-	unsigned char bytes[4096];
+	unsigned char block[4096];
+	unsigned char *bytes;
+	unsigned limit;
+	VitaArchivePage( const VitaArchivePage & ) = delete;
+	VitaArchivePage &operator=( const VitaArchivePage & ) = delete;
 	unsigned used;
 	// Only advance the file offset on a flush. The hot field writer only
 	// needs to maintain the page cursor, including unaligned fields.
 	size_t start;
 public:
-	VitaArchivePage() : used(0), start(0) {}
+	VitaArchivePage() : bytes(block), limit(sizeof(block)), used(0), start(0) {}
 
-	void Reset() { used = 0; start = 0; }
+	void Reset() {
+		bytes = block;
+		limit = sizeof(block);
+		used = 0;
+		start = 0;
+	}
+
+	// A new memory-backed file can supply the first page itself. Writes
+	// are still private until the ordinary flush, including size fixups.
+	void BeginFile( unsigned char *first, unsigned size ) {
+		Reset();
+		if ( first && size >= sizeof(block) ) {
+			bytes = first;
+			limit = size;
+		}
+	}
 	size_t Position() const { return start + used; }
 	unsigned Buffered() const { return used; }
 
@@ -34,6 +53,10 @@ public:
 	void Flush( Write write ) {
 		if ( used ) {
 			write( bytes, used );
+			// A later write may grow or seek the file. Do not retain any
+			// borrowed address, even for the final class-count patch.
+			bytes = block;
+			limit = sizeof(block);
 			start += used;
 			used = 0;
 		}
@@ -42,17 +65,17 @@ public:
 	// A bounded record is emitted whole or left to the ordinary writer.
 	template<typename Write, typename Pack>
 	bool Record( unsigned bound, Write write, Pack pack ) {
-		if ( bound > sizeof(bytes) ) return false;
-		if ( bound > sizeof(bytes) - used ) Flush( write );
+		if ( bound > sizeof(block) ) return false;
+		if ( bound > limit - used ) Flush( write );
 		used += pack( bytes + used );
 		return true;
 	}
 
 	template<typename Write>
 	void Append( const void *src, size_t count, Write write ) {
-		if ( count > sizeof(bytes) - used ) {
+		if ( count > limit - used ) {
 			Flush( write );
-			if ( count > sizeof(bytes) ) {
+			if ( count > sizeof(block) ) {
 				write( src, count );
 				start += count;
 				return;
@@ -75,8 +98,8 @@ public:
 		const int record[2] = { 0, nullIndex };
 		static_assert( sizeof(record) == 8, "archive pointer field size" );
 		while ( count ) {
-			if ( sizeof(bytes) - used < sizeof(record) ) Flush( write );
-			unsigned n = (sizeof(bytes) - used) / sizeof(record);
+			if ( limit - used < sizeof(record) ) Flush( write );
+			unsigned n = (limit - used) / sizeof(record);
 			if ( n > count ) n = count;
 			for ( unsigned i = 0; i < n; ++i )
 				memcpy( bytes + used + i * sizeof(record), record, sizeof(record) );
@@ -88,7 +111,7 @@ public:
 	template<typename Write>
 	void NamedPointer( unsigned serial, int index, Write write ) {
 		// 3 integer fields, "none", then up to 10 decimal digits.
-		if ( sizeof(bytes) - used < 26 ) Flush( write );
+		if ( limit - used < 26 ) Flush( write );
 		unsigned n = VitaArchivePointer( (char *)bytes + used, 1, serial, index );
 		used += n;
 	}

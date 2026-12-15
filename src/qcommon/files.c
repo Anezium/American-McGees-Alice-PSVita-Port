@@ -117,18 +117,48 @@ static void FS_ResetMemoryFile( fileHandleData_t *fh, int value ) {
 	fh->memorySize = 0;
 }
 
+#ifdef ALICE_VITA
+enum { VITA_LEVEL_BYTES = 2 * 1024 * 1024 };
+
+// The level writer owns this handle until close. Let it fill the same
+// initial buffer as FS_WriteMemoryFile, without a second 1-2 MiB copy.
+// Never expose disk files, existing data or a movable address twice.
+byte *FS_VitaBeginLevel( fileHandle_t h, unsigned *available ) {
+	*available = 0;
+	if ( h <= 0 || h >= MAX_FILE_HANDLES ) return NULL;
+	fileHandleData_t *fh = &fsh[h];
+	if ( fh->memoryFile != 1 || fh->memoryBuffer || fh->memorySize ||
+	     fh->memoryPos || fh->memoryLength || !strstr( fh->name, ".sav" ) )
+		return NULL;
+	byte *base = malloc( VITA_LEVEL_BYTES );
+	if ( base ) {
+		fh->memoryBuffer = base;
+		*available = fh->memorySize = VITA_LEVEL_BYTES;
+	}
+	return base;
+}
+#endif
+
 static void FS_WriteMemoryFile( fileHandleData_t *fh, const void *buffer, int len ) {
 	int		grow;
 	int		extend;
 
+#ifdef ALICE_VITA
+	// Commit the borrowed first page. It already occupies its final bytes.
+	if ( buffer && buffer == fh->memoryBuffer && !fh->memoryPos && !fh->memoryLength &&
+	     (unsigned)len <= (unsigned)fh->memorySize ) {
+		fh->memoryLength = fh->memoryPos = len;
+		return;
+	}
+#endif
 	extend = fh->memoryPos - fh->memoryLength + len;
 	grow = fh->memoryPos - fh->memorySize + len;
 	if ( grow > 0 ) {
 #ifdef ALICE_VITA
 		int newSize = ( grow + fh->memorySize * 2 + 0x1fff ) & ~0xfff;
 		// Avoid recopying the same archive at every power of two.
-		if ( !fh->memorySize && newSize < 2 * 1024 * 1024 && strstr( fh->name, ".sav" ) )
-			newSize = 2 * 1024 * 1024;
+		if ( !fh->memorySize && newSize < VITA_LEVEL_BYTES && strstr( fh->name, ".sav" ) )
+			newSize = VITA_LEVEL_BYTES;
 		byte *next = realloc( fh->memoryBuffer, newSize );
 		if ( !next ) {
 			newSize = fh->memoryPos + len;

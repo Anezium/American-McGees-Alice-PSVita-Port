@@ -8,6 +8,9 @@
 //
 
 #include "archive.h"
+#ifdef ALICE_VITA
+extern "C" unsigned char *FS_VitaBeginLevel( fileHandle_t, unsigned * );
+#endif
 #include "entity.h"
 #include "level.h"
 #if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
@@ -388,7 +391,9 @@ qboolean Archiver::Create( const char *name, qboolean harderror ) {
 	}
 
 #ifdef ALICE_VITA
-	page.Reset();
+	unsigned capacity;
+	unsigned char *initial = FS_VitaBeginLevel( file, &capacity );
+	page.BeginFile( initial, capacity );
 	lastDefinition = NULL;
 	if ( strstr( name, ".sav" ) && !classpointerList.NumObjects() ) {
 		// The village alone has about 3500 references. Avoid growing

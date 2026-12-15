@@ -172,7 +172,51 @@ static void check_whole_records() {
 	std::puts( "PASS: bounded v1 records, fallback and flush boundaries" );
 }
 
+// The first flush publishes the memory file. Invalidate the borrowed
+// address immediately to catch any post-flush use, including Close's seek.
+static void InitialFilePage() {
+	for ( unsigned capacity : { 0u, 3u, 4095u, 4096u, 16381u, 2u << 20 } ) {
+		std::vector<unsigned char> first( capacity, 0x7d ), wire;
+		VitaArchivePage page;
+		const bool borrow = capacity >= 4096;
+		page.BeginFile( capacity ? first.data() : NULL, capacity );
+		unsigned flushes = 0;
+		auto write = [&]( const void *p, size_t n ) {
+			const auto *b = static_cast<const unsigned char *>(p);
+			if ( !flushes ) assert( (b == first.data()) == borrow );
+			wire.insert( wire.end(), b, b + n );
+			if ( !flushes++ ) std::vector<unsigned char>().swap( first );
+		};
+		uint32_t zero = 0, patch = 0x1b2c3d4e;
+		page.Append( &zero, 4, write );
+		std::vector<unsigned char> expected( 4 );
+		for ( unsigned i = 0; i < capacity + 9999; i += 17 ) {
+			if ( i == 17 ) {
+				assert( page.Patch32( 0, patch ) );
+				memcpy( expected.data(), &patch, 4 );
+			}
+			unsigned char record[17];
+			for ( unsigned k = 0; k < sizeof(record); ++k ) record[k] = (i+k) & 255;
+			if ( !(i % 3) ) {
+				bool ok = page.Record( 17, write, [&]( unsigned char *p ) {
+					memcpy( p, record, 17 );
+					return 17u;
+				} );
+				assert( ok );
+			} else page.Append( record, 17, write );
+			expected.insert( expected.end(), record, record + 17 );
+			assert( page.Position() == expected.size() );
+		}
+		page.Flush( write );
+		assert( !page.Patch32( 0, zero ) && wire == expected && flushes >= 2 );
+		page.Append( &patch, 4, write );
+		page.Flush( write );
+		assert( !memcmp( wire.data() + expected.size(), &patch, 4 ) );
+	}
+}
+
 int main() {
+	InitialFilePage();
 	check_whole_records();
 	check_empty_registers();
 	check_nested();

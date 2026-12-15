@@ -17,6 +17,12 @@ int USE_MILES = 0;
 // sound and the handle normally on a map change. No sound is played here.
 void Vita_PreloadCues( const char *map ) {
 	static const struct { const char *map, *path; } cues[] = {
+		// The first small essence drop runs all four cache commands
+		// together, even though only one cue will play immediately.
+		{ NULL, "sound/item/essence/small/mtespu.wav" },
+		{ NULL, "sound/item/essence/small/mtemactive.wav" },
+		{ NULL, "sound/item/essence/small/mtempu.wav" },
+		{ NULL, "sound/item/essence/small/mtesactive.wav" },
 		{ "maps/gvillage.bsp", "sound/character/shared/soft_land.wav" },
 		{ "maps/gvillage.bsp", "sound/world/mover/roll_1.wav" },
 		{ "maps/gvillage.bsp", "sound/world/mover/roll_2.wav" },
@@ -24,17 +30,24 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/gvillage.bsp", "sound/character/cheshire_cat/appear.wav" },
 		{ "maps/gvillage.bsp", "sound/character/alice/vo/alcz1001.wav" },
 		{ "maps/pandemonium.bsp", "sound/character/shared/burned.wav" },
+		{ "maps/pandemonium.bsp", "sound/character/cheshire_cat/appear.wav" },
+		{ "maps/pandemonium.bsp", "sound/character/cheshire_cat/vo/cat008.wav" },
+		{ "maps/pandemonium.bsp", "sound/character/cheshire_cat/disappear.wav" },
 		{ "maps/wforest.bsp", "sound/character/shared/burned.wav" },
 		{ "maps/wforest.bsp", "sound/character/fireimp/step2.wav" },
 		{ "maps/skool1.bsp", "sound/character/cardguard/club/idle1.wav" },
 		{ "maps/centipede1.bsp", "sound/character/antlion/anl_idleroar.wav" },
 		{ "maps/wchess1.bsp", "sound/ambience/special/slow scrape.wav" },
+		{ "maps/funhouse.bsp", "sound/ambience/special/suck_1.wav" },
+		{ "maps/funhouse.bsp", "sound/ambience/special/suck_2.wav" },
 		{ "maps/keep.bsp", "sound/character/cheshire_cat/disappear.wav" },
+		{ "maps/keep.bsp", "sound/character/shared/soft_land.wav" },
 		{ "maps/hatter2.bsp", "sound/character/cheshire_cat/appear.wav" },
 		{ "maps/hatter2.bsp", "sound/character/cheshire_cat/vo/catz315.wav" },
 		{ "maps/hatter2.bsp", "sound/character/cheshire_cat/disappear.wav" },
 		{ "maps/hatter2.bsp", "sound/ambience/special/clock_gong_2.wav" },
 		{ "maps/jlair1.bsp", "sound/character/gryphon/vo/gry007.wav" },
+		{ "maps/jlair1.bsp", "sound/character/alice/footstep2.wav" },
 		{ "maps/tower1.bsp", "sound/character/shared/burned.wav" },
 		{ "maps/tower1.bsp", "sound/character/alice/float.wav" },
 		{ "maps/tower2.bsp", "sound/character/cheshire_cat/appear.wav" },
@@ -42,13 +55,19 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/tower2.bsp", "sound/character/cheshire_cat/disappear.wav" },
 		{ "maps/tower2.bsp", "sound/character/snark/water/jump_up.wav" },
 		{ "maps/hedge3.bsp", "sound/character/shared/burned.wav" },
+		{ "maps/hedge3.bsp", "sound/ambience/special/door_slam.wav" },
+		{ "maps/tower3.bsp", "sound/character/cheshire_cat/appear.wav" },
+		{ "maps/tower3.bsp", "sound/ambience/special/fork_hit.wav" },
 		{ "maps/grounds1.bsp", "sound/ambience/special/wood_break.wav" },
 		{ "maps/grounds1.bsp", "snd_onfire" },
 		{ "maps/grounds1.bsp", "sound/character/shared/soft_land.wav" },
 		{ "maps/jlair2.bsp", "snd_onfire" },
 		{ "maps/grounds2.bsp", "sound/character/shared/burned.wav" },
+		{ "maps/grounds2.bsp", "sound/character/shared/soft_land.wav" },
+		{ "maps/grounds2.bsp", "sound/ambience/special/thronebreak3.wav" },
 		{ "maps/facade.bsp", "sound/character/shared/burned.wav" },
 		{ "maps/keep.bsp", "sound/character/shared/burned.wav" },
+		{ "maps/qlair.bsp", "sound/ambience/special/quake1.wav" },
 		{ "maps/qlair.bsp", "sound/ambience/special/quake2.wav" },
 		{ "maps/qlair.bsp", "sound/ambience/special/thronebreak3.wav" },
 		{ "maps/qlair.bsp", "sound/character/queen/vo/qnr001a.wav" },
@@ -60,7 +79,7 @@ void Vita_PreloadCues( const char *map ) {
 	};
 	unsigned start = Sys_Milliseconds(), loaded = 0, bytes = 0;
 	for ( unsigned i = 0; i < sizeof( cues ) / sizeof( cues[0] ); ++i ) {
-		if ( Q_stricmp( map, cues[i].map ) ) continue;
+		if ( cues[i].map && Q_stricmp( map, cues[i].map ) ) continue;
 		int handle = S_RegisterSound( cues[i].path );
 		if ( handle ) {
 			++loaded;

@@ -707,6 +707,17 @@ int		CM_NumInlineModels( void ) {
 	return cm.numSubModels;
 }
 
+#ifdef ALICE_VITA
+int CM_MapBrushContents( void ) {
+	// Called once during client registration. Include moving submodels,
+	// but not the temporary body box at index numBrushes.
+	int contents = 0;
+	for ( int i = 0; i < cm.numBrushes; ++i )
+		contents |= cm.brushes[i].contents;
+	return contents;
+}
+#endif
+
 char	*CM_EntityString( void ) {
 	return cm.entityString;
 }

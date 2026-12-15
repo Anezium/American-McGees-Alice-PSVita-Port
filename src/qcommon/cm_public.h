@@ -17,6 +17,9 @@ void		CM_ModelBounds( clipHandle_t model, vec3_t mins, vec3_t maxs );
 
 int			CM_NumClusters( void );
 int			CM_NumInlineModels( void );
+#ifdef ALICE_VITA
+int			CM_MapBrushContents( void );
+#endif
 char		*CM_EntityString( void );
 
 // returns an ORed contents mask

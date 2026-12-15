@@ -550,15 +550,45 @@ void CL_InitCGame( void ) {
 	// executing emitter commands or changing the player's inventory.
 	re.RegisterModel( "models/hud_foldout_knife.tik" );
 	re.RegisterModel( "blood1_decal.spr" );
+	// An enemy drop can introduce a model after the configstrings were
+	// registered. Reuse its resources without running its pickup commands.
+	re.RegisterModel( "models/w_me_small.tik" );
+	re.RegisterModel( "meta.spr" );
 	if ( !Q_stricmp( cl.mapname, "maps/hatter2.bsp" ) ) {
 		re.RegisterModel( "models/w_eyestaff_blade.tik" );
 		re.RegisterModel( "models/altar_flash.tik" );
 		re.RegisterModel( "steam.spr" );
+		re.RegisterModel( "bam.spr" );
+		re.RegisterShaderNoMip( "textures/special/drugfade" );
 	}
-	if ( !Q_stricmp( cl.mapname, "maps/garden1.bsp" ) )
+	// Registering a .tik warms its mesh, not the sprite names stored
+	// inside its emitter commands. The first plunge can request all of
+	// these in the same frame. Use the actual contents of this BSP.
+	int brushContents = CM_MapBrushContents();
+	if ( brushContents & (CONTENTS_WATER | CONTENTS_SLIME | CONTENTS_LAVA) ) {
+		re.RegisterModel( "models/fx_alicebreath.tik" );
+		re.RegisterModel( "bubble.spr" );
+		re.RegisterModel( "supra.spr" );
+	}
+	if ( brushContents & (CONTENTS_WATER | CONTENTS_SLIME) ) {
 		re.RegisterModel( "models/fx_splashsmall.tik" );
+		re.RegisterModel( "splashdrop.spr" );
+		re.RegisterModel( "splashmist.spr" );
+		re.RegisterModel( "splashripple.spr" );
+		re.RegisterModel( "ripple_still.spr" );
+	}
+	if ( !Q_stricmp( cl.mapname, "maps/garden1.bsp" ) ) {
+		re.RegisterModel( "models/w_turtleshell.tik" );
+		re.RegisterShader( "ropeshader" );
+	}
 	if ( !Q_stricmp( cl.mapname, "maps/qlair.bsp" ) ) {
+		re.RegisterModel( "dustball.spr" );
+		re.RegisterModel( "models/fx_particle_bits.tik" );
+		re.RegisterModel( "shockwave-desat.spr" );
+		re.RegisterModel( "bluespark.spr" );
 		re.RegisterModel( "queenbeam2.spr" );
+		re.RegisterModel( "queenbeam4.spr" );
+		re.RegisterShader( "textures/special/swipe_queen" );
 		// The first volley spawns four debris models during one tick.
 		// Let their shared skin enter the cache with the arena.
 		re.RegisterModel( "models/rock_01.tik" );
@@ -567,15 +597,18 @@ void CL_InitCGame( void ) {
 		re.RegisterModel( "models/rock_04.tik" );
 		re.RegisterModel( "beamshader.spr" );
 	}
-	if ( !Q_stricmp( cl.mapname, "maps/tower2.bsp" ) ) {
-		re.RegisterModel( "meta.spr" );
+	if ( !Q_stricmp( cl.mapname, "maps/centipede2.bsp" ) )
+		re.RegisterModel( "models/prj_centipede_fragment.tik" );
+	if ( !Q_stricmp( cl.mapname, "maps/centipede2.bsp" ) ||
+	     !Q_stricmp( cl.mapname, "maps/tower2.bsp" ) )
 		re.RegisterModel( "acid_splat_decal.spr" );
-	}
-	if ( !Q_stricmp( cl.mapname, "maps/jlair2.bsp" ) ||
+	if ( (brushContents & CONTENTS_LAVA) ||
+	     !Q_stricmp( cl.mapname, "maps/jlair2.bsp" ) ||
 	     !Q_stricmp( cl.mapname, "maps/grounds1.bsp" ) ) {
 		// fx_catchfire precaches the first two sprites explicitly and
 		// uses numbered fire/smoke frames from its two emitter lists.
 		re.RegisterModel( "models/fx_catchfire.tik" );
+		re.RegisterModel( "bam.spr" );
 		re.RegisterModel( "fthrow.spr" );
 		re.RegisterModel( "firesmoke.spr" );
 		for ( int i = 1; i <= 8; ++i ) {
@@ -590,6 +623,7 @@ void CL_InitCGame( void ) {
 	// read these from the card while trying to present its notification.
 	re.RegisterShaderNoMip( "notification_dialog.tga" );
 	re.RegisterShaderNoMip( "ui/quicksavecam/quicksavecam" );
+	re.RegisterShaderNoMip( "ui/load/bigDefault.tga" );
 	// The retry screen switches six static UI slots to these immutable
 	// tiles at once. Keep their images resident via normal 2D handles.
 	// The slot bindings and user thumbnails remain under UI control.

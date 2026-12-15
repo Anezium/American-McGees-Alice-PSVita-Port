@@ -75,7 +75,7 @@ static struct {
     int pacing;
     unsigned frame_vcount, start_us, turn;
     // Owned by the serial display callback until DisplayQueueFinish.
-    unsigned display_vcount, lead;
+    unsigned display_vcount, display_us, lead;
     int display_paced;
     SceGxmContext *ctx;
     SceGxmRenderTarget *target;
@@ -228,7 +228,12 @@ static void display(const void *payload) {
     if (flip->paced == 2 && g.display_paced == 2) {
         ready = sceKernelGetProcessTimeLow() - flip->start_us;
         g.lead = pace_lead(g.lead, ready);
-        if (now == g.display_vcount) rc = sceDisplayWaitVblankStart();
+        if (now == g.display_vcount) {
+            unsigned delay = pace_midpoint(g.display_us, sceKernelGetProcessTimeLow());
+            if (delay) rc = sceKernelDelayThread(delay);
+            if (rc >= 0 && sceDisplayGetVcount() == g.display_vcount)
+                rc = sceDisplayWaitVblankStart();
+        }
     } else {
         g.lead = 0;
 #ifdef ALICE_DEVICE_TEST
@@ -240,8 +245,9 @@ static void display(const void *payload) {
     if (rc < 0) atomic_store(&display_error, rc);
     g.display_paced = flip->paced;
     g.display_vcount = sceDisplayGetVcount();
+    g.display_us = sceKernelGetProcessTimeLow();
     unsigned anchor = flip->paced == 2 && rc >= 0 ?
-        pace_anchor(sceKernelGetProcessTimeLow(), flip->turn, g.lead) : 0;
+        pace_anchor(g.display_us, flip->turn, g.lead) : 0;
     atomic_store(&display_anchor, anchor);
 #ifdef ALICE_DEVICE_TEST
     unsigned slot = flip->submission % DISPLAY_HISTORY;

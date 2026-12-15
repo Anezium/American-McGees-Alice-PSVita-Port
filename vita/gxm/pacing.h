@@ -6,13 +6,23 @@
 // Two refreshes at 59.94 Hz. Each display callback publishes a fresh
 // anchor, so this estimate is extrapolated by at most a couple of frames.
 enum {
-    PACE_PERIOD = 33367, PACE_MAX_LEAD = 11000,
-    PACE_HEADROOM = 3450, PACE_DECAY = 55
+    PACE_PERIOD = 33367, PACE_MAX_LEAD = 13000,
+    PACE_HEADROOM = 5600, PACE_DECAY = 65
 };
 
-// The recurring server burst in the schools is about 39 frames apart.
-// Retain ~1.3 ms of headroom across that gap, then return to the ordinary
-// sampling time within seven seconds. No extra frame of input in the queue.
+// If the callback is ready just before the intermediate vblank, a wait
+// issued after the vcount check could already target the *next* blank.
+// Sleep to an absolute midpoint first, then recheck the hardware counter.
+// The display timestamp is taken just after the previous flip.
+static inline unsigned pace_midpoint(uint32_t displayed, uint32_t now) {
+    const unsigned target = PACE_PERIOD / 2 + 300;
+    unsigned elapsed = now - displayed;
+    return elapsed < target ? target - elapsed : 0;
+}
+
+// Server and render spikes can add another 5 ms within two samples.
+// Retain ~3 ms across a 39-frame gap, then return to ordinary sampling
+// within seven seconds. No extra frame of input in the queue.
 static inline unsigned pace_lead(unsigned old, unsigned ready) {
     unsigned goal = ready > PACE_PERIOD - PACE_HEADROOM ? ready - (PACE_PERIOD - PACE_HEADROOM) : 0;
     if (goal > PACE_MAX_LEAD) goal = PACE_MAX_LEAD;

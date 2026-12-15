@@ -7,6 +7,17 @@ int main(void) {
     uint32_t now = 0xfff00000, serial = 0xffff0000;
     unsigned lead = 0;
     assert(!pace_delay(0, 0, 0));
+    for (unsigned elapsed = 0; elapsed <= PACE_PERIOD * 2; ++elapsed) {
+        uint32_t flip = 0xffffe100u;
+        unsigned delay = pace_midpoint(flip, flip + elapsed);
+        assert(elapsed + delay >= PACE_PERIOD / 2);
+        if (delay) assert(elapsed + delay == PACE_PERIOD / 2 + 300);
+        if (elapsed >= PACE_PERIOD / 2 + 300) assert(!delay);
+    }
+    assert(!pace_midpoint(now, now - 1));
+    assert(!pace_lead(0, 27500));
+    assert(pace_lead(0, 31000) >= 3000);
+    assert(pace_lead(0, 42000) >= 12300);
     for (unsigned i = 0; i < 390; ++i) {
         if (i && !(i % 39)) assert(lead + PACE_PERIOD > 34000 + 1100);
         lead = pace_lead(lead, i % 39 ? 24400 : 34000);

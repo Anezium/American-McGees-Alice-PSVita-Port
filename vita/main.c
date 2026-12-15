@@ -1,12 +1,12 @@
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/threadmgr.h>
 #ifdef ALICE_NATIVE_GXM
+#include <psp2/ctrl.h>
 #include <psp2/power.h>
 #include "gxm/device.h"
 #include "save.h"
 #endif
 #ifdef ALICE_DEVICE_TEST
-#include <psp2/ctrl.h>
 #include <psp2/kernel/processmgr.h>
 #include "timing.h"
 #endif
@@ -22,12 +22,18 @@ extern void Vita_OpenLog( void );
 extern unsigned Vita_PresentCount( void );
 #ifdef ALICE_DEVICE_TEST
 static int target = 30;
+#elif defined(ALICE_NATIVE_GXM)
+static int highRefresh;
 #endif
 
 int Vita_FrameLimit( int fps, int fallback ) {
 #ifdef ALICE_NATIVE_GXM
 #ifdef ALICE_DEVICE_TEST
 	fps = target;
+#else
+	// Override only gameplay pacing. Leave the user's saved frame limit,
+	// movie clock, and the menu frame limiter untouched.
+	if ( highRefresh && fps == 30 ) fps = 60;
 #endif
 	int period = fps == 30 ? 2 : (fps == 60 ? 1 : 0);
 	if ( gxm_pace( cls.state == CA_ACTIVE && cl.snap.valid ? period : 0 ) )
@@ -452,6 +458,13 @@ int main( void ) {
 	Vita_OpenLog();
 #ifdef ALICE_NATIVE_GXM
 	startup_clocks();
+#ifndef ALICE_DEVICE_TEST
+	SceCtrlData launchPad;
+	highRefresh = sceCtrlPeekBufferPositive( 0, &launchPad, 1 ) > 0 &&
+	              ( launchPad.buttons & SCE_CTRL_RTRIGGER );
+	Sys_Print( highRefresh ? "VITA: R held, 60 Hz gameplay target\n" :
+	                        "VITA: 30 Hz gameplay target\n" );
+#endif
 	Vita_SaveInit( gxm_copy_display );
 #endif
 	Sys_Print( "VITA: entered main\n" );

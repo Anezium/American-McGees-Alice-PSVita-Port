@@ -91,7 +91,7 @@ static struct {
 } opening[7300];
 static unsigned openingCount;
 static int exercise, fight, trial, firstServerTime, bridge, reachedClock, forest;
-static int descent, queen, queenScene;
+static int descent, queen, queenScene, burrow;
 static unsigned bend;
 // Straight-line test input walks off the first ledge in some levels.
 // Follow a section of the entry route in both directions. The server
@@ -147,6 +147,7 @@ static void next_segment( char map[MAX_QPATH] ) {
 	forest = exercise && !strcmp(map, "wforest");
 	descent = exercise && !strcmp(map, "garden3");
 	queen = exercise && !strcmp(map, "qlair");
+	burrow = exercise && !strcmp(map, "centipede2");
 	queenScene = 0;
 	bend = 0;
 	leg = NULL;
@@ -184,7 +185,7 @@ static const entityState_t *arena_actor( void ) {
 		const entityState_t *actor = &cl.parseEntities[(cl.snap.parseEntitiesNum + i) & (MAX_PARSE_ENTITIES - 1)];
 		if ( actor->modelindex <= 0 || actor->modelindex >= MAX_MODELS ) continue;
 		const char *model = cl.gameState.stringData + cl.gameState.stringOffsets[CS_MODELS + actor->modelindex];
-		if ( strstr(model, bridge ? "c_madhatter" : "c_jabberwock") ) return actor;
+		if ( strstr(model, burrow ? "c_centipede" : bridge ? "c_madhatter" : "c_jabberwock") ) return actor;
 	}
 	return NULL;
 }
@@ -218,7 +219,8 @@ static void face_opponent( SceCtrlData *pad ) {
 	float desired = RAD2DEG(atan2f(to[1], to[0]));
 	pad->rx = turn_stick( AngleSubtract(yaw, desired) );
 	// Track the airborne target without swinging the camera on each jump.
-	float pitch = -RAD2DEG(atan2f(actor->netorigin[2] - (bridge ? 0 : 64), range));
+	float height = burrow ? cl.snap.ps.origin[2] + 30 : bridge ? 0 : 64;
+	float pitch = -RAD2DEG(atan2f(actor->netorigin[2] - height, range));
 	pad->ry = turn_stick( AngleSubtract(pitch, cl.snap.ps.viewangles[PITCH]) );
 }
 
@@ -353,6 +355,33 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 		if ( ms % 950 < 600 ) pad->buttons |= SCE_CTRL_RTRIGGER;
 		return;
 	}
+	if ( burrow ) {
+		if ( cl.snap.ps.stats[STAT_CINEMATIC] & 1 || cl.snap.ps.pm_type == PM_DEAD ) return;
+		// Follow the slide to the crystals. Reverse into the open room
+		// instead of running against the wall during the boss encounter.
+		float x = cl.snap.ps.origin[0] + 2896.f;
+		float y = cl.snap.ps.origin[1] - 3904.f;
+		float r = sqrtf(x*x + y*y);
+		if ( !returning && x < 445.f && ms < 11200 ) {
+			pad->ly = 0;
+			return;
+		}
+		returning = 1;
+		if ( r < 10.f ) {
+			pad->ly = 255;
+		} else {
+			float correction = (427.f - r) / 105.f;
+			float dx = y + x * correction;
+			float dy = -x + y * correction;
+			float pace = 127.f / sqrtf(dx*dx + dy*dy);
+			pad->lx = stick_byte( -dy * pace );
+			pad->ly = stick_byte( -dx * pace );
+		}
+		face_opponent( pad );
+		if ( ms % 2300 < 150 ) pad->buttons = SCE_CTRL_CROSS;
+		if ( ms % 1050 < 620 ) pad->buttons |= SCE_CTRL_RTRIGGER;
+		return;
+	}
 	if ( leg ) {
 		if ( cl.snap.ps.stats[STAT_CINEMATIC] & 1 || cl.snap.ps.pm_type == PM_DEAD ) return;
 		float pos = cl.snap.ps.origin[leg->axis];
@@ -453,7 +482,7 @@ static int measure_frame( void ) {
 		motion[motionCount].boss = cl.snap.ps.stats[STAT_BOSSHEALTH];
 		motion[motionCount].cut = cl.snap.ps.stats[STAT_CINEMATIC] & 1;
 		motion[motionCount].actorNum = -1;
-		if ( fight ) {
+		if ( fight || burrow ) {
 			const entityState_t *actor = arena_actor();
 			if ( actor ) {
 				motion[motionCount].actorNum = actor->number;

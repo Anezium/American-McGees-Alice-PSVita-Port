@@ -21,7 +21,7 @@ static inline void R_VitaFaceVertices( unsigned n, const float *src, const float
 		vst1q_f32( xyz[i], vreinterpretq_f32_u32( vandq_u32( p, xyzMask ) ) );
 		vst1q_u8( (uint8_t *)uv[i], vreinterpretq_u8_u32( vextq_u32( p, t, 3 ) ) );
 		vst1q_lane_u32( (uint32_t *)color[i], t, 3 );
-		lights[i] = mask;
+		if ( lights ) lights[i] = mask;
 		if ( normal ) vst1q_f32( normals[i], vreinterpretq_f32_u32( axis ) );
 	}
 }

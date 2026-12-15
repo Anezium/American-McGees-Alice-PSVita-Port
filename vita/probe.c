@@ -83,13 +83,15 @@ static int engine_checks( void ) {
 	int lights[9];
 	for ( unsigned i = 0; i < sizeof( face ); ++i ) ((unsigned char *)face)[i] = i * 117;
 	const float faceAxis[3] = { -0.5f, 0.6f, -0.75f };
-	for ( unsigned pass = 0; pass < 2; ++pass ) {
+	for ( unsigned pass = 0; pass < 4; ++pass ) {
 		memset( normal, 0, sizeof( normal ) );
-		R_VitaFaceVertices( 9, face[0], pass ? faceAxis : NULL, pos, normal, uv, colors, lights, 17 );
+		memset( lights, 0, sizeof( lights ) );
+		R_VitaFaceVertices( 9, face[0], pass & 1 ? faceAxis : NULL, pos, normal, uv, colors,
+		                    pass & 2 ? NULL : lights, 17 );
 		for ( unsigned j = 0; j < 9; ++j ) {
 			if ( memcmp( pos[j], face[j], 12 ) || memcmp( uv[j], &face[j][3], 16 ) ||
-			     memcmp( colors[j], &face[j][7], 4 ) || lights[j] != 17 ||
-			     (pass ? memcmp( normal[j], faceAxis, 12 ) : normal[j][0] != 0) )
+			     memcmp( colors[j], &face[j][7], 4 ) || lights[j] != (pass & 2 ? 0 : 17) ||
+			     (pass & 1 ? memcmp( normal[j], faceAxis, 12 ) : normal[j][0] != 0) )
 				return report( "ARM face attributes failed\n", 20 );
 		}
 	}

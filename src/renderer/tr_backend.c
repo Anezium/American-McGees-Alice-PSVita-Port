@@ -636,6 +636,16 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	for (i = 0, drawSurf = drawSurfs ; i < numDrawSurfs ; i++, drawSurf++) {
 		if ( drawSurf->sort == oldSort && *( surfaceType_t * )drawSurf->surface != SF_SPRITE ) {
 			// fast path, same as previous sort
+#ifdef ALICE_VITA
+			if ( *(surfaceType_t *)drawSurf->surface == SF_FACE ) {
+				int n = RB_VitaFaceRun( drawSurf, numDrawSurfs - i );
+				if ( n ) {
+					i += n - 1;
+					drawSurf += n - 1;
+					continue;
+				}
+			}
+#endif
 			rb_surfaceTable[ *( surfaceType_t * )drawSurf->surface ]( drawSurf->surface );
 			continue;
 		}

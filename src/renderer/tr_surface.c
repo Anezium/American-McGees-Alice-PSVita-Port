@@ -806,6 +806,49 @@ void RB_SurfaceFace( srfSurfaceFace_t *surf ) {
 }
 
 
+#ifdef ALICE_VITA
+// Extend the already selected face batch across identical sort keys.
+// Stop before any overflow so RB_SurfaceFace performs the normal flush
+// at the same boundary. Per-vertex light IDs are never read by this
+// renderer. The accumulated tess.dlightBits still drives projection.
+int RB_VitaFaceRun( const drawSurf_t *draw, int count ) {
+	if ( count <= 0 || rb_surfaceTable[SF_FACE] != (void (*)(void *))RB_SurfaceFace ) return 0;
+	const unsigned sort = draw[0].sort;
+	int nv = tess.numVertexes, ni = tess.numIndexes;
+	int lit = tess.dlightBits;
+	const int needsNormal = tess.shader->needsNormal || tess.shader->needsLighting ||
+	                        tr.refdef.num_dlights;
+	int n = 0;
+	for ( ; n < count && draw[n].sort == sort; ++n ) {
+		if ( *(const surfaceType_t *)draw[n].surface != SF_FACE ) break;
+		const srfSurfaceFace_t *surf = draw[n].surface;
+		if ( surf->numPoints >= SHADER_MAX_VERTEXES - nv ||
+		     surf->numIndices >= SHADER_MAX_INDEXES - ni ) break;
+		if ( n + 4 < count ) __builtin_prefetch( draw[n+4].surface, 0, 1 );
+		if ( n + 2 < count && draw[n+2].sort == sort &&
+		     *(const surfaceType_t *)draw[n+2].surface == SF_FACE ) {
+			const srfSurfaceFace_t *next = draw[n+2].surface;
+			__builtin_prefetch( next->points, 0, 1 );
+			__builtin_prefetch( (const byte *)next + next->ofsIndices, 0, 1 );
+		}
+		const unsigned *idx = (const unsigned *)((const byte *)surf + surf->ofsIndices);
+		R_VitaFaceIndices( tess.indexes + ni, idx, surf->numIndices, nv );
+		R_VitaFaceVertices( surf->numPoints, surf->points[0], needsNormal ? surf->plane.normal : NULL,
+		                    tess.xyz + nv, tess.normal + nv, tess.texCoords + nv,
+		                    tess.vertexColors + nv, NULL, 0 );
+		ni += surf->numIndices;
+		nv += surf->numPoints;
+		lit |= surf->dlightBits[backEnd.smpFrame];
+	}
+	if ( n ) {
+		tess.numVertexes = nv;
+		tess.numIndexes = ni;
+		tess.dlightBits = ( tess.shader->surfaceFlags & ( SURF_NODLIGHT | SURF_SKY ) ) ? 0 : lit;
+	}
+	return n;
+}
+#endif
+
 static float	LodErrorForVolume( vec3_t local, float radius ) {
 	vec3_t		world;
 	float		d;

@@ -1406,6 +1406,9 @@ void RB_EndSurface( void );
 void RB_CheckOverflow( int verts, int indexes );
 #define RB_CHECKOVERFLOW(v,i) if (tess.numVertexes + (v) >= SHADER_MAX_VERTEXES || tess.numIndexes + (i) >= SHADER_MAX_INDEXES ) {RB_CheckOverflow(v,i);}
 extern void ( *rb_surfaceTable[SF_NUM_SURFACE_TYPES] )( void * );
+#ifdef ALICE_VITA
+int RB_VitaFaceRun( const drawSurf_t *draw, int count );
+#endif
 
 void RB_StageIteratorGeneric( void );
 #ifdef ALICE_VITA

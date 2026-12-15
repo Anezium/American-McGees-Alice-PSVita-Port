@@ -417,7 +417,20 @@ void type_t::Archive( Archiver &arc ) {
 
 	ArchiveEnum( type, etype_t );
 	if ( arc.Loading() ) {
-		def = new def_t;
+#if defined(ALICE_VITA)
+		// The six built-in types and their definitions are process globals.
+		// Program::Archive has already read these definitions. Keep the
+		// original addresses when reading their second appearance, since
+		// the per-level allocator is discarded before the next level saves.
+		if ( this == &type_void ) def = &def_void;
+		else if ( this == &type_string ) def = &def_string;
+		else if ( this == &type_float ) def = &def_float;
+		else if ( this == &type_vector ) def = &def_vector;
+		else if ( this == &type_entity ) def = &def_entity;
+		else if ( this == &type_function ) def = &def_function;
+		else
+#endif
+			def = new def_t;
 	}
 
 	arc.ArchiveObject( def );

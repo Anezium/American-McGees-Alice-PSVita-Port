@@ -109,10 +109,10 @@ static const struct routeLeg {
 	{ "tower1",    1,  1270,  1420, 1 },
 	{ "tower2",    1,  2380,  2290, 0, 1 },
 	{ "hedge3",    1, -7120, -6840 },
-	{ "grounds1",  0,  -905,  -425, 0, 0, -850, -70 },
+	{ "grounds1",  0,  -905,  -425, 0, 0, -850, -145 },
 	{ "grounds2",  1,  -230,   380 },
 	{ "facade",    1,  1410,   710 },
-	{ "keep",      1,   350,   705 }
+	{ "keep",      1,   540,   830 }
 };
 static const struct routeLeg *leg;
 static int returning;
@@ -289,7 +289,17 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 				pad->ly = 255;
 				pad->lx = 0;
 			} else {
-				float correction = (370.f - radius) / 110.f;
+				// Turn inward as the boss approaches. A blow at the
+				// outer rim can throw Alice clear of the clock.
+				float target = 305.f;
+				const entityState_t *enemy = arena_actor();
+				if ( enemy ) {
+					float dx = enemy->netorigin[0] - cl.snap.ps.origin[0];
+					float dy = enemy->netorigin[1] - cl.snap.ps.origin[1];
+					float distance = sqrtf(dx*dx + dy*dy);
+					if ( distance < 250.f ) target -= (250.f - distance) * .55f;
+				}
+				float correction = (target - radius) / 80.f;
 				float dx = y + x * correction;
 				float dy = -x + y * correction;
 				float scale = 127.f / sqrtf(dx*dx + dy*dy);
@@ -315,7 +325,7 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 		}
 		face_opponent( pad );
 		if ( elapsed % 1000 < 700 ) pad->buttons = SCE_CTRL_RTRIGGER;
-		if ( bridge && elapsed % 3700 < 160 )
+		if ( bridge && elapsed % 3700 < 160 && cl.snap.ps.origin[2] < 30 )
 			pad->buttons |= SCE_CTRL_CROSS;
 		return;
 	}
@@ -344,14 +354,14 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 		// Keep the camera towards the throne while dodging across the floor.
 		// The near pillars block lateral motion at |x| ~= 273. Leave
 		// enough space to reverse even during a jump or knockback.
-		if ( cl.snap.ps.origin[0] > 194 ) returning = 1;
-		if ( cl.snap.ps.origin[0] < -194 ) returning = 0;
+		if ( cl.snap.ps.origin[0] > 198 ) returning = 1;
+		if ( cl.snap.ps.origin[0] < -198 ) returning = 0;
 		pad->lx = returning ? 0 : 255;
 		// The centre floor breaks away. Stay on the near side and
 		// steer back onto the platform when the Queen throws Alice.
-		if ( cl.snap.ps.origin[1] < -760 ) pad->ly = 0;
+		if ( cl.snap.ps.origin[1] < -744 ) pad->ly = 0;
 		if ( cl.snap.ps.origin[1] > -620 ) pad->ly = 255;
-		if ( ms % 1900 < 150 ) pad->buttons = SCE_CTRL_CROSS;
+		if ( ms % 1260 < 145 ) pad->buttons = SCE_CTRL_CROSS;
 		if ( ms % 950 < 600 ) pad->buttons |= SCE_CTRL_RTRIGGER;
 		return;
 	}
@@ -400,12 +410,19 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 		if ( leg->lane ) {
 			// Strafe across the open space on each turn. Repeating the
 			// same line under fire sometimes ends in the load menu.
-			int lane = !returning && pos > -865 ? -230 : leg->lane;
+			int lane = !returning && pos > -865 ? -310 : leg->lane;
 			float offset = cl.snap.ps.origin[1] - lane;
 			if ( offset < -21 ) pad->lx = 0;
 			if ( offset > 21 ) pad->lx = 255;
 			if ( pos < -1000 && fabsf(offset) > 40 ) pad->ly = 128;
 			if ( returning && pos > -565 ) pad->buttons |= SCE_CTRL_CROSS;
+			if ( ms % 1200 < 145 ) pad->buttons |= SCE_CTRL_CROSS;
+		}
+		// Avoid backing down the narrow spine after a hit in the Keep.
+		if ( !strcmp(leg->map, "keep") ) {
+			if ( ms % 1360 < 135 ) pad->buttons |= SCE_CTRL_CROSS;
+			if ( cl.snap.ps.origin[0] < 495 ) pad->lx = 255;
+			if ( cl.snap.ps.origin[0] > 529 ) pad->lx = 0;
 		}
 		if ( leg->swim && cl.snap.ps.origin[2] < 590 ) pad->buttons |= SCE_CTRL_CROSS;
 		if ( leg->jumpUntil && pos < leg->jumpUntil && !returning && pad->ly != 128 )

@@ -692,38 +692,50 @@ R_SetupFrustum
 Setup that culling frustum planes for the current view
 =================
 */
-void R_SetupFrustum (void) {
-	int		i;
-	float	xs, xc;
-	float	ang;
-	vec3_t	farPoint;
-	vec4_t	fogColor;
+void R_ViewSidePlanes( viewParms_t *view ) {
+	int i;
+	float xs, xc, ang;
 
-	ang = tr.viewParms.fovX / 180 * M_PI * 0.5f;
+	ang = view->fovX / 180 * M_PI * 0.5f;
 	xs = sin( ang );
 	xc = cos( ang );
 
-	VectorScale( tr.viewParms.or.axis[0], xs, tr.viewParms.frustum[0].normal );
-	VectorMA( tr.viewParms.frustum[0].normal, xc, tr.viewParms.or.axis[1], tr.viewParms.frustum[0].normal );
+	VectorScale( view->or.axis[0], xs, view->frustum[0].normal );
+	VectorMA( view->frustum[0].normal, xc, view->or.axis[1], view->frustum[0].normal );
 
-	VectorScale( tr.viewParms.or.axis[0], xs, tr.viewParms.frustum[1].normal );
-	VectorMA( tr.viewParms.frustum[1].normal, -xc, tr.viewParms.or.axis[1], tr.viewParms.frustum[1].normal );
+	VectorScale( view->or.axis[0], xs, view->frustum[1].normal );
+	VectorMA( view->frustum[1].normal, -xc, view->or.axis[1], view->frustum[1].normal );
 
-	ang = tr.viewParms.fovY / 180 * M_PI * 0.5f;
+	ang = view->fovY / 180 * M_PI * 0.5f;
 	xs = sin( ang );
 	xc = cos( ang );
 
-	VectorScale( tr.viewParms.or.axis[0], xs, tr.viewParms.frustum[2].normal );
-	VectorMA( tr.viewParms.frustum[2].normal, xc, tr.viewParms.or.axis[2], tr.viewParms.frustum[2].normal );
+	VectorScale( view->or.axis[0], xs, view->frustum[2].normal );
+	VectorMA( view->frustum[2].normal, xc, view->or.axis[2], view->frustum[2].normal );
 
-	VectorScale( tr.viewParms.or.axis[0], xs, tr.viewParms.frustum[3].normal );
-	VectorMA( tr.viewParms.frustum[3].normal, -xc, tr.viewParms.or.axis[2], tr.viewParms.frustum[3].normal );
+	VectorScale( view->or.axis[0], xs, view->frustum[3].normal );
+	VectorMA( view->frustum[3].normal, -xc, view->or.axis[2], view->frustum[3].normal );
 
 	for (i=0 ; i<4 ; i++) {
-		tr.viewParms.frustum[i].type = PLANE_NON_AXIAL;
-		tr.viewParms.frustum[i].dist = DotProduct (tr.viewParms.frustum[i].normal, tr.viewParms.or.origin);
-		SetPlaneSignbits( &tr.viewParms.frustum[i] );
+		view->frustum[i].type = PLANE_NON_AXIAL;
+		view->frustum[i].dist = DotProduct (view->frustum[i].normal, view->or.origin);
+		SetPlaneSignbits( &view->frustum[i] );
 	}
+}
+
+void R_ViewFarPlane( viewParms_t *view ) {
+	vec3_t farPoint;
+	VectorMA( view->or.origin, view->farplane_distance, view->or.axis[ 0 ], farPoint );
+	VectorScale( view->or.axis[ 0 ], -1.0, view->frustum[ 4 ].normal );
+	view->frustum[ 4 ].dist = DotProduct( farPoint, view->frustum[ 4 ].normal );
+	view->frustum[ 4 ].type = PLANE_NON_AXIAL;
+	SetPlaneSignbits( &view->frustum[ 4 ] );
+}
+
+void R_SetupFrustum (void) {
+	int i;
+	vec4_t fogColor;
+	R_ViewSidePlanes( &tr.viewParms );
 
 	if ( tr.skyRendering ) {
 		tr.viewParms.farplane_distance = 0;
@@ -744,11 +756,7 @@ void R_SetupFrustum (void) {
 		tr.viewParms.farplane_fog.colorInt = ColorBytes3( tr.viewParms.farplane_fog.parms.color[ 0 ], tr.viewParms.farplane_fog.parms.color[ 1 ], tr.viewParms.farplane_fog.parms.color[ 2 ] );
 		tr.viewParms.farplane_fog.tcScale = 1.0f;
 
-		VectorMA( tr.viewParms.or.origin, tr.viewParms.farplane_distance, tr.viewParms.or.axis[ 0 ], farPoint );
-		VectorScale( tr.viewParms.or.axis[ 0 ], -1.0, tr.viewParms.frustum[ 4 ].normal );
-		tr.viewParms.frustum[ 4 ].dist = DotProduct( farPoint, tr.viewParms.frustum[ 4 ].normal );
-		tr.viewParms.frustum[ 4 ].type = PLANE_NON_AXIAL;
-		SetPlaneSignbits( &tr.viewParms.frustum[ 4 ] );
+		R_ViewFarPlane( &tr.viewParms );
 
 		tr.viewParms.farplane_glFog = !r_farplane_nofog->integer;
 		tr.viewParms.extraFrustumPlanes = tr.viewParms.farplane_cull;

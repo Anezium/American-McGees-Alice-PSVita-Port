@@ -35,7 +35,11 @@ static int R_VitaPrepThread( SceSize size, void *unused ) {
 	for (;;) {
 		if ( sceKernelWaitSema( prep.gate, 1, NULL ) < 0 ) return -1;
 		int n = atomic_exchange_explicit( &prep.published, 0, memory_order_acquire );
-		if ( n < 0 ) return 0;
+		if ( n == -1 ) return 0;
+		if ( n == -2 ) {
+			R_VitaWalkWorld();
+			atomic_store_explicit( &prep.available, -2, memory_order_release );
+		}
 		for ( int i = 0; i < n; ++i ) {
 			const vitaRequest_t *job = &prep.jobs[i];
 			R_VitaSkinVertices( job->vertices, job->bones, job->scale, job->count,
@@ -68,12 +72,28 @@ void RB_VitaJoinSkin( void ) {
 	int wait = sceKernelWaitSema( prep.done, 1, &timeout );
 	prep.pending = 0;
 	if ( wait < 0 || atomic_load_explicit( &prep.available, memory_order_acquire ) != prep.count )
-		ri.Error( ERR_FATAL, "Skeletal worker failed to drain" );
+		ri.Error( ERR_FATAL, "Geometry worker failed to drain" );
 #ifdef ALICE_VITA_VERIFY_SKIN
-	if ( ++prep.runs % 180 == 1 )
+	if ( prep.count >= 0 && ++prep.runs % 180 == 1 )
 		ri.Printf( PRINT_ALL, "SKIN: batches=%u total=%u hits=%u misses=%u served=%u offered=%u\n", prep.runs,
 			prep.total, prep.hits, prep.misses, prep.recovered, prep.covering );
 #endif
+}
+
+// World visibility and skeletal setup cannot overlap each other.
+void RB_VitaQueueWorld( void ) {
+	R_VitaStartPrep();
+	if ( prep.worker < 0 ) return;
+	prep.count = -2;
+	atomic_store_explicit( &prep.available, 0, memory_order_relaxed );
+	atomic_store_explicit( &prep.published, -2, memory_order_release );
+	if ( sceKernelSignalSema( prep.gate, 1 ) >= 0 ) prep.pending = 2;
+}
+
+int RB_VitaFinishWorld( void ) {
+	if ( prep.pending != 2 ) return 0;
+	RB_VitaJoinSkin();
+	return 1;
 }
 
 void RB_VitaStopSkin( void ) {
@@ -135,7 +155,7 @@ static int R_VitaReadPose( const skelVertex_t *v, const skelBoneCache_t *b, floa
 #ifdef ALICE_VITA_VERIFY_SKIN
 	prep.total += count;
 #endif
-	if ( !prep.pending || count < 48 ) return 0;
+	if ( prep.pending != 1 || count < 48 ) return 0;
 	int ready = atomic_load_explicit( &prep.available, memory_order_acquire );
 	for ( int i = 0; i < ready; ++i ) {
 		const vitaRequest_t *job = &prep.jobs[i];

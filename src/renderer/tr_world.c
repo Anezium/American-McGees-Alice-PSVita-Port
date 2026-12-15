@@ -99,6 +99,36 @@ static qboolean	R_CullGrid( srfGridMesh_t *cv ) {
 	return qfalse;
 }
 
+static qboolean R_FaceBack( const srfSurfaceFace_t *sface, const shader_t *shader, const float *origin, int enabled ) {
+	float d;
+
+	if ( shader->cullType == CT_TWO_SIDED ) {
+		return qfalse;
+	}
+
+	// face culling
+	if ( !enabled ) {
+		return qfalse;
+	}
+
+	d = DotProduct( origin, sface->plane.normal );
+
+	// don't cull exactly on the plane, because there are levels of rounding
+	// through the BSP, ICD, and hardware that may cause pixel gaps if an
+	// epsilon isn't allowed here
+	if ( shader->cullType == CT_FRONT_SIDED ) {
+		if ( d < sface->plane.dist - 8.0 ) {
+			return qtrue;
+		}
+	} else {
+		if ( d > sface->plane.dist + 8.0 ) {
+			return qtrue;
+		}
+	}
+
+	return qfalse;
+}
+
 /*
 ================
 R_CullSurface
@@ -110,9 +140,6 @@ This will also allow mirrors on both sides of a model without recursion.
 ================
 */
 static qboolean	R_CullSurface( surfaceType_t *surface, shader_t *shader ) {
-	srfSurfaceFace_t *sface;
-	float			d;
-
 	if ( r_nocull->integer ) {
 		return qfalse;
 	}
@@ -129,32 +156,7 @@ static qboolean	R_CullSurface( surfaceType_t *surface, shader_t *shader ) {
 		return qfalse;
 	}
 
-	if ( shader->cullType == CT_TWO_SIDED ) {
-		return qfalse;
-	}
-
-	// face culling
-	if ( !r_facePlaneCull->integer ) {
-		return qfalse;
-	}
-
-	sface = ( srfSurfaceFace_t * ) surface;
-	d = DotProduct( tr.or.viewOrigin, sface->plane.normal );
-
-	// don't cull exactly on the plane, because there are levels of rounding
-	// through the BSP, ICD, and hardware that may cause pixel gaps if an
-	// epsilon isn't allowed here
-	if ( shader->cullType == CT_FRONT_SIDED ) {
-		if ( d < sface->plane.dist - 8.0 ) {
-			return qtrue;
-		}
-	} else {
-		if ( d > sface->plane.dist + 8.0 ) {
-			return qtrue;
-		}
-	}
-
-	return qfalse;
+	return R_FaceBack( (const srfSurfaceFace_t *)surface, shader, tr.or.viewOrigin, r_facePlaneCull->integer );
 }
 
 static int R_DlightFace( srfSurfaceFace_t *face, int dlightBits ) {
@@ -283,6 +285,27 @@ static int R_DlightSurface( msurface_t *surf, int dlightBits ) {
 R_AddWorldSurface
 ======================
 */
+static void R_SubmitWorldSurface( msurface_t *surf, int dlightBits ) {
+	// check for dlighting
+	dlightBits = R_DlightSurface( surf, dlightBits );
+	dlightBits = ( dlightBits != 0 );
+
+	if ( surf->shader && surf->shader->isPortalSky ) {
+		R_Sky_AddSurf( surf );
+	} else {
+		R_AddDrawSurf( surf->data, surf->shader, surf->fogIndex, dlightBits );
+	}
+}
+
+#ifdef ALICE_VITA
+static int R_VitaMayClip( const shader_t *shader ) {
+	return shader->sort > SS_PORTALSKY && !shader->numDeforms &&
+	       !shader->isPortalSky && !shader->isSky;
+}
+
+#include "tr_vita_early.h"
+#endif
+
 static void R_AddWorldSurface( msurface_t *surf, int dlightBits ) {
 	if ( surf->viewCount == tr.viewCount ) {
 		return;		// already in this view
@@ -303,22 +326,13 @@ static void R_AddWorldSurface( msurface_t *surf, int dlightBits ) {
 	// guard band at the screen edges for projection and raster rounding.
 	if ( *surf->data == SF_FACE && tr.currentEntityNum == ENTITYNUM_WORLD &&
 	     !r_nocull->integer && !tr.skyRendering && !tr.viewParms.isPortal &&
-	     surf->shader->sort > SS_PORTALSKY && !surf->shader->numDeforms &&
-	     !surf->shader->isPortalSky && !surf->shader->isSky ) {
+	     R_VitaMayClip( surf->shader ) ) {
 		const srfSurfaceFace_t *face = (const srfSurfaceFace_t *)surf->data;
 		if ( R_VitaClipFace( face->bounds ) ) return;
 	}
 #endif
 
-	// check for dlighting
-	dlightBits = R_DlightSurface( surf, dlightBits );
-	dlightBits = ( dlightBits != 0 );
-
-	if ( surf->shader && surf->shader->isPortalSky ) {
-		R_Sky_AddSurf( surf );
-	} else {
-		R_AddDrawSurf( surf->data, surf->shader, surf->fogIndex, dlightBits );
-	}
+	R_SubmitWorldSurface( surf, dlightBits );
 }
 
 /*
@@ -640,6 +654,9 @@ R_AddWorldSurfaces
 =============
 */
 void R_AddWorldSurfaces (void) {
+#ifdef ALICE_VITA
+	int prepared = RB_VitaFinishWorld();
+#endif
 	int		i;
 	int		dlightBits;
 
@@ -675,6 +692,7 @@ void R_AddWorldSurfaces (void) {
 	}
 
 #ifdef ALICE_VITA
+	if ( prepared && R_VitaReplayWorld( dlightBits ) ) return;
 	R_VitaWorldFrustum( tr.viewParms.frustum );
 #endif
 	R_RecursiveWorldNode( tr.world->nodes, 31, dlightBits );

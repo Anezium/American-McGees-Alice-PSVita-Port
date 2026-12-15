@@ -1405,6 +1405,11 @@ extern shaderCommands_t tess;
 #ifdef ALICE_VITA
 void RB_VitaQueueSkin( const drawSurf_t *surfs, int n );
 void RB_VitaJoinSkin( void );
+void R_VitaWalkWorld( void );
+void RB_VitaQueueWorld( void );
+int RB_VitaFinishWorld( void );
+void R_ViewSidePlanes( viewParms_t *view );
+void R_ViewFarPlane( viewParms_t *view );
 void RB_VitaStopSkin( void );
 #endif
 

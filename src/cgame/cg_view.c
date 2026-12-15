@@ -690,6 +690,11 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 
 	// build cg.refdef
 	CG_CalcViewValues();
+#ifdef ALICE_VITA
+	extern void R_VitaBeginWorld( const refdef_t *, const byte * );
+	if ( !cg.hyperspace && stereoView == STEREO_CENTER )
+		R_VitaBeginWorld( &cg.refdef, cg.snap->areamask );
+#endif
 
 	// build the render lists
 	if ( !cg.hyperspace ) {
@@ -731,6 +736,11 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 
 	// actually issue the rendering calls
 	CG_DrawActive( stereoView );
+#ifdef ALICE_VITA
+	// An overlay can skip the world draw entirely.
+	extern int RB_VitaFinishWorld( void );
+	RB_VitaFinishWorld();
+#endif
 
 	if ( cg_stats->integer ) {
 		cgi.Printf( "cg.clientFrame:%i\n", cg.clientFrame );

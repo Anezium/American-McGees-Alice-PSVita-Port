@@ -67,7 +67,27 @@ static inline void R_VitaSkinVertices( const skelVertex_t *v, const skelBoneCach
 	}
 	// Do not alternate NEON stores and immediately dependent VFP loads.
 	// Use hardware square root and division, not a reciprocal estimate.
-	for ( int i = 0; i < count; ++i ) {
+	// Group independent normals so VFP can work on the next length
+	// while a previous square root or division is in flight. Preserve
+	// the component order, rounding and the zero-length identity.
+	int i = 0;
+	for ( ; count - i >= 4; i += 4 ) {
+		float *a = normals[i], *b = normals[i+1];
+		float *c = normals[i+2], *d = normals[i+3];
+		float la = sqrtf( DotProduct(a, a) );
+		float lb = sqrtf( DotProduct(b, b) );
+		float lc = sqrtf( DotProduct(c, c) );
+		float ld = sqrtf( DotProduct(d, d) );
+		float ra = la ? 1.0f / la : 1.0f;
+		float rb = lb ? 1.0f / lb : 1.0f;
+		float rc = lc ? 1.0f / lc : 1.0f;
+		float rd = ld ? 1.0f / ld : 1.0f;
+		VectorScale( a, ra, a );
+		VectorScale( b, rb, b );
+		VectorScale( c, rc, c );
+		VectorScale( d, rd, d );
+	}
+	for ( ; i < count; ++i ) {
 		float *n = normals[i];
 		float length = sqrtf( DotProduct(n, n) );
 		if ( length ) {

@@ -1441,6 +1441,10 @@ void RB_CalcRotateTexCoords( float degsPerSecond, float *st )
 	RB_CalcTransformTexCoords( &tmi, st );
 }
 
+#ifdef ALICE_VITA
+#include "tr_vita_tiki.h"
+#endif
+
 void RB_LerpTikiVertexes( tikiSurface_t *surf, tikiSurface_t *oldsurf, tikiFrame_t *frame, tikiFrame_t *oldframe,
 	float backlerp, vec3_t lerpMove, float scale, int render_count )
 {
@@ -1467,6 +1471,21 @@ void RB_LerpTikiVertexes( tikiSurface_t *surf, tikiSurface_t *oldsurf, tikiFrame
 	newXyzScale[2] = frame->scale[2] * frontlerp * scale;
 
 	if ( backlerp == 0 ) {
+#ifdef ALICE_VITA
+		const unsigned short *packed = newXyz;
+		float *positions = outXyz, *normals = outNormal;
+		vitaTikiTransform_t transform;
+		VectorCopy( newXyzScale, transform.scale );
+		VectorCopy( lerpMove, transform.move );
+		VectorScale( frame->offset, scale, transform.offset );
+		const vitaTikiVertex_t *cached = R_VitaTikiLookup( packed, render_count, &transform );
+#ifndef ALICE_VITA_VERIFY_TIKI
+		if ( cached ) {
+			R_VitaTikiRestore( cached, render_count, positions, normals );
+			return;
+		}
+#endif
+#endif
 		//
 		// just copy the vertexes
 		//
@@ -1492,6 +1511,22 @@ void RB_LerpTikiVertexes( tikiSurface_t *surf, tikiSurface_t *oldsurf, tikiFrame
 			outNormal[1] = tr.sinTable[lat] * tr.sinTable[lng];
 			outNormal[2] = tr.sinTable[(lng+(FUNCTABLE_SIZE/4))&FUNCTABLE_MASK];
 		}
+#ifdef ALICE_VITA
+#ifdef ALICE_VITA_VERIFY_TIKI
+		if ( cached ) {
+			static unsigned verified;
+			for ( int i = 0; i < render_count; ++i ) {
+				if ( memcmp( cached[i].xyz, positions + 4*i, sizeof(vec3_t) ) ||
+				     memcmp( cached[i].normal, normals + 4*i, sizeof(vec3_t) ) )
+					ri.Error( ERR_FATAL, "TIKI pose mismatch at vertex %d", i );
+				if ( !(++verified & 131071u) )
+					ri.Printf( PRINT_ALL, "TIKI PROOF: vertices=%u\n", verified );
+			}
+			return;
+		}
+#endif
+		R_VitaTikiRemember( packed, render_count, &transform, positions, normals );
+#endif
 	} else {
 		//
 		// interpolate and copy the vertex and normal

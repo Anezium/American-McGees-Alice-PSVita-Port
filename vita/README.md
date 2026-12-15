@@ -52,7 +52,13 @@ untouched. The higher rate varies considerably by scene.
 | Cheshire Cat / inventory | D-pad up / down |
 | Camera look / pause | Select / Start |
 | Menu navigation | D-pad, Cross to confirm, Circle to go back |
-| Skip a skippable scene / continue after death | Triangle |
+| Skip a skippable scene / continue at the in-game death prompt | Triangle |
+| Load a slot after the save menu opens | D-pad to select, Cross to confirm |
+
+After a fall, the game can open the save menu automatically. Once you
+see the slots, press Cross on the highlighted save. Triangle acts as
+Back in this menu. An automatic slot can have a black thumbnail. Check
+the level name and timestamp before confirming.
 
 ## Reproduce
 

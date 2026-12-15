@@ -535,7 +535,13 @@ void CL_InitCGame( void ) {
 	// find the current mapname
 	info = cl.gameState.stringData + cl.gameState.stringOffsets[ CS_SERVERINFO ];
 	mapname = Info_ValueForKey( info, "mapname" );
+#ifdef ALICE_VITA
+	// Match CG_ParseServerinfo. Keep the server's $spawn selector for
+	// player placement, but register cues and effects by BSP filename.
+	Com_sprintf( cl.mapname, sizeof( cl.mapname ), "maps/%.*s.bsp", (int)strcspn( mapname, "$" ), mapname );
+#else
 	Com_sprintf( cl.mapname, sizeof( cl.mapname ), "maps/%s.bsp", mapname );
+#endif
 
 	S_BeginRegistration();
 	CL_ShutdownCGame();

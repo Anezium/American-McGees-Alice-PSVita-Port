@@ -49,7 +49,7 @@ if [[ $package != probe ]]; then
     cp -r "$ALICE_BASE/INT/." "$data/base/INT/"
     [[ ${BOOT_MAP:-} =~ ^[a-z0-9_]{0,48}$ ]] || { echo 'Invalid map name'; exit 2; }
     if [[ -n ${BOOT_TRIAL:-} ]]; then
-        [[ $package == gxm && -z ${BOOT_MAP:-} && $BOOT_TRIAL =~ ^(save-hatter1|route-[a-z0-9_]+(,[a-z0-9_]+)*|trace-(walk-)?[a-z0-9_]+|tour-(60-)?(trace-)?(walk-|fight-)?[a-z0-9_]+(,(60-)?(trace-)?(walk-|fight-)?[a-z0-9_]+)*)$ ]] ||
+        [[ $package == gxm && -z ${BOOT_MAP:-} && $BOOT_TRIAL =~ ^(campaign|save-hatter1|route-[a-z0-9_]+(,[a-z0-9_]+)*|trace-(walk-)?[a-z0-9_]+|tour-(60-)?(trace-)?(walk-|fight-)?[a-z0-9_]+(,(60-)?(trace-)?(walk-|fight-)?[a-z0-9_]+)*)$ ]] ||
             { echo 'Invalid qualification scenario'; exit 2; }
         cp "$out/hardware/eboot.bin" "$app/eboot.bin"
         printf '%s' "$BOOT_TRIAL" > "$data/bench-map"
@@ -116,6 +116,11 @@ if [[ $package != probe ]]; then
     elif [[ ${BOOT_TRIAL:-} == trace-* ]]; then
         grep -Eq '^DETAIL: .* n=[1-9]' "$log" && grep -Fq 'VITA EXIT' "$log" || rc=1
         grep -Eq '^VITA: [0-9]+ frames complete, [1-9][0-9]* presents, [1-9][0-9]{2,} snapshots' "$log" || rc=1
+    elif [[ ${BOOT_TRIAL:-} == campaign ]]; then
+        [[ $(grep -c '^TRIAL: visit=' "$log") == 39 &&
+           $(grep -c '^TRIAL: level=' "$log") == 39 ]] || rc=1
+        grep -Fxq 'TRIAL: campaign PASS levels=39' "$log" && grep -Fq 'VITA EXIT' "$log" || rc=1
+        grep '^TRIAL:' "$log" || true
     elif [[ -n ${BOOT_TRIAL:-} ]]; then
         grep -Eq '^TRIAL: (save-load|route) PASS ' "$log" && grep -Fq 'VITA EXIT' "$log" || rc=1
         grep '^TRIAL:' "$log" || true

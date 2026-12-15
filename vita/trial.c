@@ -5,7 +5,28 @@
 #include "client.h"
 #include "trial.h"
 
+// The game changes levels with gamemap, including the spawn selector
+// on each return visit. This path carries player data and auto-saves.
+// Only the private test SELF reads this fixed itinerary.
+static const char *const campaignStops[] = {
+    "gvillage", "pandemonium$player_start", "fortress1$fortress1_start1",
+    "fortress2", "fortress1$fortress1_start2", "skool1$skool1_start1",
+    "skool2$skool2_start1", "skool1$skool1_start2", "potears1$potears1_start1",
+    "potears2$potears2_start1", "potears3$potears3_start1", "utemple",
+    "garden1$garden1_start1", "garden2$garden2_start1", "garden3$garden3_start1",
+    "garden4$garden4_start1", "centipede1$centipede1_start1", "centipede2$centipede2_start1",
+    "wforest$wforest_start1", "wchess1$wchess1_start1", "wchess2$wchess2_start1",
+    "rchess1$rchess1_start1", "funhouse$funhouse_start1", "hatter1$hatter1_start1",
+    "hatter2", "jlair1$jlair1_start1", "jlair2$jlair2_start1",
+    "wforest$wforest_start2", "hedge1$hedge1_start1", "tower1$tower1_start1",
+    "hedge2$hedge2_start1", "tower2$tower2_start1", "hedge3$hedge3_start1",
+    "tower3$tower3_start1", "grounds1$grounds1_start1", "grounds2$grounds2_start1",
+    "facade$facade_start1", "keep$keep_start1", "qlair$qlair_start1",
+};
 static char levels[48][MAX_QPATH];
+enum { CAMPAIGN_VISITS = sizeof(campaignStops) / sizeof(*campaignStops) };
+_Static_assert(CAMPAIGN_VISITS <= sizeof(levels) / sizeof(*levels), "campaign itinerary too large");
+static int campaign;
 static int count, index_now, first = -1, last = -1, snapshots;
 static int checkpoint, phase, origin_time, phase_time;
 static vec3_t origin;
@@ -26,6 +47,18 @@ static void empty_save_folder(void) {
 }
 
 int Vita_TrialInit(const char *request, char *map) {
+    campaign = !strcmp(request, "campaign");
+    if (campaign) {
+        empty_save_folder();
+        count = CAMPAIGN_VISITS;
+        for (int i = 0; i < count; ++i) {
+            size_t length = strcspn(campaignStops[i], "$");
+            if (!length || length >= MAX_QPATH - 9) Sys_Error("Invalid campaign map");
+            Q_strncpyz(levels[i], campaignStops[i], length + 1);
+        }
+        Q_strncpyz(map, levels[0], MAX_QPATH);
+        return 1;
+    }
     checkpoint = !strcmp(request, "save-hatter1");
     if (!checkpoint && strncmp(request, "route-", 6)) return 0;
     empty_save_folder();
@@ -88,6 +121,13 @@ static int save_trial(int t) {
 int Vita_TrialFrame(void) {
     char expected[MAX_QPATH];
     Com_sprintf(expected, sizeof(expected), "maps/%s.bsp", levels[index_now]);
+    if (campaign && first < 0) {
+        const char *server = Cvar_VariableString("mapname");
+        if (Q_stricmp(server, campaignStops[index_now])) return 0;
+        if (Q_stricmp(cl.mapname, expected))
+            Sys_Error("Campaign preload path %s, expected %s", cl.mapname, expected);
+        Com_Printf("TRIAL: visit=%d server=%s file=%s\n", index_now + 1, server, cl.mapname);
+    }
     if (Q_stricmp(cl.mapname, expected)) return 0;
     int t = cl.snap.serverTime;
     if (t == last) return 0;
@@ -101,11 +141,14 @@ int Vita_TrialFrame(void) {
     if (t - first < 5000 || snapshots < 30) return 0;
     Com_Printf("TRIAL: level=%s snapshots=%d elapsed=%d\n", levels[index_now], snapshots, t - first);
     if (++index_now == count) {
-        Com_Printf("TRIAL: route PASS levels=%d\n", count);
+        Com_Printf("TRIAL: %s PASS levels=%d\n", campaign ? "campaign" : "route", count);
         return 1;
     }
     snapshots = 0;
     first = last = -1;
-    Cbuf_AddText(va("map %s\n", levels[index_now]));
+    if (campaign)
+        Cbuf_AddText(va("gamemap \"%s\"\n", campaignStops[index_now]));
+    else
+        Cbuf_AddText(va("map %s\n", levels[index_now]));
     return 0;
 }

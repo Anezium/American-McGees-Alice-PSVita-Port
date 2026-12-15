@@ -176,6 +176,22 @@ directly, so equipment and world state can differ from a campaign save.
 The 39-visit loading exercise includes three revisits in a single process.
 These checks do not certify every puzzle, transition or fight in the game.
 
+To exercise the server's campaign transitions and automatic saves under
+Vita3K, run the following in a fresh emulator profile. The harness creates
+the profile on launch.
+
+```sh
+make -C vita -j6 gxm gxm-device
+BOOT_TRIAL=campaign BOOT_TIMEOUT=1200 bash vita/smoke.sh gxm
+```
+
+The private executable visits 39 map entries in order. It sends the game's
+`gamemap` command with the destination and spawn selector. Each stop
+checks the server's full destination, the client's BSP filename and five
+seconds of simulation. This reproduces the cache selection used when
+entering a level from another one. Travel is triggered by the harness
+and bypasses the puzzles and exit volumes.
+
 ## Boundaries
 
 The linker resolves each module's COMDATs before localizing all definitions

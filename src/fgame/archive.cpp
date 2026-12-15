@@ -10,6 +10,9 @@
 #include "archive.h"
 #include "entity.h"
 #include "level.h"
+#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+#include "program.h"
+#endif
 
 enum {
 	ARC_NULL,
@@ -903,6 +906,95 @@ Class *Archiver::ReadObject( void ) {
 	return obj;
 }
 
+#if defined(ALICE_VITA) && !defined(ARCHIVE_USE_TYPES)
+// These two leaf classes account for most objects in a level archive.
+// Mirror their v1 writers in program.cpp. They have no nested objects,
+// no custom base data and no side effects on save. Large strings and
+// every other class follow the ordinary virtual Archive path.
+static bool Vita_WriteScriptRecord( VitaArchivePage &page, VitaArchiveIndex &lookup,
+                                   Container<Class *> &objects, int &serial, fileHandle_t file,
+                                   Class *obj, ClassDef *definition ) {
+	const bool function = definition == &dfunction_t::ClassInfo;
+	dfunction_t *fn = function ? static_cast<dfunction_t *>( obj ) : NULL;
+	def_t *var = function ? NULL : static_cast<def_t *>( obj );
+	const str &name = function ? fn->s_name : var->name;
+	const unsigned nameLength = name.length();
+	const unsigned fileLength = function ? fn->s_file.length() : 0;
+	if ( nameLength > 1024 || fileLength > 1024 ) return false;
+
+	constexpr unsigned functionName = sizeof( "dfunction_t" ) - 1;
+	constexpr unsigned variableName = sizeof( "def_t" ) - 1;
+	static_assert( ArchiveVersion == 1 && sizeof( int ) == 4 && MAX_PARMS == 16 &&
+	               sizeof( fn->parm_size ) == 16 && sizeof( fn->parm_type ) == 16,
+	               "packed script records are specific to archive v1" );
+
+	// Includes header, index and either 8 ints + 2 strings + two byte
+	// arrays, or 3 ints + 1 string + at most 3 * 26 pointer bytes.
+	const unsigned bound = 16 + (function ? functionName + 72 : variableName + 94)
+	                       + nameLength + fileLength;
+	return page.Record( bound,
+		[&]( const void *p, size_t n ) { gi.FS_Write( p, n, file ); },
+		[&]( byte *out ) {
+			byte *cursor = out;
+			auto integer = [&]( int value ) {
+				memcpy( cursor, &value, 4 );
+				cursor += 4;
+			};
+			auto text = [&]( const str &s, unsigned length ) {
+				integer( length );
+				if ( length ) {
+					memcpy( cursor, s.c_str(), length );
+					cursor += length;
+				}
+			};
+			auto pointer = [&]( Class *p ) {
+				int index = p ? lookup.Add( objects, p ) : ARCHIVE_NULL_POINTER;
+				cursor += VitaArchivePointer( (char *)cursor, p != NULL, p ? serial++ : 0, index );
+			};
+			integer( ARC_Object );
+			integer( 0 );
+			if ( function ) {
+				integer( functionName );
+				memcpy( cursor, definition->classname, functionName );
+				cursor += functionName;
+			} else {
+				integer( variableName );
+				memcpy( cursor, definition->classname, variableName );
+				cursor += variableName;
+			}
+			integer( lookup.Add( objects, obj ) );
+			byte *start = cursor;
+			if ( function ) {
+				integer( fn->eventnum );
+				integer( fn->first_statement );
+				integer( fn->parm_start );
+				integer( fn->parm_total );
+				integer( fn->locals );
+				integer( fn->profile );
+				text( fn->s_name, nameLength );
+				text( fn->s_file, fileLength );
+				integer( fn->maxparms );
+				integer( fn->numparms );
+				memcpy( cursor, fn->parm_size, sizeof( fn->parm_size ) );
+				cursor += sizeof( fn->parm_size );
+				memcpy( cursor, fn->parm_type, sizeof( fn->parm_type ) );
+				cursor += sizeof( fn->parm_type );
+			} else {
+				pointer( var->type );
+				text( var->name, nameLength );
+				integer( var->ofs );
+				integer( var->localofs );
+				pointer( var->scope );
+				integer( var->initialized );
+				pointer( var->type ); // Repeated in version 1.
+			}
+			const uint32_t length = cursor - start;
+			memcpy( out + 4, &length, 4 );
+			return (unsigned)( cursor - out );
+		} );
+}
+#endif
+
 void Archiver::ArchiveObject( Class *obj ) {
 	int      index;
 	size_t   size;
@@ -1004,6 +1096,10 @@ void Archiver::ArchiveObject( Class *obj ) {
 			FileError( "Archive class metadata mismatch" );
 #endif
 		CheckWrite();
+		if ( !fileerror && !isent &&
+		     ( definition == &dfunction_t::ClassInfo || definition == &def_t::ClassInfo ) &&
+		     Vita_WriteScriptRecord( page, pointerIndex, classpointerList, num_objectpointers, file, obj, definition ) )
+			return;
 		sizepos = WritePosition() + 4;
 		const uint32_t header[3] = { (uint32_t)(isent ? ARC_Entity : ARC_Object), 0, (uint32_t)lastNameLength };
 		WriteBytes( header, sizeof(header) );

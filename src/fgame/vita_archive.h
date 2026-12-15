@@ -13,18 +13,20 @@ static inline unsigned VitaArchivePointer( char *out, int named, unsigned serial
 class VitaArchivePage {
 	unsigned char bytes[4096];
 	unsigned used;
-	size_t position;
+	// Only advance the file offset on a flush. The hot field writer only
+	// needs to maintain the page cursor, including unaligned fields.
+	size_t start;
 public:
-	VitaArchivePage() : used(0), position(0) {}
+	VitaArchivePage() : used(0), start(0) {}
 
-	void Reset() { used = 0; position = 0; }
-	size_t Position() const { return position; }
+	void Reset() { used = 0; start = 0; }
+	size_t Position() const { return start + used; }
 	unsigned Buffered() const { return used; }
 
 	bool Patch32( size_t offset, uint32_t value ) {
-		if ( offset < position - used || offset > position || position - offset < 4 )
+		if ( offset < start || offset > Position() || Position() - offset < 4 )
 			return false;
-		memcpy( bytes + (offset - (position - used)), &value, 4 );
+		memcpy( bytes + (offset - start), &value, 4 );
 		return true;
 	}
 
@@ -32,17 +34,27 @@ public:
 	void Flush( Write write ) {
 		if ( used ) {
 			write( bytes, used );
+			start += used;
 			used = 0;
 		}
 	}
 
+	// A bounded record is emitted whole or left to the ordinary writer.
+	template<typename Write, typename Pack>
+	bool Record( unsigned bound, Write write, Pack pack ) {
+		if ( bound > sizeof(bytes) ) return false;
+		if ( bound > sizeof(bytes) - used ) Flush( write );
+		used += pack( bytes + used );
+		return true;
+	}
+
 	template<typename Write>
 	void Append( const void *src, size_t count, Write write ) {
-		position += count;
 		if ( count > sizeof(bytes) - used ) {
 			Flush( write );
 			if ( count > sizeof(bytes) ) {
 				write( src, count );
+				start += count;
 				return;
 			}
 		}
@@ -69,7 +81,6 @@ public:
 			for ( unsigned i = 0; i < n; ++i )
 				memcpy( bytes + used + i * sizeof(record), record, sizeof(record) );
 			used += n * sizeof(record);
-			position += n * sizeof(record);
 			count -= n;
 		}
 	}
@@ -80,7 +91,6 @@ public:
 		if ( sizeof(bytes) - used < 26 ) Flush( write );
 		unsigned n = VitaArchivePointer( (char *)bytes + used, 1, serial, index );
 		used += n;
-		position += n;
 	}
 };
 
@@ -146,7 +156,35 @@ static inline unsigned VitaArchivePointer( char *out, int named,
 	static_assert( sizeof(int) == 4, "archive field size" );
 	memcpy( out, &named, 4 );
 	unsigned cursor = 4;
-	if ( named ) {
+	// Savegame pointer serials start at zero. Most fit in two pairs of
+	// decimal digits. Keep the general encoder for larger counters.
+	if ( named && serial < 10000 ) {
+		static const char pairs[] =
+			"00010203040506070809101112131415161718192021222324"
+			"25262728293031323334353637383940414243444546474849"
+			"50515253545556575859606162636465666768697071727374"
+			"75767778798081828384858687888990919293949596979899";
+		const unsigned high = serial / 100;
+		const unsigned low = serial % 100;
+		unsigned length = 4;
+		memcpy( out + 8, "none", 4 );
+		if ( high >= 10 ) {
+			memcpy( out + 12, pairs + high * 2, 2 );
+			length += 2;
+		} else if ( high ) {
+			out[12] = '0' + high;
+			++length;
+		}
+		if ( serial >= 10 ) {
+			memcpy( out + 8 + length, pairs + low * 2, 2 );
+			length += 2;
+		} else {
+			out[12] = '0' + serial;
+			++length;
+		}
+		memcpy( out + 4, &length, 4 );
+		cursor = 8 + length;
+	} else if ( named ) {
 		char digits[10];
 		unsigned n = 0;
 		do {

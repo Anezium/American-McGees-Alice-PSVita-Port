@@ -28,6 +28,8 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/centipede1.bsp", "sound/character/antlion/anl_idleroar.wav" },
 		{ "maps/wchess1.bsp", "sound/ambience/special/slow scrape.wav" },
 		{ "maps/keep.bsp", "sound/character/cheshire_cat/disappear.wav" },
+		{ "maps/hatter2.bsp", "sound/character/cheshire_cat/disappear.wav" },
+		{ "maps/hatter2.bsp", "sound/ambience/special/clock_gong_2.wav" },
 		{ "maps/jlair1.bsp", "sound/character/gryphon/vo/gry007.wav" },
 		{ "maps/tower1.bsp", "sound/character/shared/burned.wav" },
 		{ "maps/tower1.bsp", "sound/character/alice/float.wav" },

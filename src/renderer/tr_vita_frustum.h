@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
-#include <arm_neon.h>
+#include "tr_vita_compare.h"
 
 // Evaluate the four side planes together. A brush model can have a local
 // transform and is still culled separately in R_CullLocalBox. The fifth
 // (optional) plane keeps the engine's original path.
 typedef struct {
-	float32x4_t n[3], dist, guard;
+	float32x4_t n[3];
+	int32x4_t dist, guard;
 	uint32x4_t negative[3], bits;
 } worldFrustum_t;
 
@@ -18,10 +19,11 @@ static void R_VitaWorldFrustum( const cplane_t *planes ) {
 			planes[0].normal[i], planes[1].normal[i],
 			planes[2].normal[i], planes[3].normal[i]
 		};
-		sidePlanes.negative[i] = vcltq_f32( sidePlanes.n[i], vdupq_n_f32(0.f) );
+		sidePlanes.negative[i] = R_VitaLessZero( sidePlanes.n[i] );
 	}
-	sidePlanes.dist = (float32x4_t) { planes[0].dist, planes[1].dist, planes[2].dist, planes[3].dist };
-	sidePlanes.guard = vsubq_f32( sidePlanes.dist, vdupq_n_f32(2.f) );
+	float32x4_t dist = (float32x4_t) { planes[0].dist, planes[1].dist, planes[2].dist, planes[3].dist };
+	sidePlanes.dist = R_VitaFloatKey( dist );
+	sidePlanes.guard = R_VitaFloatKey( vsubq_f32( dist, vdupq_n_f32(2.f) ) );
 	sidePlanes.bits = (uint32x4_t) { 1, 2, 4, 8 };
 }
 
@@ -42,8 +44,8 @@ static inline unsigned R_VitaAnyPlane( uint32x4_t lanes ) {
 }
 
 static inline int R_VitaClipNode( const float *mins, const float *maxs, int bits ) {
-	uint32x4_t outside = vcltq_f32( R_VitaBoxDots(mins, maxs), sidePlanes.dist );
-	uint32x4_t behind = vcltq_f32( R_VitaBoxDots(maxs, mins), sidePlanes.dist );
+	uint32x4_t outside = R_VitaLessKeys( R_VitaFloatKey( R_VitaBoxDots(mins, maxs) ), sidePlanes.dist );
+	uint32x4_t behind = R_VitaLessKeys( R_VitaFloatKey( R_VitaBoxDots(maxs, mins) ), sidePlanes.dist );
 	// Return both sets in one register. Only the planes still intersecting
 	// the parent node may reject this child.
 	uint32x4_t mask = vandq_u32( behind, sidePlanes.bits );
@@ -64,7 +66,7 @@ static inline int R_VitaClipNode( const float *mins, const float *maxs, int bits
 }
 
 static inline int R_VitaClipFace( const float bounds[2][3] ) {
-	uint32x4_t outside = vcltq_f32( R_VitaBoxDots(bounds[0], bounds[1]), sidePlanes.guard );
+	uint32x4_t outside = R_VitaLessKeys( R_VitaFloatKey( R_VitaBoxDots(bounds[0], bounds[1]) ), sidePlanes.guard );
 	int clipped = R_VitaAnyPlane( outside ) != 0;
 #ifdef ALICE_VITA_VERIFY_WORLD
 	int ref = 0;

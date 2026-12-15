@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
-#include <arm_neon.h>
+#include "tr_vita_compare.h"
 
 // Four padded normals. Cortex-A9 VMLA rounds the product before the add.
 static inline float32x4_t R_VitaIncoming( float32x4x4_t n, const float *dir ) {
@@ -41,7 +41,7 @@ static int R_VitaDiffuse( const trRefEntity_t *ent, unsigned char *colors, int n
 		for ( ; i + 4 <= num; i += 4 ) {
 			float32x4_t f = R_VitaIncoming( vld4q_f32(tess.normal[i]), ent->lightDir );
 			uint32x4_t lit = R_VitaRGBA( R_VitaLit(a[0], f, d[0]), R_VitaLit(a[1], f, d[1]), R_VitaLit(a[2], f, d[2]) );
-			uint32x4_t mask = vcgtq_f32( f, vdupq_n_f32(0.f) );
+			uint32x4_t mask = R_VitaGreaterZero( f );
 			uint32x4_t result = vbslq_u32( mask, lit, vdupq_n_u32(ent->ambientLightInt) );
 			vst1q_u8( colors + i*4, vreinterpretq_u8_u32(result) );
 		}
@@ -51,7 +51,7 @@ static int R_VitaDiffuse( const trRefEntity_t *ent, unsigned char *colors, int n
 			float32x4_t r = vdupq_n_f32(0.f), g = r, b = r;
 			for ( int k = 0; k < ent->numLights; ++k ) {
 				float32x4_t f = R_VitaIncoming( n, ent->lightDirs[k] );
-				uint32x4_t active = vcgtq_f32( f, vdupq_n_f32(0.f) );
+				uint32x4_t active = R_VitaGreaterZero( f );
 				const float *light = ent->lightColors[k];
 				r = R_VitaAddChannel( r, a[0], f, active, light[0] );
 				g = R_VitaAddChannel( g, a[1], f, active, light[1] );

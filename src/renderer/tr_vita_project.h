@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
-#include <arm_neon.h>
+#include "tr_vita_compare.h"
 
 // Unlike the diffuse path, ProjectDlightTexture casts the rounded
 // channel to byte without clamping. The low byte of a biased float
@@ -11,8 +11,8 @@ static inline uint32x4_t R_VitaProjectedByte( float32x4_t mod, float channel ) {
 }
 
 static inline uint32x4_t R_VitaUVClip( float32x4_t uv ) {
-	uint32x4_t lo = vcltq_f32( uv, vdupq_n_f32(0) );
-	uint32x4_t hi = vcgtq_f32( uv, vdupq_n_f32(1) );
+	uint32x4_t lo = R_VitaLessZero( uv );
+	uint32x4_t hi = R_VitaGreaterOne( uv );
 	return vorrq_u32( vandq_u32(lo, vdupq_n_u32(1)), vandq_u32(hi, vdupq_n_u32(2)) );
 }
 

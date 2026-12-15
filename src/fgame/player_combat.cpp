@@ -120,11 +120,19 @@ Sentient *Player::BuildTargetList( Vector origin, Vector forward, float fov, flo
 
 				if ( dot > fovdot ) {
 					float   value = 1.0f - dot;
-					trace_t trace;
+					bool clear;
+#ifdef ALICE_VITA
+					if ( sv_traceinfo->integer <= 1 && !sv_drawtrace->integer ) {
+						clear = gi.ClearLine( origin, ent->centroid, edict->s.number, MASK_OPAQUE ) == qtrue;
+						++sv_numtraces;
+					} else
+#endif
+					{
+						trace_t trace = G_Trace( origin, vec_zero, vec_zero, ent->centroid, this, MASK_OPAQUE, qfalse, "FindClosestEnemyInRadius" );
+						clear = trace.fraction == 1;
+					}
 
-					trace = G_Trace( origin, vec_zero, vec_zero, ent->centroid, this, MASK_OPAQUE, qfalse, "FindClosestEnemyInRadius" );
-
-					if ( trace.fraction == 1 ) {
+					if ( clear ) {
 						Sentient *target = (Sentient *)ent;
 						Sentient *prev = NULL;
 						Sentient *node = list;

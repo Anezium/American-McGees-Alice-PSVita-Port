@@ -954,6 +954,41 @@ int SV_PointContents( const vec3_t p, int passEntityNum ) {
 }
 
 #ifdef ALICE_VITA
+// A world hit is conclusive only when the caller ignores the identity of
+// the blocker. An unobstructed ray still needs the live entity checks,
+// including ownership and rotated submodels. startsolid alone is not a hit.
+qboolean SV_ClearLine( const vec3_t start, const vec3_t end, int pass, int mask ) {
+	int world = CM_VitaRayBlocked( start, end, mask );
+	qboolean clear = qfalse;
+	if ( !world ) {
+		moveclip_t clip = {0};
+		clip.trace.fraction = 1;
+		clip.contentmask = mask;
+		clip.start = start;
+		VectorCopy( end, clip.end );
+		clip.mins = clip.maxs = vec3_origin;
+		clip.passEntityNum = pass;
+		for ( int i = 0; i < 3; ++i ) {
+			clip.boxmins[i] = (end[i] > start[i] ? start[i] : end[i]) - 1;
+			clip.boxmaxs[i] = (end[i] > start[i] ? end[i] : start[i]) + 1;
+		}
+		SV_ClipMoveToEntities( &clip );
+		clear = clip.trace.fraction == 1 ? qtrue : qfalse;
+	}
+#ifdef ALICE_VITA_VERIFY_TARGETS
+	static unsigned calls, blocked, visible;
+	trace_t ref;
+	SV_Trace( &ref, start, vec3_origin, vec3_origin, end, pass, mask, qfalse );
+	if ( (ref.fraction == 1) != (clear == qtrue) )
+		Com_Error( ERR_FATAL, "Target line mismatch %d %d %f", pass, mask, ref.fraction );
+	blocked += world;
+	visible += clear;
+	if ( !(++calls & 255) )
+		Com_Printf( "AIM PROOF: count=%u world=%u visible=%u\n", calls, blocked, visible );
+#endif
+	return clear;
+}
+
 // M_CheckBottom samples four points without advancing the simulation.
 // Sharing the sector walk is safe only while their candidate lists are
 // immutable. Keep point order, closed faces, the entity-zero exclusion,

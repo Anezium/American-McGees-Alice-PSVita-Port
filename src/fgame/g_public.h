@@ -323,6 +323,7 @@ typedef struct
 	void ( *ExecuteConsoleCommand )( int exec_when, const char *text );
 #ifdef ALICE_VITA
 	qboolean ( *SolidFoot )( const vec3_t mins, const vec3_t maxs, float z );
+	qboolean ( *ClearLine )( const vec3_t start, const vec3_t end, int pass, int mask );
 #endif
 
 } game_import_t;

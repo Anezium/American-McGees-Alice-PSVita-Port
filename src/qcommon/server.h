@@ -290,6 +290,8 @@ int	SV_AreaEntities( const vec3_t mins, const vec3_t maxs, int *entityList, int 
 int	SV_PointContents( const vec3_t p, int passEntityNum );
 #ifdef ALICE_VITA
 qboolean SV_SolidFoot( const vec3_t mins, const vec3_t maxs, float z );
+qboolean SV_ClearLine( const vec3_t start, const vec3_t end, int pass, int mask );
+int CM_VitaRayBlocked( const vec3_t start, const vec3_t end, int mask );
 #endif
 // returns the CONTENTS_* value from the world and all entities at the given point.
 

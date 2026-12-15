@@ -905,6 +905,7 @@ void SV_InitGameProgs( void ) {
 	import.pointcontents = SV_PointContents;
 #ifdef ALICE_VITA
 	import.SolidFoot = SV_SolidFoot;
+	import.ClearLine = SV_ClearLine;
 #endif
 	import.pointbrushnum = CM_PointBrushNum;
 	import.SetBrushModel = SV_SetBrushModel;

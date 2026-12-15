@@ -58,11 +58,11 @@ static inline void CM_VitaInlineStore( inlineSweep_t *p, int model, int mask,
 	p->capsule = *cap;
 	p->hit = *trace;
 }
-// A light query cannot supply an impact plane or the closest fraction.
-// Keep its cache separate from gameplay, including verification builds.
+// A boolean point query cannot supply an impact plane or the closest
+// fraction. Never reuse this result in a full trace.
 typedef struct {
 	vec3_t a, b;
-	int noCurves, result; // 0 empty, 1 clear, 2 blocked
+	int mask, noCurves, result; // 0 empty, 1 clear, 2 blocked
 } lightRay_t;
 static lightRay_t lightRays[1024];
 #ifdef ALICE_VITA_VERIFY_TRACES
@@ -1107,23 +1107,23 @@ void CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end,
 }
 
 #ifdef ALICE_VITA
-// Only the existence of an occluder is observable in the sphere light
-// fade. Use the same tree, leaf order, solid mask and curves as CM_BoxTrace.
+// Queries for a clear line care only about fraction == 1. Keep the
+// original tree, leaf order, contents mask and curves from CM_BoxTrace.
 #include "cm_vita_light.h"
 
-int CM_VitaLightBlocked( const vec3_t start, const vec3_t end ) {
+int CM_VitaRayBlocked( const vec3_t start, const vec3_t end, int mask ) {
 	trace_t ref;
 	if ( sphere.use || !cm.numNodes || VectorCompare( start, end ) ) {
-		CM_BoxTrace( &ref, start, end, NULL, NULL, 0, CONTENTS_SOLID, qfalse );
+		CM_BoxTrace( &ref, start, end, NULL, NULL, 0, mask, qfalse );
 		return ref.fraction < 1;
 	}
-	lightRay_t *ray = &lightRays[CM_WorldRaySlot( start, end, CONTENTS_SOLID )];
-	if ( !ray->result || ray->noCurves != cm_noCurves->integer ||
+	lightRay_t *ray = &lightRays[CM_WorldRaySlot( start, end, mask )];
+	if ( !ray->result || ray->mask != mask || ray->noCurves != cm_noCurves->integer ||
 	     memcmp( start, ray->a, sizeof(vec3_t) ) || memcmp( end, ray->b, sizeof(vec3_t) ) ) {
 		traceWork_t tw;
 		memset( &tw, 0, sizeof(tw) );
 		tw.trace.fraction = 1;
-		tw.contents = CONTENTS_SOLID;
+		tw.contents = mask;
 		tw.isPoint = qtrue;
 		tw.anyHit = 1;
 		for ( int i = 0; i < 3; ++i ) {
@@ -1138,15 +1138,20 @@ int CM_VitaLightBlocked( const vec3_t start, const vec3_t end ) {
 		VectorCopy( start, ray->a );
 		VectorCopy( end, ray->b );
 		ray->noCurves = cm_noCurves->integer;
+		ray->mask = mask;
 		ray->result = 1 + (tw.trace.fraction < 1);
 	}
 #ifdef ALICE_VITA_VERIFY_TRACES
-	CM_BoxTrace( &ref, start, end, NULL, NULL, 0, CONTENTS_SOLID, qfalse );
+	CM_BoxTrace( &ref, start, end, NULL, NULL, 0, mask, qfalse );
 	if ( (ref.fraction < 1) != (ray->result == 2) )
-		Com_Error( ERR_FATAL, "Vita light visibility diverged" );
+		Com_Error( ERR_FATAL, "Vita point visibility diverged" );
 	++verifiedLights;
 #endif
 	return ray->result == 2;
+}
+
+int CM_VitaLightBlocked( const vec3_t start, const vec3_t end ) {
+	return CM_VitaRayBlocked( start, end, CONTENTS_SOLID );
 }
 #endif
 

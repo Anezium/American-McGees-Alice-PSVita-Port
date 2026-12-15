@@ -21,7 +21,9 @@ typedef struct {
 
 int gxm_open(void);
 void gxm_close(void);
-int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_only);
+int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_only, int mipmap);
+int gxm_mip(unsigned id, unsigned level, unsigned w, unsigned h, const void *rgba);
+int gxm_filter(unsigned id, int magnify, int linear, int mips, int trilinear);
 void gxm_delete(unsigned id);
 int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices);
 int gxm_draw(const Draw *draw);
@@ -30,6 +32,7 @@ int gxm_read_rgb(unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *dest);
 int gxm_copy_display(void *pixels, unsigned bytes);
 int gxm_pace(unsigned refreshes);
 #ifdef ALICE_DEVICE_TEST
+void gxm_texture_stats(unsigned *pages, unsigned *chains, unsigned *trimmed);
 typedef struct {
     unsigned scene_us, finish_us, queue_us, submission, idle_us;
 } GxmTiming;

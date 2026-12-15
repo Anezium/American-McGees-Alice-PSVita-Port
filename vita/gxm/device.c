@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Context and display queue adapted from wemino-gxm b5579bb.
 #include "device.h"
+#include "mip.h"
 #ifdef ALICE_DEVICE_TEST
 #include <psp2/kernel/processmgr.h>
 #endif
@@ -54,6 +55,8 @@ typedef struct {
 typedef struct {
     SceGxmTexture descriptor;
     unsigned offset, capacity, last_use;
+    unsigned short w, h;
+    unsigned char levels, uploaded;
 } Texture;
 
 static struct {
@@ -81,6 +84,9 @@ static struct {
     uint8_t *pixels, *stream;
     uint8_t pages[PAGES];
     unsigned retired, used, serial, index_count;
+#ifdef ALICE_DEVICE_TEST
+    unsigned peak_pages, chains, trimmed;
+#endif
     Vertex *vertices;
     uint16_t *indices;
 } g;
@@ -391,25 +397,44 @@ static int allocate_pixels(Texture *t, unsigned bytes) {
         memset(g.pages + first, PAGE_LIVE, count);
         t->offset = first * PAGE_BYTES;
         t->capacity = count * PAGE_BYTES;
+#ifdef ALICE_DEVICE_TEST
+        if (i + 1 > g.peak_pages) g.peak_pages = i + 1;
+#endif
         return 0;
     }
-    return rejected("texture pool exhausted", -1, __LINE__);
+    return -1;
 }
 
-int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_only) {
-    VALID(id < AG_TEXTURES && w && h && w <= 4096 && h <= 4096 && rgba);
-    acquire_resources();
-    Texture *t = &g.textures[id];
-    unsigned pitch = (w + 7) & ~7u;
-    unsigned bytes = pitch * h * 4;
-    if (t->capacity < bytes || t->last_use == g.serial) {
-        release_pixels(t);
-        TRY(allocate_pixels(t, bytes));
-    }
-    uint8_t *dst = g.pixels + t->offset;
+static void copy_level(uint8_t *dst, const void *rgba, unsigned w, unsigned h) {
+    unsigned pitch = mip_pitch(w);
     if (pitch == w) memcpy(dst, rgba, w*h*4);
     else for (unsigned y = 0; y < h; ++y)
         memcpy(dst + y*pitch*4, (const uint8_t *)rgba + y*w*4, w*4);
+}
+
+int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_only, int mipmap) {
+    VALID(id < AG_TEXTURES && w && h && w <= 4096 && h <= 4096 && rgba);
+    acquire_resources();
+    Texture *t = &g.textures[id];
+    unsigned levels = mipmap ? mip_levels(w, h) : 1;
+    unsigned bytes = mip_bytes(w, h, levels);
+    if (t->capacity < bytes || t->last_use == g.serial) {
+        release_pixels(t);
+        if (allocate_pixels(t, bytes)) {
+            if (levels == 1 || allocate_pixels(t, mip_size(w, h)))
+                return rejected("texture pool exhausted", -1, __LINE__);
+            levels = 1;
+#ifdef ALICE_DEVICE_TEST
+            ++g.trimmed;
+#endif
+        }
+    }
+    t->w = w;
+    t->h = h;
+    t->levels = levels;
+    t->uploaded = 1;
+    uint8_t *dst = g.pixels + t->offset;
+    copy_level(dst, rgba, w, h);
     SceGxmTextureFormat format = rgb_only ? SCE_GXM_TEXTURE_FORMAT_X8U8U8U8_1BGR
                                          : SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;
     TRY(sceGxmTextureInitLinear(&t->descriptor, dst, format, w, h, 1));
@@ -417,6 +442,47 @@ int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_on
     TRY(sceGxmTextureSetMagFilter(&t->descriptor, SCE_GXM_TEXTURE_FILTER_LINEAR));
     return 0;
 }
+
+int gxm_mip(unsigned id, unsigned level, unsigned w, unsigned h, const void *rgba) {
+    VALID(id < AG_TEXTURES && rgba && level);
+    Texture *t = &g.textures[id];
+    if (level >= t->levels) return 0;
+    VALID(level == t->uploaded && t->last_use != g.serial &&
+          w == (unsigned)t->w >> level && h == (unsigned)t->h >> level);
+    unsigned off = mip_bytes(t->w, t->h, level);
+    VALID(off + mip_size(w,h) <= t->capacity);
+    copy_level(g.pixels + t->offset + off, rgba, w, h);
+    ++t->uploaded;
+#ifdef ALICE_DEVICE_TEST
+    if (level == 1) ++g.chains;
+#endif
+    return 0;
+}
+
+int gxm_filter(unsigned id, int magnify, int linear, int mips, int trilinear) {
+    VALID(id < AG_TEXTURES);
+    Texture *t = &g.textures[id];
+    if (!t->capacity) return 0;
+    SceGxmTextureFilter filter = linear ? SCE_GXM_TEXTURE_FILTER_LINEAR : SCE_GXM_TEXTURE_FILTER_POINT;
+    if (magnify) {
+        TRY(sceGxmTextureSetMagFilter(&t->descriptor, filter));
+    } else {
+        unsigned count = mips ? t->uploaded : 1;
+        TRY(sceGxmTextureSetMinFilter(&t->descriptor, filter));
+        TRY(sceGxmTextureSetMipmapCount(&t->descriptor, count));
+        TRY(sceGxmTextureSetMipFilter(&t->descriptor, count > 1 && trilinear ?
+            SCE_GXM_TEXTURE_MIP_FILTER_ENABLED : SCE_GXM_TEXTURE_MIP_FILTER_DISABLED));
+    }
+    return 0;
+}
+
+#ifdef ALICE_DEVICE_TEST
+void gxm_texture_stats(unsigned *pages, unsigned *chains, unsigned *trimmed) {
+    *pages = g.peak_pages;
+    *chains = g.chains;
+    *trimmed = g.trimmed;
+}
+#endif
 
 void gxm_delete(unsigned id) {
     acquire_resources();
@@ -429,7 +495,7 @@ int gxm_open(void) {
     TRY(init_frames());
     TRY(init_programs());
     const uint32_t white = 0xffffffff;
-    return gxm_upload(0, 1, 1, &white, 0);
+    return gxm_upload(0, 1, 1, &white, 0, 0);
 }
 
 int gxm_stream(unsigned nv, unsigned ni, Vertex **vertices, uint16_t **indices) {

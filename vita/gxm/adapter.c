@@ -122,15 +122,30 @@ COMMAND(DeleteTextures, GLsizei count, const GLuint *ids) {
 }
 COMMAND(TexImage2D, GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h,
         GLint border, GLenum format, GLenum type, const GLvoid *pixels) {
-    if (level) return;
     unsigned id = s.bound[s.unit];
+    if (level) {
+        if (format != GL_RGBA || type != GL_UNSIGNED_BYTE || gxm_mip(id, level, w, h, pixels))
+            Sys_Error("GXM mip upload failed: id=%u level=%d size=%dx%d", id, level, w, h);
+        return;
+    }
     // The RoQ decoder supplies RGB in four-byte cells with a zero padding
     // byte. The requested internal format, not that padding, sets opacity.
     int rgb = internal == 3 || internal == GL_RGB || internal == GL_RGB5 || internal == GL_RGB8;
-    if (!id || format != GL_RGBA || type != GL_UNSIGNED_BYTE || gxm_upload(id, w, h, pixels, rgb))
+    // R_CreateImage assigns texture number 1024 + index before Upload32.
+    unsigned slot = id - 1024u;
+    int mipmap = slot < (unsigned)tr.numImages && tr.images[slot].texnum == id && tr.images[slot].mipmap;
+    if (!id || format != GL_RGBA || type != GL_UNSIGNED_BYTE || gxm_upload(id, w, h, pixels, rgb, mipmap))
         Sys_Error("GXM upload failed: id=%u size=%dx%d format=%x", id, w, h, format);
 }
 COMMAND(TexParameterf, GLenum target, GLenum name, GLfloat value) {
+    if (name == GL_TEXTURE_MIN_FILTER || name == GL_TEXTURE_MAG_FILTER) {
+        int linear = value == GL_LINEAR || value == GL_LINEAR_MIPMAP_NEAREST || value == GL_LINEAR_MIPMAP_LINEAR;
+        int mips = value != GL_NEAREST && value != GL_LINEAR;
+        int tri = value == GL_NEAREST_MIPMAP_LINEAR || value == GL_LINEAR_MIPMAP_LINEAR;
+        if (gxm_filter(s.bound[s.unit], name == GL_TEXTURE_MAG_FILTER, linear, mips, tri))
+            Sys_Error("GXM sampler configuration failed");
+        return;
+    }
     unsigned bit = name == GL_TEXTURE_WRAP_S ? 1 : name == GL_TEXTURE_WRAP_T ? 2 : 0;
     unsigned *clamp = &s.clamp[s.bound[s.unit]];
     if (value == GL_REPEAT) *clamp &= ~bit;
@@ -376,7 +391,7 @@ COMMAND(ReadPixels, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenu
     unsigned bytes = type == GL_FLOAT ? 4 : format == GL_RGB ? 3 : format == GL_RGBA ? 4 : 1;
     memset(data, 0, (size_t)w*h*bytes);
 }
-// Fixed display target, linear sampling, and unsupported desktop/debug states.
+// Fixed display target and unsupported desktop/debug states.
 COMMAND(Finish, void) {}
 COMMAND(DrawBuffer, GLenum mode) {}
 COMMAND(PixelStorei, GLenum name, GLint value) {}

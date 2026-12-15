@@ -47,6 +47,12 @@ int Vita_FrameLimit( int fps, int fallback ) {
 // separately so a system override never passes for a measurement at this profile.
 static void log_clocks( const char *phase ) {
 	char line[192];
+#ifdef ALICE_DEVICE_TEST
+	unsigned pages, chains, trimmed;
+	gxm_texture_stats( &pages, &chains, &trimmed );
+	snprintf( line, sizeof(line), "GXM TEXTURES: peak_pages=%u chains=%u trimmed=%u\n", pages, chains, trimmed );
+	Sys_Print( line );
+#endif
 	snprintf( line, sizeof( line ), "CLOCKS: phase=%s arm=%d bus=%d gpu=%d xbar=%d battery=%d ac=%d charging=%d remaining=%d\n",
 	          phase, scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(),
 	          scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency(),

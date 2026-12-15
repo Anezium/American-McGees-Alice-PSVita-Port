@@ -18,6 +18,8 @@ int USE_MILES = 0;
 void Vita_PreloadCues( const char *map ) {
 	static const struct { const char *map, *path; } cues[] = {
 		{ "maps/gvillage.bsp", "sound/character/shared/soft_land.wav" },
+		{ "maps/gvillage.bsp", "sound/world/mover/roll_1.wav" },
+		{ "maps/gvillage.bsp", "sound/world/mover/roll_2.wav" },
 		{ "maps/gvillage.bsp", "sound/character/white_rabbit/vo/rbt000.wav" },
 		{ "maps/gvillage.bsp", "sound/character/cheshire_cat/appear.wav" },
 		{ "maps/gvillage.bsp", "sound/character/alice/vo/alcz1001.wav" },

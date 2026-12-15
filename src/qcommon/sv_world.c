@@ -61,7 +61,7 @@ typedef struct worldSector_s {
 #ifdef ALICE_VITA
 	areaBox_t *boxes;
 	areaBox_t *suffix;
-	unsigned firstBlock, blockCount;
+	unsigned firstBlock;
 #endif
 #if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_AREA)
 	svEntity_t	*entities;
@@ -75,16 +75,20 @@ worldSector_t	sv_worldSectors[AREA_NODES];
 int			sv_numworldSectors;
 
 #ifdef ALICE_VITA
-// New links are prepended. Consequently any survivors of the list at
-// level start form an ordered suffix. Filter this suffix in runs of 32,
-// never the moving prefix. No edict or game pointer survives a reset.
+// Each sector keeps an exact ordered list. A suffix (normally the whole
+// list) also has a rejection index. Blocks and entity slots are one-based
+// in links, zero means "none". Keep the old scan for any unindexed prefix.
 typedef struct {
 	unsigned mask[3][9], live;
 	unsigned short ids[32];
+	unsigned short next, prev;
+	unsigned left;
 } areaBlock_t;
-static areaBlock_t areaBlocks[(MAX_GENTITIES + 15) / 16];
+#define AREA_BLOCKS ((MAX_GENTITIES + 31) / 32 + AREA_NODES)
+static areaBlock_t areaBlocks[AREA_BLOCKS];
 static unsigned short areaSlots[MAX_GENTITIES];
 static int areaIndexed;
+static unsigned areaUsed, areaFree;
 
 // Monotone (including across zero), with 8 repeating bins. The ninth
 // means "any", also used for non-finite, inverted or very large queries.
@@ -115,26 +119,65 @@ static void SV_IndexBox( areaBlock_t *block, int bit, const areaBox_t *box ) {
 	}
 }
 
+// A block grows towards bit zero. Bit positions never get recycled until
+// the block is empty, so unlink only has to clear live. ctz always gives
+// exactly the same order as following the incoming links.
+static void SV_IndexHead( worldSector_t *node, areaBox_t *box ) {
+	if ( box->next != node->suffix ) return;
+	unsigned head = node->firstBlock;
+	areaBlock_t *block = head ? &areaBlocks[head - 1] : NULL;
+	if ( !block || !block->left ) {
+		unsigned i;
+		if ( areaFree ) {
+			i = areaFree;
+			areaFree = areaBlocks[i - 1].next;
+		} else {
+			if ( areaUsed == AREA_BLOCKS ) return;
+			i = ++areaUsed;
+		}
+		if ( head ) block->prev = i;
+		block = &areaBlocks[i - 1];
+		memset( block, 0, sizeof(*block) );
+		block->next = head;
+		block->left = 32;
+		node->firstBlock = i;
+	}
+	SV_IndexBox( block, --block->left, box );
+	node->suffix = box;
+}
+
+static void SV_DropSlot( worldSector_t *node, areaBox_t *box, unsigned slot ) {
+	--slot;
+	areaBlock_t *block = &areaBlocks[slot >> 5];
+	block->live &= ~(1u << (slot & 31));
+	areaSlots[box - areaBoxes] = 0;
+	if ( box == node->suffix ) node->suffix = box->next;
+	if ( !block->live ) {
+		if ( block->prev ) areaBlocks[block->prev - 1].next = block->next;
+		else node->firstBlock = block->next;
+		if ( block->next ) areaBlocks[block->next - 1].prev = block->prev;
+		block->next = areaFree;
+		areaFree = (slot >> 5) + 1;
+	}
+}
+
 static void SV_IndexAreas( void ) {
-	unsigned next = 0;
+	// Initial lists may be divided anywhere into runs of at most 32.
+	// At most ceil(MAX_GENTITIES / 32) + one partial block per sector.
 	for ( int i = 0; i < sv_numworldSectors; ++i ) {
 		worldSector_t *node = &sv_worldSectors[i];
-		areaBox_t *box = node->boxes;
-		int n = 0;
-		while ( box && n < 16 ) { box = box->next; ++n; }
-		if ( n < 16 ) continue;
-
-		// ceil(n / 32) <= n / 16 for n >= 16. Each linked entity
-		// belongs to exactly one sector.
-		node->firstBlock = next;
-		box = node->suffix = node->boxes;
+		areaBox_t *box = node->suffix = node->boxes;
+		unsigned prev = 0;
 		while ( box ) {
-			areaBlock_t *block = &areaBlocks[next++];
+			areaBlock_t *block = &areaBlocks[areaUsed++];
 			memset( block, 0, sizeof(*block) );
+			block->prev = prev;
+			if ( prev ) areaBlocks[prev - 1].next = areaUsed;
+			else node->firstBlock = areaUsed;
+			prev = areaUsed;
 			for ( int b = 0; box && b < 32; ++b, box = box->next )
 				SV_IndexBox( block, b, box );
 		}
-		node->blockCount = next - node->firstBlock;
 	}
 	areaIndexed = 1;
 }
@@ -228,6 +271,7 @@ void SV_ClearWorld( void ) {
 	memset( areaBoxes, 0, sizeof(areaBoxes) );
 	memset( areaSlots, 0, sizeof(areaSlots) );
 	areaIndexed = 0;
+	areaUsed = areaFree = 0;
 #endif
 	sv_numworldSectors = 0;
 
@@ -269,12 +313,7 @@ void SV_UnlinkEntity( gentity_t *gEnt ) {
 #ifdef ALICE_VITA
 	areaBox_t *box = &areaBoxes[ent - sv.svEntities];
 	unsigned slot = areaSlots[box - areaBoxes];
-	if ( slot ) {
-		--slot;
-		areaBlocks[slot >> 5].live &= ~(1u << (slot & 31));
-		areaSlots[box - areaBoxes] = 0;
-		if ( box == ws->suffix ) ws->suffix = box->next;
-	}
+	if ( slot ) SV_DropSlot( ws, box, slot );
 	if ( box->incoming ) {
 		*box->incoming = box->next;
 		if ( box->next ) box->next->incoming = box->incoming;
@@ -480,6 +519,7 @@ linkSector:
 	if ( box->next ) box->next->incoming = &box->next;
 	box->incoming = &node->boxes;
 	node->boxes = box;
+	if ( areaIndexed ) SV_IndexHead( node, box );
 #endif
 #if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_AREA)
 	ent->nextEntityInWorldSector = node->entities;
@@ -517,12 +557,13 @@ static inline int SV_AreaHit( const areaBox_t *box, const areaParms_t *ap ) {
 }
 
 static int SV_AreaSuffix( const worldSector_t *node, areaParms_t *ap ) {
-	const areaBlock_t *block = &areaBlocks[node->firstBlock];
 #ifdef ALICE_VITA_VERIFY_AREA
 	const areaBox_t *sequential = node->suffix;
 	static unsigned checked, full, tested;
 #endif
-	for ( unsigned b = 0; b < node->blockCount; ++b, ++block ) {
+	for ( unsigned i = node->firstBlock; i; ) {
+		const areaBlock_t *block = &areaBlocks[i - 1];
+		i = block->next;
 		unsigned hits = block->live & block->mask[0][ap->bin[0]] &
 		                block->mask[1][ap->bin[1]] & block->mask[2][ap->bin[2]];
 #ifdef ALICE_VITA_VERIFY_AREA

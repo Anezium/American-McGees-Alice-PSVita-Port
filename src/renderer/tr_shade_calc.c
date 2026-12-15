@@ -1873,8 +1873,13 @@ static void CurvedPNTriangle( int lod, int baseIndex, int indexCount, int baseVe
 	}
 }
 
+#ifdef ALICE_VITA
+#include "tr_vita_face.h"
+#include "tr_vita_skin.h"
+#endif
+
 void RB_SkelMesh( skelSurface_t *surf ) {
-	int				i, j;
+	int				i;
 	int				render_count;
 	int				indexes;
 	int				numIndexes;
@@ -1888,10 +1893,13 @@ void RB_SkelMesh( skelSurface_t *surf ) {
 	skelBoneName_t	*boneName;
 	skelBoneCache_t	*bones, *bone, *pbone;
 	skelVertex_t	*v;
+#if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_SKIN)
+	int				j;
 	skelWeight_t	*weight, *weight2;
 	vec3_t			*matrix;
 	int				boneIndex;
 	vec3_t			tempVert, temp;
+#endif
 	int				collapse[4800];
 
 	tiki = backEnd.currentEntity->e.tiki;
@@ -1927,9 +1935,13 @@ void RB_SkelMesh( skelSurface_t *surf ) {
 		tess.numVertexes += render_count;
 
 		if ( render_count == surf->numVerts ) {
+#ifdef ALICE_VITA
+			R_VitaFaceIndices( tess.indexes + numIndexes, (const unsigned *)triangles, indexes, baseVertex );
+#else
 			for ( i = 0 ; i < indexes ; i++ ) {
 				tess.indexes[ numIndexes + i ] = triangles[ i ] + baseVertex;
 			}
+#endif
 			tess.numIndexes += indexes;
 		} else {
 			for ( i = 0 ; i < render_count ; i++ ) {
@@ -1955,7 +1967,20 @@ void RB_SkelMesh( skelSurface_t *surf ) {
 		}
 
 		v = (skelVertex_t *) ((byte *)surf + surf->ofsVerts);
+#ifdef ALICE_VITA
+		R_VitaSkinVertices( v, bones, tiki_scale, render_count, tess.xyz + baseVertex,
+		                    tess.normal + baseVertex, tess.texCoords + baseVertex );
+#endif
+#if !defined(ALICE_VITA) || defined(ALICE_VITA_VERIFY_SKIN)
 		for ( i = 0; i < render_count; i++ ) {
+#ifdef ALICE_VITA_VERIFY_SKIN
+			static unsigned verified;
+			vec3_t n, p;
+			VectorCopy( tess.normal[baseVertex + i], n );
+			VectorCopy( tess.xyz[baseVertex + i], p );
+			if ( memcmp( v->texCoords, tess.texCoords[baseVertex + i][0], sizeof(vec2_t) ) )
+				ri.Error( ERR_FATAL, "Skin UV mismatch at vertex %d", i );
+#endif
 			VectorClear( tempVert );
 			weight = v->weights;
 			for ( j = 0; j < v->numWeights; j++, weight++ ) {
@@ -1973,8 +1998,16 @@ void RB_SkelMesh( skelSurface_t *surf ) {
 			VectorScale( tempVert, tiki_scale, tess.xyz[ baseVertex + i ] );
 			tess.texCoords[ baseVertex + i ][0][0] = v->texCoords[0];
 			tess.texCoords[ baseVertex + i ][0][1] = v->texCoords[1];
+#ifdef ALICE_VITA_VERIFY_SKIN
+			if ( memcmp( n, tess.normal[baseVertex + i], sizeof(n) ) ||
+			     memcmp( p, tess.xyz[baseVertex + i], sizeof(p) ) )
+				ri.Error( ERR_FATAL, "Skin pose mismatch at vertex %d, weights %d", i, v->numWeights );
+			if ( ++verified % 1048576 == 0 )
+				ri.Printf( PRINT_ALL, "SKIN PROOF: vertices=%u\n", verified );
+#endif
 			v = (skelVertex_t *)weight;
 		}
+#endif
 
 		if ( r_skelsubdivision->integer > 0 ) {
 			CurvedPNTriangle( r_skelsubdivision->integer, baseIndexOriginal, tess.numIndexes - baseIndexOriginal, baseVertex );

@@ -95,6 +95,26 @@ Event *EventQueue = &EventQueueHead;
 Event  ActiveEventHead;
 Event *ActiveEvents = &ActiveEventHead;
 
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+#include "vita_event_owners.h"
+static VitaEventOwners pendingOwners;
+
+static bool NoPendingEvents( Listener *owner ) {
+	if ( !pendingOwners.empty( owner ) ) return false;
+#ifdef ALICE_VITA_VERIFY_EVENTS
+	static unsigned skips, steps;
+	for ( Event *e = EventQueue->next; e != EventQueue; e = e->next ) {
+		if ( e->GetSourceObject() == owner )
+			EVENT_Error( ERR_DROP, "Pending event skipped during cancellation" );
+		++steps;
+	}
+	if ( !( ++skips % 1024 ) )
+		EVENT_Printf( "OWNER PROOF: skips=%u steps=%u\n", skips, steps );
+#endif
+	return true;
+}
+#endif
+
 Container<str *>   *Event::commandList = NULL;
 Container<int>     *Event::flagList = NULL;
 Container<int>     *Event::sortedList = NULL;
@@ -765,6 +785,9 @@ void Event::InitializeEventLists( void ) {
 	Event *newevent;
 	int    i;
 
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	pendingOwners.reset();
+#endif
 	numEvents = 0;
 	numFreeEvents = 0;
 	//
@@ -2141,6 +2164,7 @@ void Listener::PostSequenceEvent( Event *ev, float time, int flags, Event **curs
 	LL_Add( event, ev, next, prev );
 	numEvents++;
 #if defined(ALICE_VITA) && defined(GAME_DLL)
+	pendingOwners.attach( this );
 	if ( cursor ) *cursor = ev;
 #endif
 }
@@ -2181,6 +2205,9 @@ void Listener::CancelEventsOfType( Event *ev ) {
 	Event *next;
 	int    eventnum;
 
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	if ( NoPendingEvents( this ) ) return;
+#endif
 	assert( EventQueue );
 	assert( EventQueue->next );
 
@@ -2191,6 +2218,9 @@ void Listener::CancelEventsOfType( Event *ev ) {
 		next = event->next;
 		if ( ( event->GetSourceObject() == this ) && ( (int)*event == eventnum ) ) {
 			LL_Remove( event, next, prev );
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+			pendingOwners.detach( this );
+#endif
 			numEvents--;
 			delete event;
 		}
@@ -2202,6 +2232,9 @@ void Listener::CancelFlaggedEvents( int flags ) {
 	Event *event;
 	Event *next;
 
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	if ( NoPendingEvents( this ) ) return;
+#endif
 	assert( EventQueue );
 	assert( EventQueue->next );
 
@@ -2211,6 +2244,9 @@ void Listener::CancelFlaggedEvents( int flags ) {
 		next = event->next;
 		if ( ( event->GetSourceObject() == this ) && ( event->flags & flags ) ) {
 			LL_Remove( event, next, prev );
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+			pendingOwners.detach( this );
+#endif
 			numEvents--;
 			delete event;
 		}
@@ -2222,6 +2258,9 @@ void Listener::CancelPendingEvents( void ) {
 	Event *event;
 	Event *next;
 
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	if ( NoPendingEvents( this ) ) return;
+#endif
 	assert( EventQueue );
 	assert( EventQueue->next );
 
@@ -2231,6 +2270,9 @@ void Listener::CancelPendingEvents( void ) {
 		next = event->next;
 		if ( event->GetSourceObject() == this ) {
 			LL_Remove( event, next, prev );
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+			pendingOwners.detach( this );
+#endif
 			numEvents--;
 			delete event;
 		}
@@ -2269,6 +2311,9 @@ qboolean Listener::ProcessPendingEvents( void ) {
 		} else {
 			// the event is removed from its list and temporarily added to the active list
 			LL_Remove( event, next, prev );
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+			pendingOwners.detach( obj );
+#endif
 			numEvents--;
 			LL_Add( ActiveEvents, event, next, prev );
 
@@ -2307,6 +2352,9 @@ void L_ClearEventList( void ) {
 		delete event;
 	}
 
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	pendingOwners.reset();
+#endif
 	numEvents = 0;
 }
 
@@ -2460,6 +2508,15 @@ void L_ProcessPendingEvents( void ) {
 
 	maxevents = g_eventlimit->integer;
 
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+	// Event targets in a save are forward references. Wait for the
+	// archive to close and fix up safe pointers before indexing them.
+	if ( pendingOwners.rebuilding() && !LoadingSavegame ) {
+		pendingOwners.reset();
+		for ( Event *e = EventQueue->next; e != EventQueue; e = e->next )
+			pendingOwners.attach( e->GetSourceObject() );
+	}
+#endif
 	num = 0;
 	t = EVENT_time + 0.001;
 	while ( !LL_Empty( EventQueue, next, prev ) ) {
@@ -2479,6 +2536,9 @@ void L_ProcessPendingEvents( void ) {
 
 		// the event is removed from its list and temporarily added to the active list
 		LL_Remove( event, next, prev );
+#if defined(ALICE_VITA) && defined(GAME_DLL)
+		pendingOwners.detach( obj );
+#endif
 		numEvents--;
 		LL_Add( ActiveEvents, event, next, prev );
 
@@ -2517,6 +2577,9 @@ void L_UnarchiveEvents( Archiver &arc ) {
 	// clear out any events that may exist
 	L_ClearEventList();
 
+#ifdef ALICE_VITA
+	pendingOwners.suspend();
+#endif
 	arc.ArchiveInteger( &numEvents );
 	for ( i = 0; i < numEvents; i++ ) {
 		e = new Event();

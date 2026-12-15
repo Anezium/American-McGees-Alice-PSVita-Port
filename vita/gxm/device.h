@@ -32,7 +32,7 @@ int gxm_read_rgb(unsigned x, unsigned y, unsigned w, unsigned h, uint8_t *dest);
 int gxm_copy_display(void *pixels, unsigned bytes);
 int gxm_pace(unsigned refreshes);
 #ifdef ALICE_DEVICE_TEST
-void gxm_texture_stats(unsigned *pages, unsigned *chains, unsigned *trimmed);
+void gxm_texture_stats(unsigned *pages, unsigned *chains, unsigned *trimmed, unsigned *overflow);
 typedef struct {
     unsigned scene_us, finish_us, queue_us, submission, idle_us, join_us, issued;
 } GxmTiming;

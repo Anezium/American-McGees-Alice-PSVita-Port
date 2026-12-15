@@ -2,6 +2,7 @@
 // Context and display queue adapted from wemino-gxm b5579bb.
 #include "device.h"
 #include "mip.h"
+#include "pages.h"
 #ifdef ALICE_DEVICE_TEST
 #include <psp2/kernel/processmgr.h>
 #endif
@@ -40,8 +41,7 @@ typedef struct {
 } Flip;
 enum { PAINT, WORLD, FLAT, CLIP, LIGHT, CUT, FOG_FLAT, FOG_CLIP, FOG_LIGHT, FOG_CUT, PROGRAMS };
 enum { MAX_PIPELINES = 96, STREAM_BYTES = 12 << 20, TEX_BYTES = 88 << 20 };
-enum { PAGE_BYTES = 4096, PAGES = TEX_BYTES / PAGE_BYTES };
-enum { PAGE_FREE, PAGE_LIVE, PAGE_RETIRED };
+enum { PAGES = TEX_BYTES / PAGE_BYTES, EXTRA_BYTES = 16 << 20, EXTRA_PAGES = EXTRA_BYTES / PAGE_BYTES };
 extern const unsigned char paint_v_gxp_start[], world_v_gxp_start[];
 extern const unsigned char paint_f_gxp_start[], clip_f_gxp_start[];
 extern const unsigned char world_f_gxp_start[], cut_f_gxp_start[];
@@ -93,8 +93,9 @@ static struct {
     Pipeline pipelines[MAX_PIPELINES];
     unsigned registered, count;
     Texture textures[AG_TEXTURES];
-    uint8_t *pixels, *stream;
-    uint8_t pages[PAGES];
+    uint8_t *pixels, *overflow, *stream;
+    uint8_t pages[PAGES + EXTRA_PAGES];
+    unsigned overflow_pages, live_pages;
     unsigned retired, used, serial, index_count;
 #ifdef ALICE_DEVICE_TEST
     unsigned peak_pages, chains, trimmed;
@@ -390,8 +391,9 @@ static void acquire_resources(void) {
     wait_us = sceKernelGetProcessTimeWide() - start;
 #endif
     if (g.retired) {
-        for (unsigned i = 0; i < PAGES; ++i)
+        for (unsigned i = 0; i < PAGES + g.overflow_pages; ++i)
             if (g.pages[i] == PAGE_RETIRED) g.pages[i] = PAGE_FREE;
+        g.live_pages -= g.retired;
         g.retired = 0;
     }
     g.used = 0;
@@ -404,26 +406,38 @@ static void release_pixels(Texture *t) {
     // An image can be replaced between draws in a single scene.
     int pending = t->last_use == g.serial;
     memset(g.pages + t->offset / PAGE_BYTES, pending ? PAGE_RETIRED : PAGE_FREE, t->capacity / PAGE_BYTES);
-    if (pending) g.retired = 1;
+    if (pending) g.retired += t->capacity / PAGE_BYTES;
+    else g.live_pages -= t->capacity / PAGE_BYTES;
     memset(t, 0, sizeof(*t));
 }
 
 static int allocate_pixels(Texture *t, unsigned bytes) {
     unsigned count = (bytes + PAGE_BYTES - 1) / PAGE_BYTES;
-    unsigned run = 0;
-    for (unsigned i = 0; i < PAGES; ++i) {
-        run = g.pages[i] == PAGE_FREE ? run + 1 : 0;
-        if (run != count) continue;
-        unsigned first = i + 1 - count;
-        memset(g.pages + first, PAGE_LIVE, count);
-        t->offset = first * PAGE_BYTES;
-        t->capacity = count * PAGE_BYTES;
-#ifdef ALICE_DEVICE_TEST
-        if (i + 1 > g.peak_pages) g.peak_pages = i + 1;
-#endif
-        return 0;
+    int first = take_banked_pages(g.pages, PAGES, g.overflow_pages, count);
+    if (first < 0 && !g.overflow && count <= EXTRA_PAGES) {
+        // Two levels coexist until EndRegistration. Keep existing texture
+        // descriptors and queued packets valid, even across a map reload.
+        // Most transitions need only the primary CDRAM allocation.
+        Block *block = reserve(VRAM, EXTRA_BYTES);
+        if (!block) block = reserve(GPU, EXTRA_BYTES);
+        if (block) {
+            g.overflow = block->base;
+            g.overflow_pages = EXTRA_PAGES;
+            first = take_banked_pages(g.pages, PAGES, g.overflow_pages, count);
+        }
     }
-    return -1;
+    if (first < 0) return -1;
+    t->offset = (unsigned)first * PAGE_BYTES;
+    t->capacity = count * PAGE_BYTES;
+    g.live_pages += count;
+#ifdef ALICE_DEVICE_TEST
+    if (g.live_pages > g.peak_pages) g.peak_pages = g.live_pages;
+#endif
+    return 0;
+}
+
+static uint8_t *texture_base(const Texture *t) {
+    return t->offset < TEX_BYTES ? g.pixels + t->offset : g.overflow + (t->offset - TEX_BYTES);
 }
 
 static void copy_level(uint8_t *dst, const void *rgba, unsigned w, unsigned h) {
@@ -454,7 +468,7 @@ int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_on
     t->h = h;
     t->levels = levels;
     t->uploaded = 1;
-    uint8_t *dst = g.pixels + t->offset;
+    uint8_t *dst = texture_base(t);
     copy_level(dst, rgba, w, h);
     SceGxmTextureFormat format = rgb_only ? SCE_GXM_TEXTURE_FORMAT_X8U8U8U8_1BGR
                                          : SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR;
@@ -472,7 +486,7 @@ int gxm_mip(unsigned id, unsigned level, unsigned w, unsigned h, const void *rgb
           w == (unsigned)t->w >> level && h == (unsigned)t->h >> level);
     unsigned off = mip_bytes(t->w, t->h, level);
     VALID(off + mip_size(w,h) <= t->capacity);
-    copy_level(g.pixels + t->offset + off, rgba, w, h);
+    copy_level(texture_base(t) + off, rgba, w, h);
     ++t->uploaded;
 #ifdef ALICE_DEVICE_TEST
     if (level == 1) ++g.chains;
@@ -498,10 +512,11 @@ int gxm_filter(unsigned id, int magnify, int linear, int mips, int trilinear) {
 }
 
 #ifdef ALICE_DEVICE_TEST
-void gxm_texture_stats(unsigned *pages, unsigned *chains, unsigned *trimmed) {
+void gxm_texture_stats(unsigned *pages, unsigned *chains, unsigned *trimmed, unsigned *overflow) {
     *pages = g.peak_pages;
     *chains = g.chains;
     *trimmed = g.trimmed;
+    *overflow = g.overflow_pages;
 }
 #endif
 

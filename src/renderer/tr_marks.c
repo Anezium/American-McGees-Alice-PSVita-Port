@@ -143,6 +143,51 @@ static void R_ChopPolyBehindPlane( int numInPoints, vec3_t inPoints[MAX_VERTS_ON
 	}
 }
 
+#ifdef ALICE_VITA
+// Only the ordered static BSP projection is cached. CM_MarkFragments
+// still appends moving brush models and the caller still applies UVs,
+// lighting and other per-draw state. The map loader owns the lifetime.
+enum { STAMP_SMALL = 8, STAMP_WIDE = 2, STAMP_SURFS = 384 };
+typedef struct {
+	vec3_t corners[4], projection;
+	unsigned last;
+	int fragments, points, touched;
+} markKey_t;
+typedef struct {
+	unsigned short *surfaces;
+	markFragment_t *fragments;
+	vec3_t *points;
+} markArrays_t;
+static struct {
+	markKey_t key[STAMP_SMALL + STAMP_WIDE];
+	struct {
+		unsigned short surfaces[128];
+		markFragment_t fragments[4];
+		vec3_t points[16];
+	} small[STAMP_SMALL];
+	struct {
+		unsigned short surfaces[STAMP_SURFS];
+		markFragment_t fragments[36];
+		vec3_t points[128];
+	} wide[STAMP_WIDE];
+	unsigned short pending[STAMP_SURFS];
+	unsigned occupied, now;
+	int touched;
+} markMemo;
+
+void R_ClearMarkMemo( void ) {
+	markMemo.occupied = markMemo.now = 0;
+	markMemo.touched = -1;
+}
+
+static markArrays_t R_MarkArrays( unsigned i ) {
+	if ( i < STAMP_SMALL )
+		return (markArrays_t){ markMemo.small[i].surfaces, markMemo.small[i].fragments, markMemo.small[i].points };
+	i -= STAMP_SMALL;
+	return (markArrays_t){ markMemo.wide[i].surfaces, markMemo.wide[i].fragments, markMemo.wide[i].points };
+}
+#endif
+
 /*
 =================
 R_BoxSurfaces_r
@@ -175,6 +220,14 @@ void R_BoxSurfaces_r(mnode_t *node, vec3_t mins, vec3_t maxs, surfaceType_t **li
 		if (*listlength >= listsize) break;
 		//
 		surf = *mark;
+#ifdef ALICE_VITA
+		// The very next tests stamp every new surface, including rejects.
+		if ( (unsigned)markMemo.touched <= STAMP_SURFS && surf->viewCount != tr.viewCount ) {
+			if ( markMemo.touched < STAMP_SURFS )
+				markMemo.pending[markMemo.touched] = (unsigned short)(surf - tr.world->surfaces);
+			++markMemo.touched;
+		}
+#endif
 		// check if the surface has NOIMPACT or NOMARKS set
 		if ( ( surf->shader->surfaceFlags & ( SURF_NOIMPACT | SURF_NOMARKS | SURF_SKY ) )
 			|| ( surf->shader->contentFlags & ~CONTENTS_SOLID ) ) {
@@ -500,10 +553,84 @@ static int R_ProjectFragments( int numPoints, const vec3_t *points, const vec3_t
 	return returnedFragments;
 }
 
+#ifdef ALICE_VITA
+static int R_ReuseProjection( const vec3_t *points, const vec3_t projection,
+                              vec3_t pointBuffer, markFragment_t *fragmentBuffer ) {
+	// The bytes include signed zeros. There is no spatial quantization.
+	// This is the original 4-point / 1024-vertex / 128-fragment request.
+	unsigned now = ++markMemo.now;
+	for ( unsigned live = markMemo.occupied; live; live &= live - 1 ) {
+		unsigned i = __builtin_ctz( live );
+		markKey_t *key = &markMemo.key[i];
+		if ( key->corners[0][0] != points[0][0] ||
+		     key->corners[0][1] != points[0][1] ||
+		     memcmp( key->corners, points, sizeof(key->corners) ) ||
+		     memcmp( key->projection, projection, sizeof(key->projection) ) )
+			continue;
+		markArrays_t data = R_MarkArrays( i );
+		key->last = now;
+		// Preserve every stamp R_BoxSurfaces_r would have touched. This
+		// includes rejected surfaces and respects its 64-surface cutoff.
+		tr.viewCount++;
+		for ( int j = 0; j < key->touched; ++j )
+			tr.world->surfaces[data.surfaces[j]].viewCount = tr.viewCount;
+		for ( int j = 0; j < key->fragments; ++j )
+			memcpy( &fragmentBuffer[j], &data.fragments[j], offsetof(markFragment_t, entityNum) );
+		if ( key->points )
+			memcpy( pointBuffer, data.points, key->points * sizeof(vec3_t) );
+		return key->fragments;
+	}
+
+	markMemo.touched = 0;
+	int count = R_ProjectFragments( 4, points, projection, 1024, pointBuffer, 128, fragmentBuffer, 1 );
+	int touched = markMemo.touched;
+	markMemo.touched = -1;
+	int n = count ? fragmentBuffer[count - 1].firstPoint + fragmentBuffer[count - 1].numPoints : 0;
+	if ( touched > STAMP_SURFS || count > 36 || n > 128 ) return count;
+
+	// Keep small and large results separate. Uncacheable projections
+	// execute normally and do not evict stationary shadows.
+	int small = touched <= 128 && count <= 4 && n <= 16;
+	unsigned begin = small ? 0 : STAMP_SMALL;
+	unsigned end = begin + (small ? STAMP_SMALL : STAMP_WIDE);
+	unsigned idx = begin;
+	for ( unsigned i = begin; i < end; ++i ) {
+		if ( !(markMemo.occupied & (1u << i)) ) {
+			idx = i;
+			break;
+		}
+		if ( now - markMemo.key[i].last > now - markMemo.key[idx].last ) idx = i;
+	}
+	markKey_t *key = &markMemo.key[idx];
+	markArrays_t data = R_MarkArrays( idx );
+	memcpy( key->corners, points, sizeof(key->corners) );
+	memcpy( key->projection, projection, sizeof(key->projection) );
+	key->last = now;
+	key->fragments = count;
+	key->points = n;
+	key->touched = touched;
+	if ( touched )
+		memcpy( data.surfaces, markMemo.pending, touched * sizeof(*data.surfaces) );
+	for ( int j = 0; j < count; ++j )
+		memcpy( &data.fragments[j], &fragmentBuffer[j], offsetof(markFragment_t, entityNum) );
+	if ( n )
+		memcpy( data.points, pointBuffer, n * sizeof(vec3_t) );
+	markMemo.occupied |= 1u << idx;
+	return count;
+}
+#endif
+
 int R_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projection,
                      int maxPoints, vec3_t pointBuffer, int maxFragments, markFragment_t *fragmentBuffer ) {
-	int result = R_ProjectFragments( numPoints, points, projection, maxPoints, pointBuffer,
-	                                 maxFragments, fragmentBuffer, 1 );
+	int result;
+#ifdef ALICE_VITA
+	if ( numPoints == 4 && maxPoints == 1024 && maxFragments == 128 &&
+	     tr.world && (unsigned)tr.world->numsurfaces <= 65536u ) {
+		result = R_ReuseProjection( points, projection, pointBuffer, fragmentBuffer );
+	} else
+#endif
+		result = R_ProjectFragments( numPoints, points, projection, maxPoints, pointBuffer,
+		                             maxFragments, fragmentBuffer, 1 );
 #ifdef ALICE_VITA_VERIFY_MARKS
 	static vec3_t original[1024];
 	static markFragment_t reference[128];

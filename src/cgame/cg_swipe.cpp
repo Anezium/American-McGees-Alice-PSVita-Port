@@ -155,6 +155,24 @@ void ClientGameCommandManager::Swipe( Event *ev ) {
 			VectorCopy( current_entity->origin, swipe.cntPoint.points[0] );
 
 			tagnum_start = cgi.Tag_NumForName( current_tiki, swipe.tagname_start.c_str() );
+#ifdef ALICE_VITA
+			tagnum_end = cgi.Tag_NumForName( current_tiki, swipe.tagname_end.c_str() );
+			// A cut can reuse a live entity slot for a different skeleton.
+			// Missing endpoints would otherwise sample its root and stretch
+			// the previous trail to it. Start afresh on the next valid pose.
+			if ( tagnum_start < 0 || tagnum_end < 0 ) {
+#ifdef ALICE_VITA_VERIFY_TRAILS
+				static unsigned skipped;
+				if ( !( skipped++ & 127 ) )
+					cgi.Printf( "TRAIL PROOF: t=%d n=%d tiki=%d tags=%s,%s values=%d,%d rejected=%u\n",
+						cg.time, current_entity_number, current_tiki, swipe.tagname_start.c_str(),
+						swipe.tagname_end.c_str(), tagnum_start, tagnum_end, skipped );
+#endif
+				swipe.num_live_swipes = 0;
+				swipe.first_swipe = 0;
+				continue;
+			}
+#endif
 			or = cgi.Tag_LerpedOrientation( current_tiki, current_entity, tagnum_start );
 
 			// Clear out the points
@@ -175,7 +193,9 @@ void ClientGameCommandManager::Swipe( Event *ev ) {
 			// Copy tmp into the startpoint
 			VectorCopy( tmp, swipe.cntPoint.points[0] );
 
+#ifndef ALICE_VITA
 			tagnum_end = cgi.Tag_NumForName( current_tiki, swipe.tagname_end.c_str() );
+#endif
 			or = cgi.Tag_LerpedOrientation( current_tiki, current_entity, tagnum_end );
 
 			if ( ev->NumArgs() > 0 )

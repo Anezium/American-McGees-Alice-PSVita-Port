@@ -581,6 +581,13 @@ void CL_InitCGame( void ) {
 		re.RegisterModel( "models/w_turtleshell.tik" );
 		re.RegisterShader( "ropeshader" );
 	}
+	if ( !Q_stricmp( cl.mapname, "maps/garden2.bsp" ) )
+		re.RegisterModel( "models/blood_spray_sparks.tik" );
+	if ( !Q_stricmp( cl.mapname, "maps/funhouse.bsp" ) ) {
+		re.RegisterModel( "models/obj_debris_gears1.tik" );
+		re.RegisterModel( "models/obj_debris_gears2.tik" );
+		re.RegisterModel( "models/obj_debris_gears3.tik" );
+	}
 	if ( !Q_stricmp( cl.mapname, "maps/qlair.bsp" ) ) {
 		re.RegisterModel( "dustball.spr" );
 		re.RegisterModel( "models/fx_particle_bits.tik" );

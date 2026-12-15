@@ -1367,6 +1367,10 @@ recurse:
         return;                 /* all subarrays done */
 }
 
+#ifdef ALICE_VITA
+#include "tr_vita_order.h"
+#endif
+
 /*
 =================
 R_AddDrawSurf
@@ -1435,7 +1439,10 @@ void R_SortDrawSurfs( drawSurf_t *drawSurfs, int numDrawSurfs, drawSurf_t *sprit
 	}
 
 	// sort the drawsurfs by sort type, then orientation, then shader
-	qsortFast (drawSurfs, numDrawSurfs, sizeof(drawSurf_t) );
+#ifdef ALICE_VITA
+	if ( !R_VitaOrder( drawSurfs, numDrawSurfs ) )
+#endif
+		qsortFast (drawSurfs, numDrawSurfs, sizeof(drawSurf_t) );
 	qsortFast (spriteSurfs, numSpriteSurfs, sizeof(drawSurf_t) );
 
 	R_Sky_Render();

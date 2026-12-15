@@ -21,6 +21,9 @@
 #include "globalcmd.h"
 #include "PlayerStart.h"
 #include "actor.h"
+#ifdef ALICE_VITA
+#include "spawners.h"
+#endif
 
 char means_of_death_strings[MOD_TOTAL_NUMBER][32] = {
 	"none",
@@ -1359,6 +1362,35 @@ int modelIndex( const char *mdl ) {
 	return gi.modelindex( name.c_str() );
 }
 
+#ifdef ALICE_VITA
+// A Spawn may be activated much later. Prepare only data already named by
+// this actor, without creating an entity, running its init commands or
+// publishing any extra model configstrings.
+static void CacheSpawnActor( int index ) {
+	tiki_cmd_t cmds;
+	if ( !gi.InitCommands( index, &cmds ) )
+		return;
+
+	bool actor = false;
+	const char *file = NULL;
+	for ( int i = 0; i < cmds.num_cmds; ++i ) {
+		const tiki_singlecmd_t &c = cmds.cmds[i];
+		if ( c.num_args < 2 )
+			continue;
+		if ( !Q_stricmp( c.args[0], "classname" ) )
+			actor = !Q_stricmp( c.args[1], "actor" );
+		else if ( !Q_stricmp( c.args[0], "statemap" ) )
+			file = c.args[1];
+	}
+	if ( actor && file && !strncmp( file, "ai/", 3 ) &&
+	     strlen( file ) > 6 && !Q_stricmp( file + strlen( file ) - 3, ".st" ) ) {
+		// Prime the same cache as Actor::LoadStateMap. Evaluating conditions
+		// and installing the actor's private copy still happen at spawn.
+		CacheStatemap( file, (Condition<Class> *)Actor::Conditions );
+	}
+}
+#endif
+
 void CacheResource( const char *stuff, Entity *ent ) {
 	str real_stuff;
 
@@ -1385,8 +1417,13 @@ void CacheResource( const char *stuff, Entity *ent ) {
 
 		index = modelIndex( real_stuff.c_str() );
 
-		if ( index > 0 && ent )
+		if ( index > 0 && ent ) {
 			ent->ProcessInitCommands( index, qtrue );
+#ifdef ALICE_VITA
+			if ( !level.framenum && !LoadingSavegame && ent->isSubclassOf( Spawn ) )
+				CacheSpawnActor( index );
+#endif
+		}
 	} else if ( strstr( real_stuff.c_str(), ".spr" ) ) {
 		gi.modelindex( real_stuff.c_str() );
 	} else if ( strstr( real_stuff.c_str(), ".st" ) ) {

@@ -183,11 +183,102 @@ static int progress_line(const char *msg) {
 }
 static unsigned used;
 static int buffering;
+
+// Keep cold-path timings independent of the periodic per-draw samples.
+// File names and elapsed times stay in RAM until the measured scene ends.
+static struct {
+    const char *what;
+    char name[96];
+    unsigned when, us;
+} event[96];
+static unsigned eventCount, sceneStart, saveMark;
+static void record(const char *what, const char *name, unsigned start, unsigned minimum) {
+    unsigned us = sceKernelGetProcessTimeLow() - start;
+    if (us < minimum || eventCount == sizeof(event) / sizeof(*event)) return;
+    event[eventCount].what = what;
+    event[eventCount].when = start - sceneStart;
+    event[eventCount].us = us;
+    Q_strncpyz(event[eventCount].name, name ? name : "", sizeof(event[0].name));
+    ++eventCount;
+}
+
+#define ON_DEMAND(type, func, args, call, path) \
+    extern type __real_##func args; \
+    type __wrap_##func args { \
+        if (!details || !buffering || __atomic_load_n(&engine, __ATOMIC_RELAXED) != sceKernelGetThreadId()) \
+            return __real_##func call; \
+        unsigned start = sceKernelGetProcessTimeLow(); \
+        type result = __real_##func call; \
+        record(#func, path, start, 1000); \
+        return result; \
+    }
+
+ON_DEMAND(qhandle_t, RE_RegisterModel, (const char *name), (name), name)
+ON_DEMAND(int, S_RegisterSound, (const char *name), (name), name)
+ON_DEMAND(shader_t *, R_FindShader, (const char *name, int idx, int mip, int pic, int wrap),
+          (name, idx, mip, pic, wrap), name)
+ON_DEMAND(int, FS_FOpenFileRead, (const char *name, fileHandle_t *f, qboolean unique, qboolean quiet),
+          (name, f, unique, quiet), name)
+
+extern int __real_FS_FreeDiskSpaceKB(void);
+extern void __real_Vita_SaveBegin(const char *name);
+extern void __real_FS_CopyGameFile(const char *from, const char *to);
+extern int __real_Vita_SaveThumbnail(const char *path, int source, int w, int h);
+extern int __real_Vita_SaveEnd(int ok);
+
+int __wrap_FS_FreeDiskSpaceKB(void) {
+    unsigned start = sceKernelGetProcessTimeLow();
+    int result = __real_FS_FreeDiskSpaceKB();
+    if (buffering) {
+        record("space", "", start, 0);
+        saveMark = sceKernelGetProcessTimeLow();
+    }
+    return result;
+}
+void __wrap_Vita_SaveBegin(const char *name) {
+    if (buffering && saveMark) record("slot", name, saveMark, 0);
+    unsigned start = sceKernelGetProcessTimeLow();
+    __real_Vita_SaveBegin(name);
+    if (buffering) record("begin", name, start, 0);
+}
+void __wrap_FS_CopyGameFile(const char *from, const char *to) {
+    unsigned start = sceKernelGetProcessTimeLow();
+    __real_FS_CopyGameFile(from, to);
+    if (buffering) {
+        record("persist", to, start, 0);
+        saveMark = sceKernelGetProcessTimeLow();
+    }
+}
+int __wrap_Vita_SaveThumbnail(const char *path, int source, int w, int h) {
+    if (buffering && saveMark) record("archive", path, saveMark, 0);
+    unsigned start = sceKernelGetProcessTimeLow();
+    int result = __real_Vita_SaveThumbnail(path, source, w, h);
+    if (buffering) record("thumbnail", path, start, 0);
+    return result;
+}
+int __wrap_Vita_SaveEnd(int ok) {
+    unsigned start = sceKernelGetProcessTimeLow();
+    int result = __real_Vita_SaveEnd(ok);
+    if (buffering) record("publish", "", start, 0);
+    saveMark = 0;
+    return result;
+}
+
 void Vita_TimeScene(int active) {
     buffering = active;
+    if (active) {
+        saveMark = eventCount = 0;
+        sceneStart = sceKernelGetProcessTimeLow();
+    }
     if (!active && used) {
         __real_Sys_Print(heartbeats);
         used = 0;
+    }
+    if (!active) {
+        for (unsigned i = 0; i < eventCount; ++i)
+            Com_Printf("COLD: at_us=%u us=%u op=%s name=%s\n",
+                       event[i].when, event[i].us, event[i].what, event[i].name);
+        eventCount = 0;
     }
 }
 void __wrap_Sys_Print(const char *msg) {

@@ -63,6 +63,28 @@ void Vita_PreloadCues( const char *map ) {
 		{ "maps/fortress1.bsp", "sound/character/airship/propellerloop.wav" },
 		{ "maps/fortress1.bsp", "sound/character/shared/soft_land.wav" },
 		{ "maps/fortress1.bsp", "sound/ambience/special/roomsplit.wav" },
+		// Returning from the music box loads the cat dialogue and a large essence.
+		{ "maps/fortress1.bsp", "sound/character/cheshire_cat/appear.wav" },
+		{ "maps/fortress1.bsp", "sound/character/cheshire_cat/disappear.wav" },
+		{ "maps/fortress1.bsp", "sound/character/cheshire_cat/vo/catz120.wav" },
+		{ "maps/fortress1.bsp", "sound/item/essence/large/mtemactive.wav" },
+		{ "maps/fortress1.bsp", "sound/item/essence/large/mtempu.wav" },
+		{ "maps/fortress1.bsp", "sound/item/essence/large/mtesactive.wav" },
+		{ "maps/fortress1.bsp", "sound/item/essence/large/mtespu.wav" },
+		{ "maps/fortress1.bsp", "sound/weapon/shared/weapon_reappear.wav" },
+		// The rotating rooms and the lift at the exit play these directly.
+		{ "maps/fortress2.bsp", "sound/ambience/special/flip1.wav" },
+		{ "maps/fortress2.bsp", "sound/ambience/special/floor_flip.wav" },
+		{ "maps/fortress2.bsp", "sound/ambience/special/room_raise.wav" },
+		{ "maps/fortress2.bsp", "sound/character/shared/soft_land.wav" },
+		{ "maps/fortress2.bsp", "sound/item/essence/large/mtemactive.wav" },
+		{ "maps/fortress2.bsp", "sound/item/essence/large/mtempu.wav" },
+		{ "maps/fortress2.bsp", "sound/item/essence/large/mtesactive.wav" },
+		{ "maps/fortress2.bsp", "sound/item/essence/large/mtespu.wav" },
+		{ "maps/fortress2.bsp", "sound/weapon/shared/weapon_reappear.wav" },
+		{ "maps/fortress2.bsp", "sound/world/door/door_flip.wav" },
+		{ "maps/fortress2.bsp", "sound/world/mover/lift_rage_loop.wav" },
+		{ "maps/fortress2.bsp", "sound/world/mover/raise_room_end.wav" },
 		// The break-in at the Duchess' throne plays all four wall sounds
 		// and spawns w_me_super.tik before the first line of dialogue.
 		{ "maps/potears3.bsp", "sound/ambience/special/quake1.wav" },

@@ -45,7 +45,7 @@ vita_livearea := sce_sys/icon0.png sce_sys/livearea/contents/bg.png \
 $(BUILD)/gxm.vpk: $(native)/game.elf $(native)/pak9_vita_ui.pk3 $(vita_livearea) ../COPYING.txt
 	vita-elf-create $< $(native)/game.velf
 	vita-make-fself -s -c $(native)/game.velf $(native)/eboot.bin
-	vita-mksfoex -s TITLE_ID=ALDCP0002 "American McGee's Alice" $(native)/param.sfo
+	vita-mksfoex -s TITLE_ID=ALDCP0002 -s APP_VER=02.00 -d ATTRIBUTE2=12 "American McGee's Alice" $(native)/param.sfo
 	vita-pack-vpk -s $(native)/param.sfo -b $(native)/eboot.bin \
 	  -a ../COPYING.txt=COPYING.txt \
 	  -a $(native)/pak9_vita_ui.pk3=base/pak9_vita_ui.pk3 \

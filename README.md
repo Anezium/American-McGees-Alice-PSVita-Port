@@ -130,7 +130,7 @@ Across the 7 real-time 60 Hz tour maps verified on physical PS Vita hardware at 
 | **`□` (Square)** | Use / Interact | — |
 | **`△` (Triangle)** | Center view / Skip cutscene / Retry on death | Back |
 | **D-pad Left / Right** | Previous / Next weapon | Navigate / Adjust sliders |
-| **D-pad Up / Down** | Cheshire Cat hint / Inventory | Navigate |
+| **D-pad Up / Down** | Cheshire Cat hint / Vorpal Blade | Navigate |
 | **`Select`** | Camera view toggle | — |
 | **`Start`** | Pause menu | Resume / Back |
 

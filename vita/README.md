@@ -14,23 +14,23 @@ From the repository root, choose a **new output folder**. The staging tool
 refuses an existing folder and verifies the copied files by SHA-256.
 
 ```sh
-python3 vita/stage_data.py "/path/to/Alice1/bin/base" ./private/alice --include-loc
+python3 vita/stage_data.py "/path/to/Alice1/bin/base" ./private/Alice1 --include-loc
 ```
 
-Copy the resulting `alice` directory to `ux0:data/`. Check that
-`ux0:data/alice/base/pak0.pk3` exists. If all six `.pk3` archives are
-already under `ux0:data/alice/base`, stage only the loose UI/config files (and optional `loc/` packs) to merge into it:
+Copy the resulting `Alice1` directory to `ux0:data/`. Check that
+`ux0:data/Alice1/base/pak0.pk3` exists. If all six `.pk3` archives are
+already under `ux0:data/Alice1/base`, stage only the loose UI/config files (and optional `loc/` packs) to merge into it:
 
 ```sh
-python3 vita/stage_data.py "/path/to/Alice1/bin/base" ./private/alice-loose --reuse-packs --include-loc
+python3 vita/stage_data.py "/path/to/Alice1/bin/base" ./private/Alice1-loose --reuse-packs --include-loc
 ```
 
-Save slots (`ux0:data/alice/save/`), settings (`config.cfg`),
-logs (`engine.log`) and generated navigation data belong to `ux0:data/alice`. Keep
+Save slots (`ux0:data/Alice1/save/`), settings (`config.cfg`),
+logs (`engine.log`) and generated navigation data belong to `ux0:data/Alice1`. Keep
 that folder private and back it up before updating. Optional official or community
 language/dub/fansub packs (`base_f.pk3`, `base_g.pk3`, `base_s.pk3`, `base_d.pk3`,
-`base_i.pk3`, `base_j.pk3`, `pak5_russian.pk3`, `pak5_polish.pk3`, etc.) placed in
-`ux0:data/alice/base/loc/` are auto-discovered and selectable in **Options → Game → Language**
+`base_i.pk3`, `base_j.pk3`, `base_ru.pk3`, `pak5_russian.pk3`, `pak5_polish.pk3`, etc.) placed in
+`ux0:data/Alice1/base/loc/` are auto-discovered and selectable in **Options → Game → Language**
 (`vita_lang`, defaulting to `auto` based on PS Vita system language). The hardware test
 executable in `build/hardware` is only for a controlled benchmark.
 
@@ -117,7 +117,7 @@ parity test or an FPS measurement. The normal VPK has no automatic exit.
   The target checks `sceGxmDraw` and rejects GL and runtime compiler linkage.
 - `build/engine.vpk` (`ALDCP0001`): engine, server, both game modules and
   the Vita platform adapters. `game.elf` is the corresponding symbolized ELF.
-  The guest writes `ux0:data/alice/engine.log`; the host log is
+  The guest writes `ux0:data/Alice1/engine.log`; the host log is
   `console.log` in the run directory.
 - `build/combined.o`: a **relocatable** ARM link of 123 engine, 29 client and
   82 game translation units, plus Vita glue. Counts include shared files built

@@ -4,6 +4,11 @@
 #include <psp2/ctrl.h>
 #include <psp2/power.h>
 #include "gxm/device.h"
+#ifndef ALICE_DEVICE_TEST
+#include "updater/native.h"
+extern int UI_VitaUpdateMenu( void );
+extern int UI_VitaGameOptions( void );
+#endif
 #include "gxm/pacing.h"
 #include "save.h"
 #endif
@@ -690,6 +695,10 @@ static int run_engine( SceSize length, void *arg ) {
 	Com_Init( startup );
 #ifdef ALICE_NATIVE_GXM
 #ifndef ALICE_DEVICE_TEST
+	cvar_t *updateCheck = Cvar_Get( "vita_update_check", "1", CVAR_ARCHIVE );
+	int checking = !map[0] && updateCheck->integer && Vita_UpdateStart();
+	if ( test >= 0 && !map[0] && updateCheck->integer && !checking )
+		Sys_Error( "Update worker failed to start" );
 	vita_fps = Cvar_Get( "vita_fps", "60", CVAR_ARCHIVE );
 	Com_Printf( "VITA: vita_fps=%s (effective=%d Hz%s)\n",
 	            vita_fps->string,
@@ -727,12 +736,54 @@ start_segment:
 		sceKernelCheckCallback();
 #endif
 		Com_Frame();
+#if defined(ALICE_NATIVE_GXM) && !defined(ALICE_DEVICE_TEST)
+		if ( checking && !__atomic_load_n( &g_bIsBigSuspended, __ATOMIC_ACQUIRE ) )
+			checking = Vita_UpdatePoll( updateCheck->integer, Loc_GetLanguageName() );
+#endif
 		Vita_LogTick();
 		if ( test < 0 )
 			continue;
 		if ( frame == 1 )
 			Sys_Print( "VITA: first Com_Frame returned\n" );
 #ifndef ALICE_DEVICE_TEST
+#ifdef ALICE_NATIVE_GXM
+		if ( !map[0] ) {
+			// The empty boot-test marker exercises the normal check and menus.
+			// Allow the asynchronous menu transitions to finish before input.
+			static unsigned phase, since;
+			if ( frame > 600 ) Sys_Error( "Menu check timed out at phase %u", phase );
+			if ( frame == 4 ) {
+				UI_CloseConsole();
+				UI_ForceMenu( "title" );
+			}
+			if ( frame < 12 ) continue;
+			if ( phase == 0 ) {
+				if ( !UI_TitleMenuActive() || !UI_VitaUpdateMenu() ) continue;
+				Sys_Print( "VITA: Title ready\n" );
+				UI_MenuEscape( "main" );
+				phase++;
+				continue;
+			}
+			if ( phase == 1 ) {
+				if ( UI_TitleMenuActive() || !UI_VitaUpdateMenu() ) continue;
+				Sys_Print( "VITA: Main Menu ready\n" );
+				UI_PushMenu( "controls" );
+				since = frame;
+				phase++;
+				continue;
+			}
+			if ( phase == 2 ) {
+				if ( frame - since < 24 ) continue;
+				Cbuf_AddText( "widgetcommand TitleBar activategroup group_game\n" );
+				since = frame;
+				phase++;
+				continue;
+			}
+			if ( frame - since < 24 || checking || !UI_VitaGameOptions() ) continue;
+			if ( UI_VitaUpdateMenu() ) Sys_Error( "Updater allowed in Game Options" );
+			Com_Printf( "VITA: Game Options ready, vita_update_check=%d\n", updateCheck->integer );
+		}
+#endif
 		if ( selectorTest ) {
 			if ( ( frame == 24 || frame == 28 || frame == 32 ) && !UI_VitaSelect() )
 				Sys_Error( "Expected Main Menu or Level Select" );

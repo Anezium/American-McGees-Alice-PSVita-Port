@@ -13,9 +13,19 @@ static void LevelOpen() {
 	if ( levelSkill < 0 || levelSkill > 3 ) levelSkill = 1;
 }
 
+static const char *LevelTitle( int index ) {
+	const char *names[255], *texts[255];
+	int n = mapInfoNum < 255 ? mapInfoNum : 255;
+	for ( int i = 0; i < n; ++i ) {
+		names[i] = mapInfo[i].mapname.c_str();
+		texts[i] = mapInfo[i].textname.c_str();
+	}
+	return level_display_name( index, names, texts, n );
+}
+
 static void LevelMove( int index ) {
 	levelIndex = index;
-	levelTop = level_top( levelTop, levelIndex, mapInfoNum );
+	levelTop = level_top( levelTop, levelIndex, LEVEL_COUNT );
 	uii.StartLocalSound( "sound/ui/loadsave_h.wav" );
 }
 
@@ -37,8 +47,8 @@ static void LevelLaunch_f() {
 	     strspn( Cmd_Argv( 1 ), "0123456789" ) != strlen( Cmd_Argv( 1 ) ) ||
 	     strlen( Cmd_Argv( 2 ) ) != 1 || !strchr( "0123", Cmd_Argv( 2 )[0] ) ) return;
 	int index = atoi( Cmd_Argv( 1 ) ), difficulty = atoi( Cmd_Argv( 2 ) );
-	if ( index >= mapInfoNum ) return;
-	const char *map = mapInfo[index].mapname.c_str();
+	if ( index < 0 || index >= LEVEL_COUNT ) return;
+	const char *map = level_campaign[index].mapname;
 	if ( !*map || strlen( map ) >= MAX_QPATH ||
 	     strspn( map, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" ) != strlen( map ) ) return;
 	// These BSPs list their return visit before the first campaign entrance.
@@ -63,19 +73,18 @@ static bool LevelKey( int key ) {
 		LevelBack();
 		return true;
 	}
-	if ( !mapInfoNum ) return false;
 	switch ( key ) {
 	case K_UPARROW: case K_DOWNARROW:
-		LevelMove( level_step( levelIndex, key == K_UPARROW ? -1 : 1, mapInfoNum ) );
+		LevelMove( level_step( levelIndex, key == K_UPARROW ? -1 : 1, LEVEL_COUNT ) );
 		break;
 	case K_LEFTARROW: case K_RIGHTARROW:
 		levelSkill = level_step( levelSkill, key == K_LEFTARROW ? -1 : 1, 4 );
 		uii.StartLocalSound( "sound/ui/loadsave_h.wav" );
 		break;
 	case K_JOY9: case K_JOY10: {
-		int zones[255];
-		for ( int i = 0; i < mapInfoNum; ++i ) zones[i] = mapInfo[i].zone;
-		LevelMove( level_chapter( zones, mapInfoNum, levelIndex, key == K_JOY9 ? -1 : 1 ) );
+		int zones[LEVEL_COUNT];
+		for ( int i = 0; i < LEVEL_COUNT; ++i ) zones[i] = level_campaign[i].zone;
+		LevelMove( level_chapter( zones, LEVEL_COUNT, levelIndex, key == K_JOY9 ? -1 : 1 ) );
 		break;
 	}
 	case K_ENTER:
@@ -120,7 +129,7 @@ void UIVitaLevelSelect::Pointer( Event *ev, bool click ) {
 	UIPoint2D p = MouseEventToClientPoint( ev );
 	if ( p.x >= 74 && p.x < 566 && p.y >= 126 && p.y < 396 ) {
 		int row = levelTop + (int)( p.y - 126 ) / 27;
-		if ( row >= mapInfoNum ) return;
+		if ( row >= LEVEL_COUNT ) return;
 		if ( row != levelIndex ) LevelMove( row );
 		else if ( click ) LevelKey( K_ENTER );
 	} else if ( click && p.y >= 53 && p.y < 90 && p.x >= 74 && p.x < 566 ) {
@@ -160,22 +169,22 @@ void UIVitaLevelSelect::Draw() {
 	Text( 74, 22, 492, 1.1f, m_title.c_str(), red, true );
 	DrawBox( 74, 53, 492, 37, red, .96f );
 	Text( 81, 62, 478, .86f, va( "<   %s:   %s   >", labels[Difficulty].c_str(), labels[Easy+levelSkill].c_str() ), paper, true );
-	if ( mapInfoNum ) {
-		int zone = mapInfo[levelIndex].zone;
+	{
+		int zone = level_campaign[levelIndex].zone;
 		const char *chapter = zone >= 1 && zone <= 9 ? labels[Zone+zone-1].c_str() : "";
 		Text( 83, 95, 370, .8f, va( "%d/9 - %s", zone, chapter ), red );
-		Text( 463, 95, 94, .78f, va( "(%02d / %02d)", levelIndex + 1, mapInfoNum ), red, true );
+		Text( 463, 95, 94, .78f, va( "(%02d / %02d)", levelIndex + 1, LEVEL_COUNT ), red, true );
 		DrawBox( 74, 122, 492, 1, red, .7f );
-		for ( int row = 0; row < LEVEL_ROWS && levelTop + row < mapInfoNum; ++row ) {
+		for ( int row = 0; row < LEVEL_ROWS && levelTop + row < LEVEL_COUNT; ++row ) {
 			int i = levelTop + row, y = 126 + row * 27;
 			bool current = i == levelIndex;
 			if ( current ) DrawBox( 74, y, 478, 27, red, .96f );
-			Text( 90, y + 3, 450, .82f, va( "%02d.  %s", i+1, mapInfo[i].textname.c_str() ), current ? paper : ink );
+			Text( 90, y + 3, 450, .82f, va( "%02d.  %s", i+1, LevelTitle( i ) ), current ? paper : ink );
 		}
-		if ( mapInfoNum > LEVEL_ROWS ) {
-			int thumb = 270 * LEVEL_ROWS / mapInfoNum;
+		if ( LEVEL_COUNT > LEVEL_ROWS ) {
+			int thumb = 270 * LEVEL_ROWS / LEVEL_COUNT;
 			DrawBox( 560, 126, 2, 270, ink, .4f );
-			DrawBox( 558, 126 + (270-thumb)*levelTop/(mapInfoNum-LEVEL_ROWS), 6, thumb, red, 1 );
+			DrawBox( 558, 126 + (270-thumb)*levelTop/(LEVEL_COUNT-LEVEL_ROWS), 6, thumb, red, 1 );
 		}
 	}
 	const char *icons[] = { "ui/vita/btn_cross", "ui/vita/btn_dpad", "ui/vita/btn_dpad", "ui/vita/btn_l", "ui/vita/btn_circle" };

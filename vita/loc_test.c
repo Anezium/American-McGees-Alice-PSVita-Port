@@ -65,6 +65,11 @@ static void test_pack_classification( void ) {
 	assert( vita_loc_classify( "base_r.pk3", &p ) );
 	assert( strcmp( p.label, "Russian" ) == 0 && p.encoding == VITA_LOC_ENC_WIN1251 );
 
+	assert( vita_loc_classify( "base_ru.pk3", &p ) );
+	assert( strcmp( p.label, "Russian" ) == 0 && p.ui_lang == VITA_UI_LANG_INT &&
+	        p.encoding == VITA_LOC_ENC_WIN1251 && p.official_rank == 2 &&
+	        p.sys_lang_mask == VITA_SYS_BIT( VITA_SYS_LANG_RUSSIAN ) );
+
 	assert( vita_loc_classify( "pak5_dutch_v1.pk3", &p ) );
 	assert( strcmp( p.label, "Dutch" ) == 0 && p.encoding == VITA_LOC_ENC_WIN1252 );
 

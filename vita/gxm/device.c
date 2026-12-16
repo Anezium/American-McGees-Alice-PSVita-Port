@@ -9,6 +9,7 @@
 #include "stream.h"
 #include <psp2/kernel/processmgr.h>
 #include <psp2/display.h>
+#include <psp2/common_dialog.h>
 #include <psp2/gxm.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
@@ -1148,6 +1149,42 @@ int gxm_present(void) {
     g.back = (g.back + 1) % SWAP_COUNT;
     return 0;
 }
+
+#ifndef ALICE_DEVICE_TEST
+// Engine and render thread are idle. Capture one pristine title frame so
+// the system overlay never composites over a previous dialog frame.
+int gxm_dialog_capture(void *image) {
+    if (!g.initialized || g.in_scene) return -1;
+    sceGxmFinish(g.ctx);
+    TRY(sceGxmDisplayQueueFinish());
+    memcpy(image, g.frames[g.front].pixels, AG_WIDTH * AG_HEIGHT * 4);
+    return 0;
+}
+
+int gxm_dialog_present(const void *image) {
+    TRY(atomic_load(&display_error));
+    Frame *f = &g.frames[g.back];
+    memcpy(f->pixels, image, AG_WIDTH * AG_HEIGHT * 4);
+    SceCommonDialogUpdateParam param = {0};
+    param.renderTarget.colorFormat = SCE_GXM_COLOR_FORMAT_A8B8G8R8;
+    param.renderTarget.surfaceType = SCE_GXM_COLOR_SURFACE_LINEAR;
+    param.renderTarget.width = param.renderTarget.strideInPixels = AG_WIDTH;
+    param.renderTarget.height = AG_HEIGHT;
+    param.renderTarget.colorSurfaceData = f->pixels;
+    param.displaySyncObject = f->sync;
+    TRY(sceCommonDialogUpdate(&param));
+    // Keep the last completed geometry turn. No stream pages were consumed.
+    Flip flip = { .base=f->pixels, .turn=g.turn };
+    TRY(sceGxmDisplayQueueAddEntry(g.frames[g.front].sync, f->sync, &flip));
+    g.front = g.back;
+    g.back = (g.back + 1) % SWAP_COUNT;
+    return 0;
+}
+
+void gxm_dialog_finish(void) {
+    sceGxmDisplayQueueFinish();
+}
+#endif
 
 // Snapshot the last complete screen before its slot can be reused. A
 // private cached copy keeps the worker independent of GXM and the ring.

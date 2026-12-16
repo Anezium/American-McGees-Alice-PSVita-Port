@@ -286,7 +286,7 @@ static inline int vita_loc_classify( const char *filename, VitaLocPack *out ) {
 		out->official_rank = 2;
 		return 1;
 	}
-	if ( strcmp( stem, "base_r" ) == 0 ) {
+	if ( strcmp( stem, "base_r" ) == 0 || strcmp( stem, "base_ru" ) == 0 ) {
 		vita_loc_strcpy( out->label, sizeof( out->label ), "Russian" );
 		out->encoding = VITA_LOC_ENC_WIN1251;
 		out->sys_lang_mask = VITA_SYS_BIT( VITA_SYS_LANG_RUSSIAN );

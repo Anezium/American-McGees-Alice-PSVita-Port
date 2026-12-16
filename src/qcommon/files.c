@@ -2331,6 +2331,34 @@ void FS_Shutdown( void ) {
 	Cmd_RemoveCommand( "touchFile" );
 }
 
+#ifdef ALICE_VITA
+// Only used between completed menu frames. Release the sole persistent
+// app0: handle before unmount, keeping its index for a byte-exact rollback.
+static pack_t *pausedUI;
+
+int FS_VitaPauseUI( void ) {
+	for ( searchpath_t *p = fs_searchpaths; p; p = p->next ) {
+		if ( !p->pack || strcmp( p->pack->pakFilename, "app0:base/pak9_vita_ui.pk3" ) ) continue;
+		if ( ((unz_s *)p->pack->handle)->pfile_in_zip_read ) return 0;
+		pausedUI = p->pack;
+		unzClose( pausedUI->handle );
+		pausedUI->handle = NULL;
+		return 1;
+	}
+	return 0;
+}
+
+int FS_VitaResumeUI( int unmounted ) {
+	if ( unmounted )
+		Q_strncpyz( pausedUI->pakFilename, "ux0:app/ALICE1001/base/pak9_vita_ui.pk3",
+		            sizeof( pausedUI->pakFilename ) );
+	pausedUI->handle = unzOpen( pausedUI->pakFilename );
+	int ok = pausedUI->handle != NULL;
+	pausedUI = NULL;
+	return ok;
+}
+#endif
+
 /*
 ================
 FS_Startup

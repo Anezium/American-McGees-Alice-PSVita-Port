@@ -12,7 +12,7 @@ class StageTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.pc = self.root / "pc"
-        self.out = self.root / "private" / "alice"
+        self.out = self.root / "private" / "Alice1"
         # Lowercase input simulates a case-sensitive install with different spellings.
         for name in LOOSE + PACKS + ("pak99_mod.pk3", "unexpected.tga", "INT/save.sav", "boot-test"):
             path = self.pc / name.lower()

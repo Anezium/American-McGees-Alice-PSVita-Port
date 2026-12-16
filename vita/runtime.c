@@ -201,7 +201,27 @@ void Vita_InputReset( void ) {
 	CL_ResetInputTiming();
 }
 
+#ifndef ALICE_DEVICE_TEST
+static int dialogInput;
+
+void Vita_DialogInput( int active ) {
+	Vita_InputReset();
+	dialogInput = active ? 1 : 2;
+}
+#endif
+
 void IN_Frame( void ) {
+#ifndef ALICE_DEVICE_TEST
+	// Eat a held answer, including a finger still on a native button.
+	if ( dialogInput ) {
+		SceCtrlData buttons;
+		SceTouchData touch;
+		if ( dialogInput == 1 ||
+		     ( sceCtrlPeekBufferPositive( 0, &buttons, 1 ) > 0 && buttons.buttons ) ||
+		     ( sceTouchPeek( SCE_TOUCH_PORT_FRONT, &touch, 1 ) > 0 && touch.reportNum ) ) return;
+		dialogInput = 0;
+	}
+#endif
 	if ( __atomic_load_n( &g_bIsBigSuspended, __ATOMIC_ACQUIRE ) )
 		return;
 	SceCtrlData pad = {0};

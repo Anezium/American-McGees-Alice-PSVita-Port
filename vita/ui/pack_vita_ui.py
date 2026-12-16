@@ -9,6 +9,7 @@ without modifying owner PC assets or conflicting with localized art/dub/font pac
 """
 import argparse
 import pathlib
+import re
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -18,6 +19,7 @@ INCLUDE_DIRS = ("INT", "scripts", "ui")
 # Only exact title/shader lines are substituted so widget layout stays identical.
 URC_TRANSLATIONS: dict[str, dict[str, str]] = {
     "FRA": {
+        'title\t\t\t"Check for Updates"': 'title\t\t\t"Mises à jour auto"',
         'title\t\t\t"Levels"': 'title\t\t\t"Niveaux"',
         'shader INT/audio_video.tga': 'shader ui/control/head_2_audio',
         'title\t\t\t"Press START Button"': 'title\t\t\t"Appuyez sur START"',
@@ -61,6 +63,7 @@ URC_TRANSLATIONS: dict[str, dict[str, str]] = {
         'title\t\t\t"Credits"': 'title\t\t\t"Générique"',
     },
     "DEU": {
+        'title\t\t\t"Check for Updates"': 'title\t\t\t"Updates prüfen"',
         'title\t\t\t"Levels"': 'title\t\t\t"Level"',
         'shader INT/audio_video.tga': 'shader ui/control/head_2_audio',
         'title\t\t\t"Press START Button"': 'title\t\t\t"START drücken"',
@@ -104,6 +107,7 @@ URC_TRANSLATIONS: dict[str, dict[str, str]] = {
         'title\t\t\t"Credits"': 'title\t\t\t"Mitwirkende"',
     },
     "ESN": {
+        'title\t\t\t"Check for Updates"': 'title\t\t\t"Actualizaciones"',
         'title\t\t\t"Levels"': 'title\t\t\t"Niveles"',
         'shader INT/audio_video.tga': 'shader ui/control/head_2_audio',
         'title\t\t\t"Press START Button"': 'title\t\t\t"Pulsa START"',
@@ -375,6 +379,32 @@ end.
 '''.encode("latin-1")
 
 
+# Glyph advances in virtual pixels from fonts/asrafel.ritualfont.
+# Keep the check independent of the player's installed data.
+UPDATE_ADVANCES = {
+    " ": 3.75, "A": 12, "C": 11, "M": 13.5, "U": 13.75, "a": 7.75, "c": 8.75,
+    "d": 9, "e": 8, "f": 7.5, "h": 8.5, "i": 2.5, "j": 7, "k": 7.75, "l": 6,
+    "n": 8, "o": 10, "p": 8.5, "r": 8, "s": 6, "t": 7.75, "u": 10.75,
+    "z": 7.75, "à": 9.5, "ü": 9.5,
+}
+
+
+def check_update_row(name: str, payload: bytes) -> None:
+    text = payload.decode("latin-1")
+    row = text.split("// AUTOMATIC UPDATE CHECK\n")[1]
+    title = re.search(r'title\s+"([^"]+)"', row)[1]
+    label, box = [tuple(map(int, rect.split())) for rect in
+                  re.findall(r"rect\s+([\d ]+)", row)]
+    width = sum(UPDATE_ADVANCES[c] for c in title)
+    x, y, w, h = label
+    bx, by, bw, bh = box
+    if not (width <= w and 0 <= x and x+w <= bx and bx+bw <= 640 and
+            330 <= y == by and y+max(h, bh) <= 400 and h >= 30 and
+            re.search(r'linkcvar\s+"vita_update_check"', row)):
+        raise ValueError(f"{name}: invalid update row for {title!r}, {width=} {label=} {box=}")
+    print(f"{name}: {title} {width:g}/{w} px, 0 overruns")
+
+
 def pack(out_path: pathlib.Path) -> list[str]:
     entries: list[tuple[str, bytes]] = []
     for sub in INCLUDE_DIRS:
@@ -399,6 +429,8 @@ def pack(out_path: pathlib.Path) -> list[str]:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         for arcname, payload in entries:
+            if arcname.endswith("/controls2.urc"):
+                check_update_row(arcname, payload)
             zi = zipfile.ZipInfo(arcname, date_time=(2026, 1, 1, 0, 0, 0))
             zi.compress_type = zipfile.ZIP_DEFLATED
             zi.external_attr = 0o644 << 16

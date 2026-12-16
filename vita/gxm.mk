@@ -1,4 +1,28 @@
 native := $(BUILD)/native
+ALICE_VITA_APP_VER := 02.00
+update_core := updater/version.c updater/github_json.c updater/url_allowlist.c updater/sha256.c \
+  updater/archive.c updater/vpk_install.c
+update_objects := $(addprefix $(native)/,$(update_core:.c=.o) updater/network.o updater/dialog.o)
+update_prefix := $(BUILD)/update-deps/arm-vita-eabi
+update_libs := $(addprefix $(update_prefix)/lib/,libmbedtls.a libmbedx509.a libmbedcrypto.a) \
+  -lzstd -lpthread -lSceCommonDialog_stub -lSceNet_stub -lSceNetCtl_stub -lSceRtc_stub
+
+$(BUILD)/update-deps/ready: updater/deps.sh
+	bash $< $(@D)
+
+$(native)/updater/network.o: $(BUILD)/update-deps/ready
+$(native)/updater/%.o: updater/%.c gxm.mk
+	@mkdir -p $(@D)
+	$(CC) $(ARCH) -std=gnu11 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -MMD -MP \
+	  -I$(update_prefix)/include -DALICE_VITA_APP_VER='"$(ALICE_VITA_APP_VER)"' -c $< -o $@
+
+# Keep SDK zlib private to curl and the VPK reader. The game has its own
+# 1.1.3 inflater and allocator inside qcommon/unzip.c.
+$(native)/update.o: $(update_objects) gxm.mk
+	$(LD) -r -o $@.tmp $(update_objects) $(update_prefix)/lib/libcurl.a $(VITASDK)/arm-vita-eabi/lib/libz.a
+	$(OBJCOPY) -G Vita_UpdateStart -G Vita_UpdatePoll $@.tmp $@
+-include $(update_objects:.o=.d)
+
 shaders := paint_v world_v paint_f clip_f world_f cut_f fog_paint_f fog_clip_f fog_world_f fog_cut_f \
   paint_gamma_f clip_gamma_f world_gamma_f cut_gamma_f fog_paint_gamma_f fog_clip_gamma_f fog_world_gamma_f fog_cut_gamma_f
 native_objs := $(native)/main.o $(addprefix $(BUILD)/,runtime.o fatal.o audio.o save.o combined.o) $(music_objects) \
@@ -29,9 +53,9 @@ $(native)/%.o: gxm/%.gxp gxm.mk
 	  --set-section-alignment .data=4 --rename-section .data=.rodata,alloc,load,readonly,data,contents \
 	  --redefine-sym _binary_$*_gxp_start=$*_gxp_start $*.gxp $(abspath $@)
 
-$(native)/game.elf: $(native_objs) gxm.mk module-gap.ld
+$(native)/game.elf: $(native_objs) $(native)/update.o gxm.mk module-gap.ld
 	$(CXX) $(ARCH) $(fatal_wrap) -Wl,-q,--gc-sections,-Map=$(native)/game.map,-T,module-gap.ld -o $@ \
-	  $(native_objs) -Wl,--start-group $(native_libs) -Wl,--end-group
+	  $(native_objs) $(native)/update.o -Wl,--start-group $(native_libs) $(update_libs) -Wl,--end-group
 	$(PREFIX)size $@
 
 vita_ui_srcs := ui/pack_vita_ui.py ui/scripts/vita_ui.shader $(wildcard ui/INT/*.urc ui/ui/vita/*.tga)
@@ -43,9 +67,9 @@ vita_livearea := sce_sys/icon0.png sce_sys/livearea/contents/bg.png \
   sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/template.xml
 
 $(BUILD)/AmericanMcGeesAlice.vpk: $(native)/game.elf $(native)/pak9_vita_ui.pk3 $(vita_livearea) ../COPYING.txt
-	vita-elf-create $< $(native)/game.velf
-	vita-make-fself -s -c $(native)/game.velf $(native)/eboot.bin
-	vita-mksfoex -s TITLE_ID=ALICE1001 -s APP_VER=02.00 -d ATTRIBUTE2=12 "American McGee's Alice" $(native)/param.sfo
+	vita-elf-create -s $< $(native)/game.velf
+	vita-make-fself -c $(native)/game.velf $(native)/eboot.bin
+	vita-mksfoex -s TITLE_ID=ALICE1001 -s APP_VER=$(ALICE_VITA_APP_VER) -d ATTRIBUTE2=12 "American McGee's Alice" $(native)/param.sfo
 	vita-pack-vpk -s $(native)/param.sfo -b $(native)/eboot.bin \
 	  -a ../COPYING.txt=COPYING.txt \
 	  -a $(native)/pak9_vita_ui.pk3=base/pak9_vita_ui.pk3 \

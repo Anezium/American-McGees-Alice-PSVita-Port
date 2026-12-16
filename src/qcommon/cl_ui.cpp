@@ -604,6 +604,20 @@ void UI_ShowCursor( qboolean show ) {
 	uWinMan.showCursor( show != 0 );
 }
 
+#ifdef ALICE_VITA
+extern "C" int UI_VitaUpdateMenu( void ) {
+	Menu *menu = menuManager.CurrentMenu();
+	return cls.state == CA_DISCONNECTED && !server_loading && !msgBoxActive &&
+	       !menuManager.isLocked() && !UI_ConsoleActive() && !UI_BindActive() && menu && menu->isVisible() &&
+	       ( menu->m_name == "title" || menu->m_name == "main" );
+}
+
+extern "C" int UI_VitaGameOptions( void ) {
+	Menu *menu = menuManager.CurrentMenu();
+	return menu && menu->m_name == "controls" && active_group == "group_game";
+}
+#endif
+
 qboolean UI_TitleMenuActive( void ) {
 	if ( menuManager.CurrentMenu() && ( menuManager.CurrentMenu()->m_name == "title" ) ) {
 		return qtrue;

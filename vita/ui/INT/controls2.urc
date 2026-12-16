@@ -1014,4 +1014,34 @@ List
 	ordernumber		11
 	highlighttextwidget "LanguageTxt"
 }
+// AUTOMATIC UPDATE CHECK
+resource
+Label
+{
+	title			"Check for Updates"
+	name			"UpdateCheckTxt"
+	rect			68 350 184 30
+	fgcolor			0.199 0.043 0.043 1.00
+	bgcolor			0.00 0.00 0.00 0.00
+	borderstyle		"NONE"
+	groupid			"group_game"
+	font			"asrafel"
+	fontjustify		left center
+}
+resource
+CheckBox
+{
+	rect			260 350 112 20
+	fgcolor			1.00 1.00 1.00 1.00
+	bgcolor			0.00 0.00 0.00 0.00
+	borderstyle		"NONE"
+	groupid			"group_game"
+	font			"asrafel"
+	fontjustify		right center
+	linkcvar		"vita_update_check"
+	checked_shader		"ui/control/checkbox_checked"
+	unchecked_shader	"ui/control/checkbox_unchecked"
+	ordernumber		12
+	highlighttextwidget "UpdateCheckTxt"
+}
 end.

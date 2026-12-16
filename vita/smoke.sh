@@ -19,7 +19,7 @@ python3 -m zipfile -e "$out/$package.vpk" "$app"
 if [[ $package != probe ]]; then
     : "${ALICE_BASE:?Path to your PC base directory}"
     test -s "$ALICE_BASE/pak0.pk3"
-    data="$run/fs/ux0/data/alice"
+    data="$run/fs/ux0/data/Alice1"
     mkdir -p "$data/base/INT"
     if [[ $package == engine ]]; then
         : "${SHACCCG:?Path to your libshacccg.suprx}"

@@ -94,9 +94,9 @@ def stage(base, out, reuse_packs=False, include_loc=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path, help="PC base directory with English UI files")
-    parser.add_argument("output", type=Path, help="New folder to copy to ux0:data/alice")
+    parser.add_argument("output", type=Path, help="New folder to copy to ux0:data/Alice1")
     parser.add_argument("--reuse-packs", action="store_true",
-                        help="Omit the six archives already present under ux0:data/alice/base")
+                        help="Omit the six archives already present under ux0:data/Alice1/base")
     parser.add_argument("--include-loc", action="store_true",
                         help="Also copy optional base/loc/*.pk3 packs and localized title art when present")
     args = parser.parse_args()

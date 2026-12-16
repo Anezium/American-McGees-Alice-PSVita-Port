@@ -6,6 +6,9 @@
 extern "C" {
 #include "client.h"
 }
+#ifdef ALICE_VITA
+#include "../../vita/jp_dialog_font.h"
+#endif
 
 extern cvar_t *ui_subtitles;
 
@@ -432,10 +435,21 @@ CLASS_DECLARATION( UIWidget, AliceDialogText, NULL ) {
 	{ &W_SizeChanged, &AliceDialogText::OnSizeChanged },
 	{ NULL, NULL }
 };
+#ifdef ALICE_VITA
+static float Vita_DialogLineHeight( UIFont *font, bool jpFont ) {
+	float h = jpFont ? (float)font->getHeight() : (float)( font->getHeight() - 10 );
+	return ( h > 1.0f ) ? h : 16.0f;
+}
+#endif
+
 void AliceDialogText::OnSizeChanged( Event *ev ) {
 	float height = m_frame.size.height;
 
+#ifdef ALICE_VITA
+	m_maxlines = (int)( height / Vita_DialogLineHeight( m_font, m_jpFont ) );
+#else
 	m_maxlines = height / ( m_font->getHeight() - 10 );
+#endif
 }
 
 void AliceDialogText::Create( const UISize2D &size, const UColor &fgColor, const UColor &bgColor, float alpha ) {
@@ -512,7 +526,13 @@ void AliceDialogText::Draw( void ) {
 			m_rightframe->hMat );
 	}
 
+#ifdef ALICE_VITA
+	lineheight = Vita_DialogLineHeight( m_font, m_jpFont );
+	float textX = m_jpFont ? 30.0f : 40.0f;
+#else
 	lineheight = m_font->getHeight() - 10;
+	float textX = 40.0f;
+#endif
 	num = m_lines.NumObjects();
 	if ( !num ) {
 		return;
@@ -525,7 +545,7 @@ void AliceDialogText::Draw( void ) {
 		i = m_lines.NumObjects();
 		y = m_frame.size.height - lineheight;
 		while ( ( y > -lineheight ) && ( i >= 1 ) ) {
-			m_font->Print( 40, y, m_lines.ObjectAt( i ).c_str(), -1, 0, 0, 0, 1, 1 );
+			m_font->Print( textX, y, m_lines.ObjectAt( i ).c_str(), -1, 0, 0, 0, 1, 1 );
 			y -= lineheight;
 			i--;
 		}
@@ -537,7 +557,11 @@ void AliceDialogText::Draw( void ) {
 			lines = num - m_maxlines;
 		}
 
+#ifdef ALICE_VITA
+		y = ( m_jpFont ? 5.0f : 0.0f ) - ( lines - 1 ) * lineheight;
+#else
 		y = 0 - ( lines - 1 ) * lineheight;
+#endif
 		if ( ( lines != 1 ) && ( lines != m_lastlines ) ) {
 			m_scrolloffset = 500;
 		}
@@ -548,7 +572,7 @@ void AliceDialogText::Draw( void ) {
 
 		for ( i = 1; i <= last; i++ ) {
 			if ( !( y < -lineheight ) && !( y > m_frame.size.height + lineheight ) ) {
-				m_font->Print( 40, y, m_lines.ObjectAt( i ).c_str(), -1, 0, 0, 0, 1, 1 );
+				m_font->Print( textX, y, m_lines.ObjectAt( i ).c_str(), -1, 0, 0, 0, 1, 1 );
 			}
 			y += lineheight;
 		}
@@ -603,6 +627,26 @@ void AliceDialogText::SpecialCommand( const char *text ) {
 			m_fadetime = 5000;
 			m_fadespeed = 1000;
 		}
+#ifdef ALICE_VITA
+	} else if ( !Q_stricmpn( text, "*font ", 6 ) ) {
+		const char *src = text + 6;
+		char fname[64];
+		size_t flen = 0;
+		while ( *src && (unsigned char)*src <= ' ' ) {
+			src++;
+		}
+		while ( *src && (unsigned char)*src > ' ' && flen + 1 < sizeof( fname ) ) {
+			fname[flen++] = *src++;
+		}
+		fname[flen] = '\0';
+		if ( fname[0] ) {
+			m_font->setFont( fname );
+			m_jpFont = ( vita_jp_is_dialog_font_name( fname ) != 0 );
+			m_maxwidth = m_jpFont ? (int)( m_frame.size.width - 60.0f )
+			                      : (int)( m_frame.size.width - 88.0f );
+			OnSizeChanged( NULL );
+		}
+#endif
 	}
 }
 
@@ -617,12 +661,16 @@ AliceDialogText::AliceDialogText() {
 	m_rightframe = uWinMan.RegisterShader( "ui/dialog/rightFrame.tga" );
 	m_scrolloffset = 0;
 	m_lastlines = -1;
+#ifdef ALICE_VITA
+	m_jpFont = false;
+#endif
 	m_noInput = true;
 	m_forceScissor = true;
 }
 
 void AliceDialogText::Print( const char *text ) {
 	char *buf;
+	char *buf_orig;
 	int   width;
 	int   lastspace;
 	int   charwidth;
@@ -645,36 +693,50 @@ void AliceDialogText::Print( const char *text ) {
 		strcpy( buf, text );
 		strcat( buf, "\n" );
 	}
+	buf_orig = buf;
 
-	width = 0;
-	lastspace = -1;
-	for ( i = 0; buf[i]; i++ ) {
-		if ( buf[i] == ' ' ) {
-			lastspace = i;
-			if ( !width ) {
-				continue;
+#ifdef ALICE_VITA
+	if ( m_jpFont ) {
+		// Japanese .tlk lines encode explicit author line breaks as 0x80.
+		for ( i = 0; buf[i]; i++ ) {
+			if ( (unsigned char)buf[i] == 0x80 ) {
+				buf[i] = '\n';
 			}
 		}
-
-		width += m_font->getCharWidth( buf[i] );
-		if ( width > m_maxwidth ) {
+	} else
+#endif
+	{
+		width = 0;
+		lastspace = -1;
+		for ( i = 0; buf[i]; i++ ) {
 			if ( buf[i] == ' ' ) {
-				buf[i] = '\n';
-				width = 0;
-			} else if ( lastspace > -1 ) {
-				i = lastspace;
-				buf[lastspace] = '\n';
+				lastspace = i;
+				if ( !width ) {
+					continue;
+				}
+			}
+
+			width += m_font->getCharWidth( buf[i] );
+			if ( width > m_maxwidth ) {
+				if ( buf[i] == ' ' ) {
+					buf[i] = '\n';
+					width = 0;
+				} else if ( lastspace > -1 ) {
+					i = lastspace;
+					buf[lastspace] = '\n';
+					width = 0;
+					lastspace = -1;
+				} else {
+					width = 0;
+				}
+			} else if ( buf[i] == '\n' ) {
 				width = 0;
 				lastspace = -1;
-			} else {
-				width = 0;
 			}
-		} else if ( buf[i] == '\n' ) {
-			width = 0;
-			lastspace = -1;
 		}
 	}
 
+	width = 0;
 	line = &m_lines.ObjectAt( m_lines.NumObjects() );
 	for ( ; *buf; buf++ ) {
 		charwidth = m_font->getCharWidth( *buf );
@@ -692,6 +754,7 @@ void AliceDialogText::Print( const char *text ) {
 			*line += *buf;
 		}
 	}
+	free( buf_orig );
 
 	if ( line && ( line->length() > 128 ) ) {
 		Print( "\n" );

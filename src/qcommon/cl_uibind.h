@@ -71,6 +71,9 @@ public:
 	UIReggedMaterial *m_rightframe;
 	int               m_scrolloffset;
 	int               m_lastlines;
+#ifdef ALICE_VITA
+	bool              m_jpFont;
+#endif
 
 	AliceDialogText();
 	void         OnSizeChanged( Event *ev );

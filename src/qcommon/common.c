@@ -1371,6 +1371,9 @@ void Com_Init( char *commandLine ) {
 				                   FS_FileInLanguagePak( "gfx/2d/fonts/asrafel.tga" ) ||
 				                   FS_FileInLanguagePak( "gfx/2d/fonts/asrafel.ftx" );
 				encStr = hasFont ? "1251" : "1251_nofont";
+			} else if ( FS_FileInLanguagePak( "fonts/j00font.RitualFont" ) &&
+			            FS_FileInLanguagePak( "gfx/fonts/j00font.tga" ) ) {
+				encStr = "jp_ritual";
 			}
 			Cvar_Get( "vita_loc_enc", encStr, 0 );
 			Cvar_Set( "vita_loc_enc", encStr );

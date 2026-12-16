@@ -1,6 +1,7 @@
 #include "dialog.h"
 #ifdef ALICE_VITA
 #include "loc.h"
+#include "jp_dialog_font.h"
 #endif
 #include "player.h"
 #include "actor.h"
@@ -188,6 +189,23 @@ void DialogText::PrintDialogText( const char *text, float time ) {
 		return;
 	}
 
+#ifdef ALICE_VITA
+	{
+		cvar_t *encVar = gi.cvar( "vita_loc_enc", "1252", 0 );
+		const char *encStr = ( encVar && encVar->string ) ? encVar->string : "1252";
+		if ( !strcmp( encStr, "jp_ritual" ) ) {
+			int jidx = vita_jp_dialog_font_index( entry->name );
+			if ( jidx < 0 ) {
+				jidx = vita_jp_dialog_font_index( text );
+			}
+			if ( jidx >= 0 ) {
+				gi.WidgetPrintf( "aliceDialog", "*font j%02dfont", jidx );
+			} else {
+				gi.WidgetPrintf( "aliceDialog", "*font asrafel" );
+			}
+		}
+	}
+#endif
 	gi.WidgetPrintf( "aliceDialog", "*time %f", time );
 	gi.WidgetPrintf( "aliceDialog", "%s\n", entry->text );
 }
@@ -328,6 +346,15 @@ static void Vita_AddDialogEntry( const char *wav_path, const char *text, void *u
 void DialogText::ParseEntryFile( const char *filename, char *buffer ) {
 	cvar_t *encVar = gi.cvar( "vita_loc_enc", "1252", 0 );
 	const char *encStr = ( encVar && encVar->string ) ? encVar->string : "1252";
+	if ( !strcmp( encStr, "jp_ritual" ) ) {
+		// Japanese EA Square .tlk files are already 8-bit glyph-indexed for
+		// j00font..j16font with 0x80 line-break markers; parse raw bytes intact.
+		int count = vita_loc_parse_tlk( buffer, Vita_AddDialogEntry, &entries );
+		if ( count < 0 ) {
+			error( "ParseEntryFile", "File %s is not a TALK file", filename );
+		}
+		return;
+	}
 	VitaTextEncoding enc = VITA_LOC_ENC_WIN1252;
 	int has_cp1251_font = 0;
 	if ( !strcmp( encStr, "1250" ) ) {

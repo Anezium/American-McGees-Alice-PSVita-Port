@@ -1,5 +1,6 @@
 #include "tr_local.h"
 #ifdef ALICE_VITA
+#include "../../vita/jp_dialog_font.h"
 extern "C" {
 qboolean FS_FileInLanguagePak( const char *filename );
 int      Loc_GetTextEncoding( void );
@@ -454,20 +455,24 @@ fontheader_t *R_LoadFont( const char *name ) {
 		}
 	}
 
+#ifdef ALICE_VITA
+	R_SyncRenderThread();
+#endif
 	R_LoadFontShader( header );
 
 #ifdef ALICE_VITA
-	// For stock Latin-1 fonts (never overwriting a CP1251 Russian font or any
-	// slot that already defines a glyph), alias missing high slots so NBSP (\240),
-	// uppercase Ç/Å/Æ, and smart punctuation never drop silently.
+	// For stock Latin-1 fonts (never overwriting a CP1251 Russian font, a Japanese
+	// glyph-indexed font, or any slot that already defines a glyph), alias missing
+	// high slots so NBSP (\240), uppercase Ç/Å/Æ, and smart punctuation never drop.
 	{
-		bool cp1251Font = ( Loc_GetTextEncoding() == 2 ) &&
+		bool customFont = vita_jp_is_custom_font_name( name ) != 0;
+		bool cp1251Font = !customFont && ( Loc_GetTextEncoding() == 2 ) &&
 		                  ( FS_FileInLanguagePak( va( "fonts/%s.RitualFont", name ) ) ||
 		                    FS_FileInLanguagePak( va( "gfx/fonts/%s.tga", name ) ) ||
 		                    FS_FileInLanguagePak( va( "gfx/fonts/%s.ftx", name ) ) ||
 		                    FS_FileInLanguagePak( va( "gfx/2d/fonts/%s.tga", name ) ) ||
 		                    FS_FileInLanguagePak( va( "gfx/2d/fonts/%s.ftx", name ) ) );
-		if ( !cp1251Font ) {
+		if ( !customFont && !cp1251Font ) {
 			static const unsigned char aliases[][2] = {
 				{ 0xA0, ' ' },
 				{ 0xC5, 0xE5 },

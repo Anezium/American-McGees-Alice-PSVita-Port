@@ -408,6 +408,9 @@ int FS_FileIsInPAK( const char *filename );
 // returns 1 if a file is in the PAK file, otherwise -1
 #ifdef ALICE_VITA
 int FS_VitaPackedFileSize( const char *filename );
+qboolean FS_VitaPacked( fileHandle_t file );
+void FS_VitaLateData( const char *map );
+byte *FS_VitaTakeLateData( const char *path, int *length );
 #endif
 
 int FS_Write( const void *buffer, int len, fileHandle_t f );

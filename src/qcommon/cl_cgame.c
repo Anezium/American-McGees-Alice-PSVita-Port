@@ -372,12 +372,9 @@ CL_ShutdonwCGame
 
 ====================
 */
-#ifdef ALICE_VITA
-extern void TIKI_VitaLateData( qboolean load );
-#endif
 void CL_ShutdownCGame( void ) {
 #ifdef ALICE_VITA
-	TIKI_VitaLateData( qfalse );
+	FS_VitaLateData( NULL );
 #endif
 	cls.cgameStarted = qfalse;
 	if ( cge ) {
@@ -673,8 +670,12 @@ void CL_InitCGame( void ) {
 		tile[sizeof(tile) - 2] += i;
 		re.RegisterShaderNoMip( tile );
 	}
-	if ( !Q_stricmp( cl.mapname, "maps/potears3.bsp" ) )
-		TIKI_VitaLateData( qtrue );
+	if ( !Q_stricmp( cl.mapname, "maps/fortress2.bsp" ) ) {
+		// Warm the skins, not the scripted model or its TIKI handle.
+		re.RegisterShader( "models/null/green.tga" );
+		re.RegisterShader( "models/null/blue.tga" );
+	}
+	FS_VitaLateData( cl.mapname );
 #endif
 	CL_UpdateLoadingScreen();
 	// we will send a usercmd this frame, which

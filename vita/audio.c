@@ -232,6 +232,16 @@ void Vita_PreloadCues( const char *map ) {
 	}
 	vita_pl_init( st );
 
+	if ( map && !Q_stricmp( map, "maps/fortress2.bsp" ) ) {
+		// The first snapshot requests this absent cue. Seed the normal
+		// failed-sound cache; real replacements still go through P2 limits.
+		const char *fire = "sound/environment/fire/fk_fire4.wav";
+		if ( FS_ReadFileEx( fire, NULL, qtrue ) < 0 )
+			S_RegisterSound( fire );
+		else
+			vita_pl_add_wav( st, fire, VITA_PL_TIER_2_TIKI );
+	}
+
 	// Tier 1: Shared scripts (Func_Sound_Init global aliases) and universal combat/drop cues.
 	vita_pl_add_script( st, "scripts/sound.scr", VITA_PL_TIER_1_CORE, 0 );
 	vita_pl_add_script( st, "scripts/utils.scr", VITA_PL_TIER_1_CORE, 0 );

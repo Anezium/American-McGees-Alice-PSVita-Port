@@ -26,6 +26,7 @@
 #include "unzip.h"
 #ifdef ALICE_VITA
 #include "fs_negcache.h"
+#include "fs_vita_late.h"
 static FsNegCache fs_vitaNegCache;
 #endif
 
@@ -220,6 +221,14 @@ qboolean FS_Initialized() {
 #ifdef ALICE_VITA
 qboolean FS_VitaPacked( fileHandle_t file ) {
 	return (qboolean)( file > 0 && file < MAX_FILE_HANDLES && fsh[file].zipFile );
+}
+
+void FS_VitaLateData( const char *map ) {
+	vita_late_load( map );
+}
+
+byte *FS_VitaTakeLateData( const char *path, int *length ) {
+	return vita_late_take( path, length );
 }
 #endif
 
@@ -2291,6 +2300,9 @@ Frees all resources and closes all files
 void FS_Shutdown( void ) {
 	searchpath_t	*p, *next;
 
+#ifdef ALICE_VITA
+	FS_VitaLateData( NULL );
+#endif
 	// free everything
 	for ( p = fs_searchpaths ; p ; p = next ) {
 		next = p->next;
@@ -2688,6 +2700,22 @@ int FS_ReadFileEx( const char *qpath, void **buffer, qboolean quiet ) {
 		isConfig = qfalse;
 	}
 
+#ifdef ALICE_VITA
+	// The camera parser expects the usual NUL-terminated temporary buffer.
+	if ( buffer && !strncmp( qpath, "cams/", 5 ) ) {
+		byte *data = vita_late_take( qpath, &len );
+		if ( data ) {
+			fs_loadCount++;
+			fs_loadStack++;
+			buf = Hunk_AllocateTempMemory( len + 1 );
+			memcpy( buf, data, len );
+			buf[len] = 0;
+			free( data );
+			*buffer = buf;
+			return len;
+		}
+	}
+#endif
 	// look for it in the filesystem or pack files
 	len = FS_FOpenFileRead( qpath, &h, qfalse, quiet );
 	if ( h == 0 ) {

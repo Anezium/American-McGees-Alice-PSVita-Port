@@ -108,7 +108,7 @@ host-check:
 	  $(HOST_CC) $(HOST_FLAGS) -std=c11 -pthread $$src.c -lm -o $$out; \
 	  $$out; \
 	done
-	@set -e; for src in fs_negcache_test snd_vita_window_test snd_vita_preload_test; do \
+	@set -e; for src in fs_negcache_test late_files_test snd_vita_window_test snd_vita_preload_test; do \
 	  out=$(BUILD)/host/$$src; \
 	  $(HOST_CC) $(HOST_FLAGS) -std=c11 -I../src/qcommon $$src.c -lm -o $$out; \
 	  $$out; \

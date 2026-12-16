@@ -4585,74 +4585,28 @@ void TIKI_Frame_Delta_V2( int handle, int animnum, int framenum, vec3_t delta ) 
 }
 
 #ifdef ALICE_VITA
-// These files are first read during the altar and the Duchess cutscene.
-// Keep only their raw bytes. Registering even a data-only TIKI early can
-// shift TIKI indices on the next map if the player leaves before the event.
-extern "C" qboolean FS_VitaPacked( fileHandle_t file );
-static struct {
-	const char *path;
-	byte *data;
-	int length;
-} lateFiles[] = {
-	{ "models/altar_flash.cik", NULL, 0 },
-	{ "models/w_me_super.cik", NULL, 0 },
-	{ "models/weapons/metaessence/me_super_grow.tan", NULL, 0 },
-	{ "models/weapons/metaessence/me_super_idle.tan", NULL, 0 },
-	{ "models/weapons/metaessence/me_super_morph.tan", NULL, 0 }
-};
-
-extern "C" void TIKI_VitaLateData( qboolean load ) {
-	int budget = 144 * 1024;
-	for ( unsigned i = 0; i < sizeof( lateFiles ) / sizeof( lateFiles[0] ); ++i ) {
-		free( lateFiles[i].data );
-		lateFiles[i].data = NULL;
-		if ( !load )
-			continue;
-		fileHandle_t f;
-		int n = FS_FOpenFileRead( lateFiles[i].path, &f, qfalse, qtrue );
-		if ( !f )
-			continue;
-		// Respect loose files, including edits made during development.
-		if ( n > 0 && n <= budget && FS_VitaPacked( f ) ) {
-			byte *data = (byte *)malloc( n );
-			if ( data && FS_Read( data, n, f ) == n ) {
-				lateFiles[i].data = data;
-				lateFiles[i].length = n;
-				budget -= n;
-			} else {
-				free( data );
-			}
-		}
-		FS_FCloseFile( f );
-	}
-}
-
 // Return a normal TAG_TIKI allocation so the regular decoder still owns
 // validation, conversion, lifetime and the order in which handles appear.
 static void *TIKI_TakeLateData( const char *path, int *length, qboolean cik ) {
-	for ( unsigned i = 0; i < sizeof( lateFiles ) / sizeof( lateFiles[0] ); ++i ) {
-		byte *data = lateFiles[i].data;
-		if ( !data || strcmp( path, lateFiles[i].path ) || cacheactive )
-			continue;
-		int n = lateFiles[i].length;
-		int skip = 0;
-		if ( cik ) {
-			int version;
-			if ( n < (int)( sizeof( version ) + sizeof( dtiki_t ) ) )
-				return NULL;
+	if ( cacheactive ) return NULL;
+	int n, skip = 0;
+	byte *data = FS_VitaTakeLateData( path, &n );
+	if ( !data ) return NULL;
+	if ( cik ) {
+		int version = 0;
+		if ( n >= (int)( sizeof( version ) + sizeof( dtiki_t ) ) )
 			memcpy( &version, data, sizeof( version ) );
-			if ( LittleLong( version ) != 1 )
-				return NULL;
-			skip = sizeof( version );
+		if ( LittleLong( version ) != 1 ) {
+			free( data );
+			return NULL;
 		}
-		*length = n - skip;
-		void *buf = Z_TagMalloc( *length, TAG_TIKI );
-		memcpy( buf, data + skip, *length );
-		free( data );
-		lateFiles[i].data = NULL;
-		return buf;
+		skip = sizeof( version );
 	}
-	return NULL;
+	*length = n - skip;
+	void *buf = Z_TagMalloc( *length, TAG_TIKI );
+	memcpy( buf, data + skip, *length );
+	free( data );
+	return buf;
 }
 #endif
 

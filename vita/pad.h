@@ -2,6 +2,29 @@
 #pragma once
 #include <math.h>
 
+typedef enum { VITA_OTHER, VITA_CROSS, VITA_TRIANGLE, VITA_START } VitaPadButton;
+typedef enum { VITA_DEFAULT, VITA_ESCAPE, VITA_SKIP, VITA_CENTER } VitaPadAction;
+
+static inline VitaPadAction vita_pad_action(VitaPadButton button, int roqCut, int engineCut, int game) {
+    if (button == VITA_START) return VITA_ESCAPE;
+    if (button == VITA_CROSS || button == VITA_TRIANGLE) {
+        if (engineCut) return VITA_SKIP;
+        if (roqCut) return VITA_ESCAPE;
+    }
+    return game && button == VITA_TRIANGLE ? VITA_CENTER : VITA_DEFAULT;
+}
+
+typedef enum { VITA_HOLD, VITA_PULL, VITA_DROP, VITA_SHIMMY_LEFT, VITA_SHIMMY_RIGHT } VitaHang;
+
+static inline VitaHang vita_hang(int forward, int right, int up) {
+    int x = right < 0 ? -right : right;
+    int y = forward < 0 ? -forward : forward;
+    if (up > 0) return VITA_PULL;
+    if (y >= x && y > 32) return forward > 0 ? VITA_PULL : VITA_DROP;
+    if (x > 32) return right < 0 ? VITA_SHIMMY_LEFT : VITA_SHIMMY_RIGHT;
+    return VITA_HOLD;
+}
+
 // CL_JoystickMove multiplies the movement axes by 256/32768. Its two look
 // axes use the full signed range. Keep a circular gate in both cases.
 static inline float vita_stick(unsigned char x, unsigned char y, int full, int out[2]) {
@@ -18,7 +41,7 @@ static inline float vita_stick(unsigned char x, unsigned char y, int full, int o
     return amount;
 }
 
-// Smooth progressive aiming curve for the right stick: fine precision near
+// Smooth progressive aiming curve for the right stick: fine precision nea
 // center (0.153 at 30% deflection) while preserving full 1.0 turn speed at
 // the rim, strictly monotonic on [0, 1] with non-zero initial slope.
 static inline float vita_stick_curve(float amount) {

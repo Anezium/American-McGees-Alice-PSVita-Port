@@ -506,6 +506,9 @@ static void RB_Hyperspace( void ) {
 }
 
 static void SetViewportAndScissor( void ) {
+#ifdef ALICE_VITA
+	vita_scissor2d_reset( &backEnd.scissor2D );
+#endif
 	qglMatrixMode(GL_PROJECTION);
 	qglLoadMatrixf( backEnd.viewParms.projectionMatrix );
 	qglMatrixMode(GL_MODELVIEW);
@@ -1140,6 +1143,7 @@ const void	*RB_SwapBuffers( const void *data ) {
 	backEnd.projection2D = qfalse;
 
 #ifdef ALICE_VITA
+	vita_scissor2d_reset( &backEnd.scissor2D );
 	return (const void *)( (const byte *)cmd + ( ( sizeof( *cmd ) + 7 ) & ~7u ) );
 #else
 	return (const void *)(cmd + 1);

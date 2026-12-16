@@ -94,6 +94,9 @@ public:
 	void        addParm( str parm );
 	int         numParms( void );
 	void        clearCheck( void );
+#ifdef ALICE_VITA
+	inline void clearPrevious( void ) { previous_result = qfalse; }
+#endif
 };
 
 inline void Conditional::addParm( str parm ) {

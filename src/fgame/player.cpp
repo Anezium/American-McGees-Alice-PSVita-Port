@@ -26,6 +26,9 @@
 #include "actor.h"
 #include "worldspawn.h"
 #include "demondice.h"
+#ifdef ALICE_VITA
+#include "../../vita/pad.h"
+#endif
 
 #define SLOPE_45_MIN    0.7071f
 #define SLOPE_45_MAX    0.831f
@@ -1268,18 +1271,39 @@ qboolean Player::checkturnright( Conditional &condition ) {
 }
 
 qboolean Player::checkforward( Conditional &condition ) {
+#ifdef ALICE_VITA
+	if ( movecontrol == MOVECONTROL_HANGING ) {
+		if ( vita_hang( last_ucmd.forwardmove, last_ucmd.rightmove, last_ucmd.upmove ) != VITA_PULL )
+			return qfalse;
+		// HANG_IDLE tests +FORWARD even when forward was held before grabbing.
+		condition.clearPrevious();
+		return qtrue;
+	}
+#endif
 	return (qboolean)( last_ucmd.forwardmove > 0 );
 }
 
 qboolean Player::checkbackward( Conditional &condition ) {
+#ifdef ALICE_VITA
+	if ( movecontrol == MOVECONTROL_HANGING )
+		return (qboolean)( vita_hang( last_ucmd.forwardmove, last_ucmd.rightmove, last_ucmd.upmove ) == VITA_DROP );
+#endif
 	return (qboolean)( last_ucmd.forwardmove < 0 );
 }
 
 qboolean Player::checkstrafeleft( Conditional &condition ) {
+#ifdef ALICE_VITA
+	if ( movecontrol == MOVECONTROL_HANGING )
+		return (qboolean)( vita_hang( last_ucmd.forwardmove, last_ucmd.rightmove, last_ucmd.upmove ) == VITA_SHIMMY_LEFT );
+#endif
 	return (qboolean)( last_ucmd.rightmove < 0 );
 }
 
 qboolean Player::checkstraferight( Conditional &condition ) {
+#ifdef ALICE_VITA
+	if ( movecontrol == MOVECONTROL_HANGING )
+		return (qboolean)( vita_hang( last_ucmd.forwardmove, last_ucmd.rightmove, last_ucmd.upmove ) == VITA_SHIMMY_RIGHT );
+#endif
 	return (qboolean)( last_ucmd.rightmove > 0 );
 }
 

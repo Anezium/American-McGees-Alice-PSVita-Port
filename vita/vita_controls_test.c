@@ -284,7 +284,36 @@ static void test_vita_fps_logic(void) {
     puts("[PASS] test_vita_fps_logic");
 }
 
+static void test_cutscene_buttons(void) {
+    const VitaPadButton buttons[] = { VITA_CROSS, VITA_TRIANGLE, VITA_START };
+    for (unsigned i = 0; i < 3; ++i) {
+        VitaPadButton b = buttons[i];
+        VitaPadAction normal = b == VITA_START ? VITA_ESCAPE : VITA_DEFAULT;
+        assert(vita_pad_action(b, 0, 0, 1) == (b == VITA_TRIANGLE ? VITA_CENTER : normal));
+        assert(vita_pad_action(b, 0, 0, 0) == normal); // menu
+        assert(vita_pad_action(b, 1, 0, 0) == VITA_ESCAPE);
+        assert(vita_pad_action(b, 0, 1, 0) == (b == VITA_START ? VITA_ESCAPE : VITA_SKIP));
+    }
+    puts("[PASS] test_cutscene_buttons");
+}
+
+static void test_hanging(void) {
+    assert(vita_hang(0, 0, 127) == VITA_PULL);
+    assert(vita_hang(-90, 110, 1) == VITA_PULL);
+    assert(vita_hang(90, -3, 0) == VITA_PULL);
+    assert(vita_hang(33, 33, 0) == VITA_PULL);
+    assert(vita_hang(-5, -90, 0) == VITA_SHIMMY_LEFT);
+    assert(vita_hang(5, 90, 0) == VITA_SHIMMY_RIGHT);
+    assert(vita_hang(-90, 90, 0) == VITA_DROP);
+    assert(vita_hang(-127, 0, 0) == VITA_DROP);
+    assert(vita_hang(32, -32, 0) == VITA_HOLD);
+    assert(vita_hang(0, 0, -1) == VITA_HOLD);
+    puts("[PASS] test_hanging");
+}
+
 int main(void) {
+    test_cutscene_buttons();
+    test_hanging();
     test_stick_and_aim_curve();
     test_stick_nav_and_autorepeat();
     test_touch_and_menu_cursor();

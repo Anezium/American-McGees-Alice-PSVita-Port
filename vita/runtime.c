@@ -212,7 +212,9 @@ void IN_Frame( void ) {
 	extern void Vita_ExercisePad( SceCtrlData *pad );
 	Vita_ExercisePad( &pad );
 #endif
-	int cut = cls.state == CA_CINEMATIC || (cls.state == CA_ACTIVE && (cl.snap.ps.stats[STAT_CINEMATIC] & 1));
+	int roqCut = cls.state == CA_CINEMATIC;
+	int engineCut = cls.state == CA_ACTIVE && (cl.snap.ps.stats[STAT_CINEMATIC] & 1) && !cls.keyCatchers && !UI_MenuUp();
+	int cut = roqCut || engineCut;
 	int game = cls.state == CA_ACTIVE && !cls.keyCatchers && !cut && !UI_MenuUp();
 	int menu = !game && !cut;
 	int move[2] = {0}, look[2] = {0};
@@ -379,8 +381,16 @@ void IN_Frame( void ) {
 #ifndef ALICE_DEVICE_TEST
 		if ( menu && bit == SCE_CTRL_TRIANGLE ) key = K_JOY13;
 #endif
-		if ( cut && bit == SCE_CTRL_CROSS ) key = K_ESCAPE;
-		if ( game && bit == SCE_CTRL_TRIANGLE ) {
+		VitaPadButton button = bit == SCE_CTRL_CROSS ? VITA_CROSS :
+		                       bit == SCE_CTRL_TRIANGLE ? VITA_TRIANGLE :
+		                       bit == SCE_CTRL_START ? VITA_START : VITA_OTHER;
+		VitaPadAction action = vita_pad_action( button, roqCut, engineCut, game );
+		if ( action == VITA_SKIP ) {
+			Cbuf_AddText( "skipcinematic\n" );
+			key = 0;
+		} else if ( action == VITA_ESCAPE ) {
+			key = K_ESCAPE;
+		} else if ( action == VITA_CENTER ) {
 			if ( cl.snap.ps.pm_type == PM_DEAD ) {
 				key = K_ENTER;
 			} else {

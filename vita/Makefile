@@ -103,7 +103,7 @@ HOST_FLAGS = -O3 -ffp-contract=off -Wall -Wextra -Werror
 .PHONY: host-check
 host-check:
 	@mkdir -p $(BUILD)/host
-	@set -e; for src in angle_test thumbnail_test log_test loc_test pcm_window_test vita_controls_test gxm/bounds_test gxm/face_cache_test gxm/gamma_test gxm/mip_test gxm/p1_cgame_front_test gxm/pages_test gxm/pacing_test gxm/portal_test gxm/stream_test gxm/submit_test; do \
+	@set -e; for src in angle_test thumbnail_test log_test loc_test pcm_window_test scissor2d_test vita_controls_test gxm/bounds_test gxm/face_cache_test gxm/gamma_test gxm/mip_test gxm/p1_cgame_front_test gxm/pages_test gxm/pacing_test gxm/portal_test gxm/stream_test gxm/submit_test; do \
 	  out=$(BUILD)/host/$$(basename $$src); \
 	  $(HOST_CC) $(HOST_FLAGS) -std=c11 -pthread $$src.c -lm -o $$out; \
 	  $$out; \

@@ -74,6 +74,27 @@ void R_LoadFontShader( fontheader_t *font ) {
 }
 
 #ifdef ALICE_VITA
+static bool VitaGlyphVertices( const letterloc_t *loc, float x, float y, float width, float height,
+                               float z, float angle ) {
+	float x1 = x + width, y1 = y + height;
+	float u = loc->pos[0], v = loc->pos[1];
+	float u1 = u + loc->size[0], v1 = v + loc->size[1];
+	if ( !angle && backEnd.scissor2D.active &&
+	     !vita_scissor2d_clip_quad( &backEnd.scissor2D, &x, &y, &x1, &y1, &u, &v, &u1, &v1 ) )
+		return false;
+
+	RB_CheckOverflow( 4, 6 );
+	for ( int j = 0; j < 4; ++j ) {
+		int i = tess.numVertexes + j;
+		tess.texCoords[i][0][0] = ( j & 1 ) ? u1 : u;
+		tess.texCoords[i][0][1] = ( j & 2 ) ? v1 : v;
+		tess.xyz[i][0] = ( j & 1 ) ? x1 : x;
+		tess.xyz[i][1] = ( j & 2 ) ? y1 : y;
+		tess.xyz[i][2] = z;
+	}
+	return true;
+}
+
 extern "C" void RB_ExecuteDrawString( const drawStringCommand_t *cmd, const char *text ) {
 	fontheader_t *font = cmd->font;
 	float x = cmd->x, y = cmd->y;
@@ -104,29 +125,11 @@ extern "C" void RB_ExecuteDrawString( const drawStringCommand_t *cmd, const char
 		default: {
 			int indirected = font->indirection[c];
 			if ( indirected == -1 ) break;
-			RB_CheckOverflow( 4, 6 );
 			letterloc_t *loc = &font->locations[indirected];
 			float charWidth = loc->size[0] * 256.0 * cmd->generalScale * cmd->scalex;
-			tess.texCoords[tess.numVertexes][0][0] = loc->pos[0];
-			tess.texCoords[tess.numVertexes][0][1] = loc->pos[1];
-			tess.texCoords[tess.numVertexes + 1][0][0] = loc->pos[0] + loc->size[0];
-			tess.texCoords[tess.numVertexes + 1][0][1] = loc->pos[1];
-			tess.texCoords[tess.numVertexes + 2][0][0] = loc->pos[0];
-			tess.texCoords[tess.numVertexes + 2][0][1] = loc->pos[1] + loc->size[1];
-			tess.texCoords[tess.numVertexes + 3][0][0] = loc->pos[0] + loc->size[0];
-			tess.texCoords[tess.numVertexes + 3][0][1] = loc->pos[1] + loc->size[1];
-			tess.xyz[tess.numVertexes][0] = x;
-			tess.xyz[tess.numVertexes][1] = y;
-			tess.xyz[tess.numVertexes][2] = cmd->fontZ;
-			tess.xyz[tess.numVertexes + 1][0] = x + charWidth;
-			tess.xyz[tess.numVertexes + 1][1] = y;
-			tess.xyz[tess.numVertexes + 1][2] = cmd->fontZ;
-			tess.xyz[tess.numVertexes + 2][0] = x;
-			tess.xyz[tess.numVertexes + 2][1] = y + charHeight;
-			tess.xyz[tess.numVertexes + 2][2] = cmd->fontZ;
-			tess.xyz[tess.numVertexes + 3][0] = x + charWidth;
-			tess.xyz[tess.numVertexes + 3][1] = y + charHeight;
-			tess.xyz[tess.numVertexes + 3][2] = cmd->fontZ;
+			bool visible = VitaGlyphVertices( loc, x, y, charWidth, charHeight, cmd->fontZ, cmd->angle );
+			x += charWidth + cmd->hspacing;
+			if ( !visible ) break;
 			if ( cmd->angle ) {
 				for ( int j = 0; j < 4; j++ ) {
 					VectorCopy( tess.xyz[tess.numVertexes + j], pt );
@@ -143,7 +146,6 @@ extern "C" void RB_ExecuteDrawString( const drawStringCommand_t *cmd, const char
 			tess.indexes[tess.numIndexes + 3] = tess.numVertexes + 1;
 			tess.indexes[tess.numIndexes + 4] = tess.numVertexes + 3;
 			tess.indexes[tess.numIndexes + 5] = tess.numVertexes + 2;
-			x += charWidth + cmd->hspacing;
 			tess.numVertexes += 4;
 			tess.numIndexes += 6;
 			break;
@@ -254,13 +256,17 @@ void R_DrawString( fontheader_t *font, const char *text, float x, float y, float
 				break;
 			}
 
-			RB_CheckOverflow( 4, 6 );
-
 			loc = &font->locations[indirected];
 
 			charWidth = loc->size[0] * 256.0 * s_fontGeneralScale;
 			charWidth *= scalex;
 
+#ifdef ALICE_VITA
+			bool visible = VitaGlyphVertices( loc, x, y, charWidth, charHeight, s_fontZ, angle );
+			x += charWidth + hspacing;
+			if ( !visible ) break;
+#else
+			RB_CheckOverflow( 4, 6 );
 			tess.texCoords[tess.numVertexes][0][0] = loc->pos[0];
 			tess.texCoords[tess.numVertexes][0][1] = loc->pos[1];
 			tess.texCoords[tess.numVertexes + 1][0][0] = loc->pos[0] + loc->size[0];
@@ -282,6 +288,7 @@ void R_DrawString( fontheader_t *font, const char *text, float x, float y, float
 			tess.xyz[tess.numVertexes + 3][0] = x + charWidth;
 			tess.xyz[tess.numVertexes + 3][1] = y + charHeight;
 			tess.xyz[tess.numVertexes + 3][2] = s_fontZ;
+#endif
 
 			if ( angle ) {
 				for ( j = 0; j < 4; j++ ) {
@@ -301,7 +308,9 @@ void R_DrawString( fontheader_t *font, const char *text, float x, float y, float
 			tess.indexes[tess.numIndexes + 4] = tess.numVertexes + 3;
 			tess.indexes[tess.numIndexes + 5] = tess.numVertexes + 2;
 
+#ifndef ALICE_VITA
 			x += charWidth + hspacing;
+#endif
 
 			tess.numVertexes += 4;
 			tess.numIndexes += 6;

@@ -10,6 +10,9 @@ extern "C" {
 #include "qcommon.h"
 #include "tr_public.h"
 #include "qgl.h"
+#ifdef ALICE_VITA
+#include "../../vita/scissor2d.h"
+#endif
 
 #define GL_INDEX_TYPE		GL_UNSIGNED_INT
 typedef unsigned int glIndex_t;
@@ -914,6 +917,9 @@ typedef struct {
 	void ( *sphereLightFunc )( unsigned char *colors );
 	int               streamStartVertex;
 	qboolean          projection2D; // if qtrue, drawstretchpic doesn't need to change modes
+#ifdef ALICE_VITA
+	VitaScissor2D     scissor2D;
+#endif
 	byte              color2D[4];
 	qboolean          vertexes2D; // shader needs to be finished
 	trRefEntity_t     entity2D;   // currentEntity will point at this when doing 2D rendering

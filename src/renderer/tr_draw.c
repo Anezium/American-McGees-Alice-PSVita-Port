@@ -78,6 +78,7 @@ void RB_ExecuteDrawBox( float x, float y, float w, float h ) {
 }
 
 void RB_ExecuteSet2DWindow( int x, int y, int w, int h, float left, float right, float bottom, float top, float n, float f ) {
+	vita_scissor2d_set_window( &backEnd.scissor2D, x, y, w, h, left, right, bottom, top );
 	qglViewport( x * glState.supersample, y * glState.supersample, w * glState.supersample, h * glState.supersample );
 	qglScissor( x * glState.supersample, y * glState.supersample, w * glState.supersample, h * glState.supersample );
 	qglMatrixMode( GL_PROJECTION );
@@ -97,6 +98,7 @@ void RB_ExecuteSet2DWindow( int x, int y, int w, int h, float left, float right,
 }
 
 void RB_ExecuteScissor( int x, int y, int width, int height ) {
+	vita_scissor2d_set_rect( &backEnd.scissor2D, x, y, width, height );
 	qglEnable( GL_SCISSOR_TEST );
 	qglScissor( x * glState.supersample, y * glState.supersample, width * glState.supersample, height * glState.supersample );
 }
@@ -429,6 +431,9 @@ void Set2DWindow( int x, int y, int w, int h, float left, float right, float bot
 	}
 #endif
 	R_SyncRenderThread();
+#ifdef ALICE_VITA
+	vita_scissor2d_set_window( &backEnd.scissor2D, x, y, w, h, left, right, bottom, top );
+#endif
 	qglViewport( x * glState.supersample, y * glState.supersample, w * glState.supersample, h * glState.supersample );
 	qglScissor( x * glState.supersample, y * glState.supersample, w * glState.supersample, h * glState.supersample );
 	qglMatrixMode( GL_PROJECTION );
@@ -461,6 +466,9 @@ void RE_Scissor( int x, int y, int width, int height ) {
 	}
 #endif
 	R_SyncRenderThread();
+#ifdef ALICE_VITA
+	vita_scissor2d_set_rect( &backEnd.scissor2D, x, y, width, height );
+#endif
 	qglEnable( GL_SCISSOR_TEST );
 	qglScissor( x * glState.supersample, y * glState.supersample, width * glState.supersample, height * glState.supersample );
 	GLimp_Suspend();

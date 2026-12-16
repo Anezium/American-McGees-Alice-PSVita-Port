@@ -8,6 +8,7 @@
 // are processed when the animation specifies it to.
 
 #include "cg_commands.h"
+#include "cg_precache.h"
 #include "qfiles.h"
 #ifdef ALICE_VITA
 #include "vita_sprite_scale.h"
@@ -2391,7 +2392,13 @@ void ClientGameCommandManager::SetLength( Event *ev ) {
 // SetShader
 //===============
 void ClientGameCommandManager::SetShader( Event *ev ) {
-	m_spawnthing->cgd.shadername = ev->GetString( 1 );
+	const char *name = ev->GetString( 1 );
+	m_spawnthing->cgd.shadername = name;
+#ifdef ALICE_VITA
+	if ( name && name[0] ) {
+		cgi.R_RegisterShader( name );
+	}
+#endif
 }
 
 //===============
@@ -4740,6 +4747,11 @@ void CacheResource( const char *stuff ) {
 		int hModel = cgi.R_RegisterModel( real_stuff.c_str() );
 		cachedModelList.AddUniqueObject( hModel );
 	} else if ( strstr( real_stuff.c_str(), ".spr" ) ) {
+#ifdef ALICE_VITA
+		// Register both the MOD_SPRITE model (LIGHTMAP_NONE shader) used by
+		// SpawnTempModel and the LIGHTMAP_2D shader used by mark/2D callers.
+		cgi.R_RegisterModel( real_stuff.c_str() );
+#endif
 		cgi.R_RegisterShader( real_stuff.c_str() );
 	}
 }
@@ -5302,6 +5314,8 @@ void ClientGameCommandManager::FreeAllEmitters( void ) {
 }
 
 #ifdef ALICE_VITA
+static void CG_ResetPrecachedTikis( void );
+
 // The PC unloads cgame here. Static objects on the Vita must drop every
 // pointer into TAG_CGAME before CL_ShutdownCGame frees the tag.
 void ClientGameCommandManager::ReleaseLevel( void ) {
@@ -5320,6 +5334,7 @@ void CG_ReleaseLevelCommands( void ) {
 	commandManager.ReleaseLevel();
 	cachedModelList.ClearObjectList();
 	initTikiList.ClearObjectList();
+	CG_ResetPrecachedTikis();
 	current_entity = NULL;
 	current_entity_number = -1;
 	current_centity = NULL;
@@ -5344,7 +5359,98 @@ void CG_FlushCommandManager( void ) {
 	commandManager.FreeAllTempModels();
 	commandManager.FreeAllEmitters();
 	initTikiList.ClearObjectList();
+#ifdef ALICE_VITA
+	CG_ResetPrecachedTikis();
+#endif
 }
+
+#ifdef ALICE_VITA
+enum { CG_MAX_PRECACHED_TIKIS = 1024 };
+static int cgPrecachedTikis[CG_MAX_PRECACHED_TIKIS];
+static int cgNumPrecachedTikis;
+
+static void CG_ResetPrecachedTikis( void ) {
+	cgNumPrecachedTikis = 0;
+}
+
+static int CG_MarkPrecachedTiki( int tikihandle ) {
+	if ( tikihandle < 0 ) return 0;
+	for ( int i = 0; i < cgNumPrecachedTikis; ++i ) {
+		if ( cgPrecachedTikis[i] == tikihandle ) return 0;
+	}
+	if ( cgNumPrecachedTikis < CG_MAX_PRECACHED_TIKIS ) {
+		cgPrecachedTikis[cgNumPrecachedTikis++] = tikihandle;
+	}
+	return 1;
+}
+
+static void CG_PrecacheTikiRenderAssets( int tikihandle, int scanInit, int depth );
+
+static void CG_EmitPrecacheAsset( cgPrecacheKind_t kind, const char *name, void *ctx ) {
+	int depth = *(int *)ctx;
+	if ( !name || !name[0] ) return;
+	str lower( name );
+	lower.tolower();
+	if ( kind == CG_PRECACHE_TIKI ) {
+		int hModel = cgi.R_RegisterModel( lower.c_str() );
+		if ( hModel > 0 && depth < 4 ) {
+			int childTiki = cgi.TIKI_GetHandle( hModel );
+			if ( childTiki >= 0 ) {
+				// Read-only precache only: never execute ProcessInitCommands
+				// (which runs emitter crandom()/rand() and mutates shared RNG).
+				CG_PrecacheTikiRenderAssets( childTiki, 1, depth + 1 );
+			}
+		}
+	} else if ( kind == CG_PRECACHE_SPRITE ) {
+		cgi.R_RegisterModel( lower.c_str() );
+		cgi.R_RegisterShader( lower.c_str() );
+	} else if ( kind == CG_PRECACHE_SHADER ) {
+		cgi.R_RegisterShader( lower.c_str() );
+	}
+}
+
+// Pure read-only scan of TIKI client init/frame commands so combat sprites,
+// weapon swipes, beams and decals are resident before gameplay without
+// executing events, creating emitters, or advancing shared libc rand().
+static void CG_PrecacheTikiRenderAssets( int tikihandle, int scanInit, int depth ) {
+	if ( !CG_MarkPrecachedTiki( tikihandle ) ) return;
+	if ( scanInit ) {
+		tiki_cmd_t initCmds;
+		if ( cgi.InitCommands( tikihandle, &initCmds ) ) {
+			for ( int i = 0; i < initCmds.num_cmds; ++i ) {
+				CG_ExtractTikiRenderAssets( initCmds.cmds[i].num_args,
+				                            (const char *const *)initCmds.cmds[i].args,
+				                            CG_EmitPrecacheAsset, &depth );
+			}
+		}
+	}
+	int numAnims = cgi.NumAnims( tikihandle );
+	for ( int anim = 0; anim < numAnims; ++anim ) {
+		if ( !cgi.Anim_HasCommands( tikihandle, anim ) ) continue;
+		int numFrames = cgi.Anim_NumFrames( tikihandle, anim );
+		for ( int frame = TIKI_FRAME_CMD_ENTRY; frame < numFrames; ++frame ) {
+			tiki_cmd_t cmds;
+			if ( !cgi.Frame_Commands( tikihandle, anim, frame, &cmds ) ) continue;
+			for ( int i = 0; i < cmds.num_cmds; ++i ) {
+				CG_ExtractTikiRenderAssets( cmds.cmds[i].num_args,
+				                            (const char *const *)cmds.cmds[i].args,
+				                            CG_EmitPrecacheAsset, &depth );
+			}
+		}
+	}
+}
+
+void CG_PrecacheModelRenderAssets( const char *modelname ) {
+	if ( !modelname || !modelname[0] ) return;
+	qhandle_t hModel = cgi.R_RegisterModel( modelname );
+	if ( hModel > 0 ) {
+		int tiki = cgi.TIKI_GetHandle( hModel );
+		if ( tiki >= 0 ) {
+			CG_PrecacheTikiRenderAssets( tiki, 1, 0 );
+		}
+	}
+}
+#endif
 
 void ProcessInitCommands( int tikihandle ) {
 	int i, j, num_args;
@@ -5379,6 +5485,9 @@ void ProcessInitCommands( int tikihandle ) {
 				current_tiki = -1;
 			}
 		}
+#ifdef ALICE_VITA
+		CG_PrecacheTikiRenderAssets( tikihandle, 0, 0 );
+#endif
 	}
 }
 

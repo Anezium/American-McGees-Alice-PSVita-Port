@@ -13,6 +13,7 @@
 #endif
 #include "q_shared.h"
 #include "client.h"
+#include "pad.h"
 #ifdef ALICE_DEVICE_TEST
 #include "trial.h"
 #include "bg_public.h"
@@ -21,11 +22,14 @@
 unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
 extern void Vita_OpenLog( void );
 extern void Vita_LogTick( void );
+extern void Vita_InputReset( void );
 extern unsigned Vita_PresentCount( void );
+extern int g_bIsBigSuspended;
 #ifdef ALICE_DEVICE_TEST
 static int target = 30;
 #elif defined(ALICE_NATIVE_GXM)
 static int halfRefresh;
+static cvar_t *vita_fps;
 #endif
 
 int Vita_FrameLimit( int fps, int fallback ) {
@@ -35,7 +39,8 @@ int Vita_FrameLimit( int fps, int fallback ) {
 #else
 	// Override only gameplay pacing. Leave the user's saved frame limit,
 	// movie clock, and the menu frame limiter untouched.
-	fps = pace_game_rate( fps, halfRefresh );
+	int requested = vita_resolve_fps( vita_fps ? vita_fps->integer : 60, halfRefresh );
+	fps = pace_game_rate( fps, requested == 30 );
 #endif
 	int period = fps == 30 ? 2 : (fps == 60 ? 1 : 0);
 	if ( gxm_pace( cls.state == CA_ACTIVE && cl.snap.valid ? period : 0 ) )
@@ -64,7 +69,7 @@ static void log_clocks( const char *phase ) {
 	Sys_Print( line );
 }
 
-static void startup_clocks( void ) {
+static void apply_clocks( const char *phase ) {
 	char line[128];
 	int arm = scePowerSetArmClockFrequency( 444 );
 	int bus = scePowerSetBusClockFrequency( 222 );
@@ -72,7 +77,61 @@ static void startup_clocks( void ) {
 	int xbar = scePowerSetGpuXbarClockFrequency( 166 );
 	snprintf( line, sizeof( line ), "CLOCKS: set_rc=%d,%d,%d,%d\n", arm, bus, gpu, xbar );
 	Sys_Print( line );
-	log_clocks( "startup" );
+	log_clocks( phase );
+}
+
+static void startup_clocks( void ) {
+	apply_clocks( "startup" );
+}
+
+static SceUID powerCb = -1;
+
+static int power_callback( int notifyId, int notifyCount, int powerInfo, void *userData ) {
+	(void)notifyId;
+	(void)notifyCount;
+	(void)userData;
+	if ( powerInfo & ( SCE_POWER_CB_SYSTEM_SUSPEND | SCE_POWER_CB_APP_SUSPEND |
+	                   SCE_POWER_CB_THERMAL_SUSPEND | SCE_POWER_CB_LOW_BATTERY_SUSPEND ) ) {
+		g_bIsBigSuspended = 1;
+		Vita_InputReset();
+		gxm_on_suspend();
+		Sys_Print( "VITA: power suspend\n" );
+	}
+	if ( powerInfo & ( SCE_POWER_CB_SYSTEM_RESUMING | SCE_POWER_CB_APP_RESUMING ) ) {
+		g_bIsBigSuspended = 1;
+	}
+	if ( powerInfo & ( SCE_POWER_CB_SYSTEM_RESUME | SCE_POWER_CB_APP_RESUME |
+	                   SCE_POWER_CB_AFTER_SYSTEM_RESUME ) ) {
+		g_bIsBigSuspended = 0;
+		gxm_on_resume();
+		apply_clocks( "resume" );
+		Vita_InputReset();
+		Sys_Print( "VITA: power resume complete\n" );
+	}
+	return 0;
+}
+
+static void register_power_callback( void ) {
+	if ( powerCb >= 0 )
+		return;
+	powerCb = sceKernelCreateCallback( "AlicePowerCb", 0, power_callback, NULL );
+	if ( powerCb < 0 ) {
+		Sys_Print( "VITA: sceKernelCreateCallback failed\n" );
+		return;
+	}
+	if ( scePowerRegisterCallback( powerCb ) < 0 ) {
+		sceKernelDeleteCallback( powerCb );
+		powerCb = -1;
+		Sys_Print( "VITA: scePowerRegisterCallback failed\n" );
+	}
+}
+
+static void unregister_power_callback( void ) {
+	if ( powerCb < 0 )
+		return;
+	scePowerUnregisterCallback( powerCb );
+	sceKernelDeleteCallback( powerCb );
+	powerCb = -1;
 }
 #endif
 
@@ -627,6 +686,16 @@ static int run_engine( SceSize length, void *arg ) {
 	Loc_Init();
 	Sys_Print( "VITA: Com_Init\n" );
 	Com_Init( startup );
+#ifdef ALICE_NATIVE_GXM
+#ifndef ALICE_DEVICE_TEST
+	vita_fps = Cvar_Get( "vita_fps", "60", CVAR_ARCHIVE );
+	Com_Printf( "VITA: vita_fps=%s (effective=%d Hz%s)\n",
+	            vita_fps->string,
+	            vita_resolve_fps( vita_fps->integer, halfRefresh ),
+	            halfRefresh ? ", R boot override" : "" );
+#endif
+	register_power_callback();
+#endif
 	Sys_Print( "VITA: S_Init\n" );
 	S_Init( qtrue );
 #ifdef ALICE_DEVICE_TEST
@@ -642,6 +711,9 @@ start_segment:
 	int snapshots = 0, firstTime = 0, lastTime = -1;
 	unsigned firstPresent = Vita_PresentCount();
 	for ( unsigned frame = 1; ; ++frame ) {
+#ifdef ALICE_NATIVE_GXM
+		sceKernelCheckCallback();
+#endif
 		Com_Frame();
 		Vita_LogTick();
 		if ( test < 0 )
@@ -664,6 +736,7 @@ start_segment:
 				if ( gxm_drain_display() < 0 ) Sys_Error( "Trial display failed" );
 				log_clocks( "end" );
 				S_Shutdown( qtrue );
+				unregister_power_callback();
 				Sys_Quit();
 			}
 			int done = measure_frame();
@@ -705,6 +778,9 @@ start_segment:
 		}
 #endif
 		S_Shutdown( qtrue );
+#ifdef ALICE_NATIVE_GXM
+		unregister_power_callback();
+#endif
 		Sys_Quit();
 	}
 }

@@ -1,4 +1,5 @@
 #include <psp2/ctrl.h>
+#include <psp2/touch.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
@@ -11,13 +12,19 @@
 #include "pad.h"
 #include "save.h"
 
+extern void UI_SetVitaCursor( qboolean show );
+extern float UI_GetWidthOffset( void );
+extern void CL_ResetInputTiming( void );
+
 static SceUID logFile = -1;
 static SceUID logLock = -1;
 #include "log_queue.h"
 static char clipboard[1024];
-static sysEvent_t pending[32];
+enum { PENDING_EVENTS = 64 };
+static sysEvent_t pending[PENDING_EVENTS];
 static unsigned head, tail;
 int g_bIsBigSuspended;
+static VitaTouchPanel touchPanel = { 0, VITA_TOUCH_DEFAULT_MAX_X, 0, VITA_TOUCH_DEFAULT_MAX_Y };
 
 void Vita_OpenLog( void ) {
 	Sys_Mkdir( "ux0:data" );
@@ -81,35 +88,103 @@ void Sys_Quit( void ) {
 
 void Sys_Init( void ) {
 	sceCtrlSetSamplingMode( SCE_CTRL_MODE_ANALOG );
+	sceTouchSetSamplingState( SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START );
+	SceTouchPanelInfo info;
+	if ( sceTouchGetPanelInfo( SCE_TOUCH_PORT_FRONT, &info ) >= 0 &&
+	     info.maxDispX > info.minDispX && info.maxDispY > info.minDispY ) {
+		touchPanel.min_x = info.minDispX;
+		touchPanel.max_x = info.maxDispX;
+		touchPanel.min_y = info.minDispY;
+		touchPanel.max_y = info.maxDispY;
+	}
 }
 
 static void queue( sysEventType_t type, int a, int b ) {
-	if ( head - tail == 32 )
+	if ( head - tail == PENDING_EVENTS )
 		return;
-	pending[head++ % 32] = (sysEvent_t){ Sys_Milliseconds(), type, a, b, 0, NULL };
+	pending[head++ % PENDING_EVENTS] = (sysEvent_t){ Sys_Milliseconds(), type, a, b, 0, NULL };
 }
 
 sysEvent_t Sys_GetEvent( void ) {
 	Vita_SavePoll();
 	if ( head != tail )
-		return pending[tail++ % 32];
+		return pending[tail++ % PENDING_EVENTS];
 	return (sysEvent_t){ .evTime = Sys_Milliseconds(), .evType = SE_NONE };
 }
 
+static const struct { unsigned bit; int game, menu; } pad_buttons[] = {
+	{ SCE_CTRL_START, K_ESCAPE, K_ESCAPE }, { SCE_CTRL_SELECT, K_TAB, K_TAB },
+	{ SCE_CTRL_UP, 'c', K_UPARROW }, { SCE_CTRL_DOWN, 0, K_DOWNARROW },
+	{ SCE_CTRL_LEFT, K_MWHEELUP, K_LEFTARROW }, { SCE_CTRL_RIGHT, K_MWHEELDOWN, K_RIGHTARROW },
+	{ SCE_CTRL_CROSS, K_SPACE, K_ENTER }, { SCE_CTRL_CIRCLE, 'f', K_ESCAPE },
+	{ SCE_CTRL_SQUARE, K_ENTER, K_JOY16 }, { SCE_CTRL_TRIANGLE, 0, K_ESCAPE },
+	{ SCE_CTRL_LTRIGGER, K_MOUSE2, K_JOY9 }, { SCE_CTRL_RTRIGGER, K_MOUSE1, K_JOY10 },
+	{ 1u << 24, K_SHIFT, 0 }
+};
+// Release the key that was pressed, even if a menu opened or suspend occurred in between.
+static int held[sizeof( pad_buttons ) / sizeof( pad_buttons[0] )];
+static unsigned previous;
+static int wasGame;
+#ifndef ALICE_DEVICE_TEST
+static const int navKeys[4] = { K_UPARROW, K_DOWNARROW, K_LEFTARROW, K_RIGHTARROW };
+static int navHeld[4];
+static unsigned navStickMask;
+static VitaNavRepeat navRepeat;
+static VitaMenuCursor menuCursor;
+static int lastCursorMs;
+static int menuCursorVisible;
+static int touchDown;
+static int touchId = -1;
+static int crossMouse1;
+static int mouse1Held;
+
+static void clear_menu_cursor_state( void ) {
+	if ( mouse1Held ) {
+		queue( SE_KEY, K_MOUSE1, 0 );
+		mouse1Held = 0;
+	}
+	touchDown = 0;
+	touchId = -1;
+	crossMouse1 = 0;
+	lastCursorMs = 0;
+	if ( menuCursorVisible ) {
+		menuCursorVisible = 0;
+		UI_SetVitaCursor( qfalse );
+	}
+}
+#endif
+
+void Vita_InputReset( void ) {
+	for ( unsigned i = 0; i < sizeof( pad_buttons ) / sizeof( pad_buttons[0] ); ++i ) {
+		if ( held[i] ) {
+			queue( SE_KEY, held[i], 0 );
+			held[i] = 0;
+		}
+	}
+	if ( wasGame ) {
+		queue( SE_JOYSTICK_AXIS, AXIS_SIDE, 0 );
+		queue( SE_JOYSTICK_AXIS, AXIS_FORWARD, 0 );
+		queue( SE_JOYSTICK_AXIS, AXIS_UP, 0 );
+		queue( SE_JOYSTICK_AXIS, AXIS_ROLL, 0 );
+	}
+	previous = 0;
+#ifndef ALICE_DEVICE_TEST
+	for ( int d = 0; d < 4; ++d ) {
+		if ( navHeld[d] ) {
+			queue( SE_KEY, navHeld[d], 0 );
+			navHeld[d] = 0;
+		}
+	}
+	navStickMask = 0;
+	vita_nav_repeat_reset( &navRepeat );
+	clear_menu_cursor_state();
+#endif
+	CL_ResetInputTiming();
+}
+
 void IN_Frame( void ) {
-	static const struct { unsigned bit; int game, menu; } buttons[] = {
-		{ SCE_CTRL_START, K_ESCAPE, K_ESCAPE }, { SCE_CTRL_SELECT, K_TAB, K_TAB },
-		{ SCE_CTRL_UP, 'c', K_UPARROW }, { SCE_CTRL_DOWN, 0, K_DOWNARROW },
-		{ SCE_CTRL_LEFT, K_MWHEELUP, K_LEFTARROW }, { SCE_CTRL_RIGHT, K_MWHEELDOWN, K_RIGHTARROW },
-		{ SCE_CTRL_CROSS, K_SPACE, K_ENTER }, { SCE_CTRL_CIRCLE, 'f', K_ESCAPE },
-		{ SCE_CTRL_SQUARE, K_ENTER, K_JOY16 }, { SCE_CTRL_TRIANGLE, 0, K_ESCAPE },
-		{ SCE_CTRL_LTRIGGER, K_MOUSE2, K_JOY9 }, { SCE_CTRL_RTRIGGER, K_MOUSE1, K_JOY10 },
-		{ 1u << 24, K_SHIFT, 0 }
-	};
-	// Release the key that was pressed, even if a menu opened in between.
-	static int held[sizeof( buttons ) / sizeof( buttons[0] )];
-	static unsigned previous;
-	static int wasGame;
+	if ( g_bIsBigSuspended )
+		return;
 	SceCtrlData pad = {0};
 	if ( sceCtrlPeekBufferPositive( 0, &pad, 1 ) < 1 ) {
 		pad.buttons = 0;
@@ -121,11 +196,16 @@ void IN_Frame( void ) {
 #endif
 	int cut = cls.state == CA_CINEMATIC || (cls.state == CA_ACTIVE && (cl.snap.ps.stats[STAT_CINEMATIC] & 1));
 	int game = cls.state == CA_ACTIVE && !cls.keyCatchers && !cut && !UI_MenuUp();
+	int menu = !game && !cut;
 	int move[2] = {0}, look[2] = {0};
 	unsigned down = pad.buttons & 0x00ffffffu;
 	if ( game ) {
 		float radius = vita_stick( pad.lx, pad.ly, 127 * 128, move );
+#ifdef ALICE_DEVICE_TEST
 		vita_stick( pad.rx, pad.ry, 32767, look );
+#else
+		vita_stick_look( pad.rx, pad.ry, 32767, look );
+#endif
 		if ( radius > 0 && cl_run && (radius >= .65f) != !!cl_run->integer )
 			down |= 1u << 24;
 	}
@@ -135,16 +215,160 @@ void IN_Frame( void ) {
 		queue( SE_JOYSTICK_AXIS, AXIS_UP, look[0] );
 		queue( SE_JOYSTICK_AXIS, AXIS_ROLL, look[1] );
 	}
-	for ( unsigned i = 0; i < sizeof( buttons ) / sizeof( buttons[0] ); ++i ) {
-		unsigned bit = buttons[i].bit;
+#ifndef ALICE_DEVICE_TEST
+	if ( menu ) {
+		int nowMs = Sys_Milliseconds();
+		navStickMask = vita_stick_nav( pad.lx, pad.ly, navStickMask );
+		unsigned navMask = navStickMask;
+		if ( down & SCE_CTRL_UP )    navMask |= VITA_NAV_UP;
+		if ( down & SCE_CTRL_DOWN )  navMask |= VITA_NAV_DOWN;
+		if ( down & SCE_CTRL_LEFT )  navMask |= VITA_NAV_LEFT;
+		if ( down & SCE_CTRL_RIGHT ) navMask |= VITA_NAV_RIGHT;
+
+		unsigned navFire = vita_nav_repeat_update( &navRepeat, navMask, nowMs );
+		for ( int d = 0; d < 4; ++d ) {
+			unsigned bit = 1u << d;
+			if ( navHeld[d] && !(navMask & bit) ) {
+				queue( SE_KEY, navHeld[d], 0 );
+				navHeld[d] = 0;
+			}
+			if ( navFire & bit ) {
+				navHeld[d] = navKeys[d];
+				queue( SE_KEY, navKeys[d], 1 );
+			}
+		}
+		if ( navMask && menuCursorVisible ) {
+			menuCursorVisible = 0;
+			UI_SetVitaCursor( qfalse );
+		}
+
+		if ( in_guimouse && cls.glconfig.vidWidth > 0 && cls.glconfig.vidHeight > 0 ) {
+			int vidW = cls.glconfig.vidWidth;
+			int vidH = cls.glconfig.vidHeight;
+			int border = ( UI_MenuActive() && !UI_ConsoleActive() ) ? (int)UI_GetWidthOffset() : 0;
+			int minX = border;
+			int maxX = vidW - border;
+			if ( maxX < minX ) {
+				minX = 0;
+				maxX = vidW - 1;
+			}
+			if ( maxX >= vidW ) maxX = vidW - 1;
+
+			SceTouchData touch;
+			int hasTouch = 0;
+			int rawX = 0, rawY = 0;
+			if ( sceTouchPeek( SCE_TOUCH_PORT_FRONT, &touch, 1 ) > 0 && touch.reportNum > 0 ) {
+				unsigned chosen = 0;
+				if ( touchId >= 0 ) {
+					for ( unsigned r = 0; r < touch.reportNum; ++r ) {
+						if ( (int)touch.report[r].id == touchId ) {
+							chosen = r;
+							hasTouch = 1;
+							break;
+						}
+					}
+				}
+				if ( !hasTouch ) {
+					chosen = 0;
+					touchId = (int)touch.report[0].id;
+					hasTouch = 1;
+				}
+				rawX = touch.report[chosen].x;
+				rawY = touch.report[chosen].y;
+			} else {
+				touchId = -1;
+			}
+
+			int dtMs = vita_cursor_dt_ms( nowMs, &lastCursorMs );
+			if ( hasTouch ) {
+				int tx = 0, ty = 0;
+				vita_touch_to_ui( rawX, rawY, &touchPanel, vidW, vidH, &tx, &ty );
+				vita_cursor_set( &menuCursor, tx, ty, minX, maxX, 0, vidH - 1 );
+				CL_SetMousePos( (int)roundf( menuCursor.x ), (int)roundf( menuCursor.y ) );
+				if ( !menuCursorVisible ) {
+					menuCursorVisible = 1;
+					UI_SetVitaCursor( qtrue );
+				}
+				touchDown = 1;
+			} else {
+				touchDown = 0;
+				if ( !menuCursor.initialized ) {
+					vita_cursor_set( &menuCursor, vidW / 2, vidH / 2, minX, maxX, 0, vidH - 1 );
+					CL_SetMousePos( (int)roundf( menuCursor.x ), (int)roundf( menuCursor.y ) );
+				}
+				int dx = 0, dy = 0;
+				if ( vita_cursor_step_stick( &menuCursor, pad.rx, pad.ry, dtMs,
+				                             vidW, vidH, minX, maxX, &dx, &dy ) ) {
+					if ( !menuCursorVisible ) {
+						CL_SetMousePos( (int)roundf( menuCursor.x ) - dx, (int)roundf( menuCursor.y ) - dy );
+						menuCursorVisible = 1;
+						UI_SetVitaCursor( qtrue );
+					}
+					if ( dx || dy ) {
+						queue( SE_MOUSE, dx, dy );
+					}
+				}
+			}
+
+			if ( (down & SCE_CTRL_CROSS) && !(previous & SCE_CTRL_CROSS) && menuCursorVisible ) {
+				crossMouse1 = 1;
+			}
+			if ( !(down & SCE_CTRL_CROSS) ) {
+				crossMouse1 = 0;
+			}
+			int wantMouse1 = touchDown || crossMouse1;
+			if ( wantMouse1 && !mouse1Held ) {
+				queue( SE_KEY, K_MOUSE1, 1 );
+				mouse1Held = 1;
+			} else if ( !wantMouse1 && mouse1Held ) {
+				queue( SE_KEY, K_MOUSE1, 0 );
+				mouse1Held = 0;
+			}
+		} else {
+			clear_menu_cursor_state();
+		}
+	} else {
+		for ( int d = 0; d < 4; ++d ) {
+			if ( navHeld[d] ) {
+				queue( SE_KEY, navHeld[d], 0 );
+				navHeld[d] = 0;
+			}
+		}
+		navStickMask = 0;
+		vita_nav_repeat_reset( &navRepeat );
+		clear_menu_cursor_state();
+	}
+#else
+	(void)menu;
+#endif
+	for ( unsigned i = 0; i < sizeof( pad_buttons ) / sizeof( pad_buttons[0] ); ++i ) {
+		unsigned bit = pad_buttons[i].bit;
 		if ( held[i] && ( !(down & bit) || wasGame != game ) ) {
 			queue( SE_KEY, held[i], 0 );
 			held[i] = 0;
 		}
 		if ( !(down & bit) || (previous & bit) ) continue;
-		int key = game ? buttons[i].game : buttons[i].menu;
+#ifndef ALICE_DEVICE_TEST
+		if ( menu && ( bit == SCE_CTRL_UP || bit == SCE_CTRL_DOWN ||
+		               bit == SCE_CTRL_LEFT || bit == SCE_CTRL_RIGHT ) ) {
+			continue;
+		}
+		if ( menu && bit == SCE_CTRL_CROSS && crossMouse1 ) {
+			continue;
+		}
+#endif
+		int key = game ? pad_buttons[i].game : pad_buttons[i].menu;
+#ifndef ALICE_DEVICE_TEST
+		if ( menu && bit == SCE_CTRL_TRIANGLE ) key = K_JOY13;
+#endif
 		if ( cut && bit == SCE_CTRL_CROSS ) key = K_ESCAPE;
-		if ( game && bit == SCE_CTRL_TRIANGLE && cl.snap.ps.pm_type == PM_DEAD ) key = K_ENTER;
+		if ( game && bit == SCE_CTRL_TRIANGLE ) {
+			if ( cl.snap.ps.pm_type == PM_DEAD ) {
+				key = K_ENTER;
+			} else {
+				Cbuf_AddText( "centerview\n" );
+			}
+		}
 		if ( game && bit == SCE_CTRL_DOWN ) Cbuf_AddText( "inventory\n" );
 		if ( key ) {
 			held[i] = key;

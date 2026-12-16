@@ -24,6 +24,10 @@
 #include "q_shared.h"
 #include "qcommon.h"
 #include "unzip.h"
+#ifdef ALICE_VITA
+#include "fs_negcache.h"
+static FsNegCache fs_vitaNegCache;
+#endif
 
 #define	MAX_FILE_HANDLES	8
 #define	MAX_ZPATH			80
@@ -448,6 +452,11 @@ void FS_CopyFile( char *fromOSPath, char *toOSPath ) {
 		Com_Error( ERR_FATAL, "Short write in FS_Copyfiles()\n" );
 	fclose( f );
 	free( buf );
+#ifdef ALICE_VITA
+	if ( !strstr( toOSPath, SAVEGAME_DIRECTORY "/" ) && !strstr( toOSPath, SAVEGAME_DIRECTORY "\\" ) ) {
+		fs_neg_invalidate( &fs_vitaNegCache );
+	}
+#endif
 }
 
 /*
@@ -550,6 +559,9 @@ fileHandle_t FS_FOpenFileWrite( const char *filename ) {
 	if (!fsh[f].handleFiles.file.o) {
 		f = 0;
 	}
+#ifdef ALICE_VITA
+	if ( f ) fs_neg_invalidate_for_write( &fs_vitaNegCache, filename );
+#endif
 	return f;
 }
 
@@ -580,6 +592,9 @@ fileHandle_t FS_FOpenTextFileWrite( const char *qpath ) {
 	if (!fsh[f].handleFiles.file.o) {
 		f = 0;
 	}
+#ifdef ALICE_VITA
+	if ( f ) fs_neg_invalidate_for_write( &fs_vitaNegCache, qpath );
+#endif
 	return f;
 }
 
@@ -620,6 +635,9 @@ fileHandle_t FS_FOpenFileAppend( const char *filename ) {
 	if (!fsh[f].handleFiles.file.o) {
 		f = 0;
 	}
+#ifdef ALICE_VITA
+	if ( f ) fs_neg_invalidate_for_write( &fs_vitaNegCache, filename );
+#endif
 	return f;
 }
 
@@ -733,6 +751,15 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 	}
 
 searchpaths:
+#ifdef ALICE_VITA
+	if ( !fs_numServerPaks && !fs_restrict->integer && fs_neg_lookup( &fs_vitaNegCache, filename ) ) {
+		if ( !quiet ) {
+			Com_Printf ("Can't find %s\n", filename);
+		}
+		*file = 0;
+		return -1;
+	}
+#endif
 	hash = FS_HashFileName( filename );
 
 	//
@@ -840,6 +867,11 @@ searchpaths:
 		}
 	}
 
+#ifdef ALICE_VITA
+	if ( !fs_numServerPaks && !fs_restrict->integer ) {
+		fs_neg_insert( &fs_vitaNegCache, filename );
+	}
+#endif
 	if ( !quiet ) {
 		Com_Printf ("Can't find %s\n", filename);
 	}
@@ -1087,6 +1119,50 @@ int FS_FileIsInPAK( const char *filename ) {
 	}
 	return -1;
 }
+
+#ifdef ALICE_VITA
+int FS_VitaPackedFileSize( const char *filename ) {
+	searchpath_t	*search;
+	pack_t			*pak;
+	fileInPack_t	*pakFile;
+	long			hash;
+
+	if ( !fs_searchpaths || !filename || !filename[0] ) {
+		return -1;
+	}
+	if ( filename[0] == '/' || filename[0] == '\\' ) {
+		filename++;
+	}
+	if ( !filename[0] || strstr( filename, ".." ) || strstr( filename, "::" ) ) {
+		return -1;
+	}
+	hash = FS_HashFileName( filename );
+	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( search->pack && search->pack->hashTable[hash] ) {
+			if ( fs_numServerPaks ) {
+				int i;
+				for ( i = 0 ; i < fs_numServerPaks ; i++ ) {
+					if ( search->pack->checksum == fs_serverPaks[i] ) {
+						break;
+					}
+				}
+				if ( i == fs_numServerPaks ) {
+					continue;
+				}
+			}
+			pak = search->pack;
+			pakFile = pak->hashTable[hash];
+			do {
+				if ( !FS_FilenameCompare( pakFile->name, filename ) ) {
+					return pakFile->len;
+				}
+				pakFile = pakFile->next;
+			} while ( pakFile != NULL );
+		}
+	}
+	return -1;
+}
+#endif
 
 char *FS_Gamedir( void ) {
 	return fs_gamedir;
@@ -2204,6 +2280,9 @@ void FS_Shutdown( void ) {
 
 	// any FS_ calls will now be an error until reinitialized
 	fs_searchpaths = NULL;
+#ifdef ALICE_VITA
+	fs_neg_invalidate( &fs_vitaNegCache );
+#endif
 
 	Cmd_RemoveCommand( "path" );
 	Cmd_RemoveCommand( "dir" );
@@ -2234,6 +2313,17 @@ static void FS_Startup( const char *gameName ) {
 		FS_AddGameDirectory( fs_cdpath->string, gameName );
 	}
 	FS_AddGameDirectory( fs_basepath->string, gameName );
+#ifdef ALICE_VITA
+	if ( !Q_stricmp( gameName, BASEGAME ) ) {
+		pack_t *uiPak = FS_LoadZipFile( "app0:base/pak9_vita_ui.pk3" );
+		if ( uiPak ) {
+			searchpath_t *uiSearch = Z_Malloc( sizeof( searchpath_t ) );
+			uiSearch->pack = uiPak;
+			uiSearch->next = fs_searchpaths;
+			fs_searchpaths = uiSearch;
+		}
+	}
+#endif
 
 	// check for additional game folder for mods
 	if ( fs_gamedirvar->string[0] && !Q_stricmp( gameName, BASEGAME ) && Q_stricmp( fs_gamedirvar->string, gameName ) ) {
@@ -2259,6 +2349,9 @@ static void FS_Startup( const char *gameName ) {
 
 	// print the current search paths
 	FS_Path_f();
+#ifdef ALICE_VITA
+	fs_neg_invalidate( &fs_vitaNegCache );
+#endif
 
 	Com_Printf( "----------------------\n" );
 }
@@ -2493,6 +2586,9 @@ void FS_CopyGameFile( const char *fromPath, const char *toPath ) {
 	strcpy( frompath, FS_BuildOSPath( fs_basepath->string, fs_gamedir, fromPath ) );
 	strcpy( topath, FS_BuildOSPath( fs_basepath->string, fs_gamedir, toPath ) );
 	FS_CopyFile( frompath, topath );
+#ifdef ALICE_VITA
+	fs_neg_invalidate_for_write( &fs_vitaNegCache, toPath );
+#endif
 }
 
 int FS_ReadFileEx( const char *qpath, void **buffer, qboolean quiet ) {

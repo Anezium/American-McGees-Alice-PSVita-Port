@@ -25,6 +25,10 @@ typedef struct sfx_s {
 	int				registration_sequence;
 	int				info_index;
 	float			duration;
+#ifdef ALICE_VITA
+	int				nativeRate;
+	int				nativeLength;
+#endif
 } sfx_t;
 
 typedef struct {
@@ -161,8 +165,18 @@ extern	void	( *S_real_Update )( void );
 extern	void	( *S_real_StopSound )( int entnum, int entchannel );
 extern	void	( *S_real_SetReverb )( int roomType, float level );
 
+#ifdef ALICE_VITA
+#define		MAX_SFX			1024
+#else
 #define		MAX_SFX			700
+#endif
 extern	sfx_t	s_knownSfx[ MAX_SFX ];
+extern	int	s_numSfx;
+#ifdef ALICE_VITA
+unsigned	S_VitaSfxBytes( const sfx_t *sfx );
+unsigned	S_VitaResidentBytes( unsigned *residentCount );
+qboolean	S_VitaIsSoundResident( const char *name );
+#endif
 
 extern	int	s_soundStarted;
 extern	int	s_soundPaused;

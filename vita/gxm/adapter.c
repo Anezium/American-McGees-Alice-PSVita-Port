@@ -6,6 +6,7 @@
 #include "tr_vita_face_batch.h"
 #include "tr_vita_light_runs.h"
 #include "device.h"
+#include "gamma.h"
 #include "pack.h"
 #include "portal.h"
 #include "tr_vita_transform.h"
@@ -696,6 +697,7 @@ void GLimp_Init(void) {
     glConfig.driverType = GLDRV_ICD;
     glConfig.maxActiveTextures = 2;
     glConfig.textureEnvAddAvailable = qfalse;
+    glConfig.deviceSupportsGamma = (r_ignorehwgamma && r_ignorehwgamma->integer) ? qfalse : qtrue;
     Q_strncpyz(glConfig.vendor_string, "PowerVR", sizeof(glConfig.vendor_string));
     Q_strncpyz(glConfig.renderer_string, "Vita SGX543 native GXM", sizeof(glConfig.renderer_string));
     Q_strncpyz(glConfig.version_string, "GXM", sizeof(glConfig.version_string));
@@ -740,7 +742,11 @@ qboolean GLimp_ChangeFullscreen(qboolean fullscreen) { return fullscreen; }
 void GLimp_Suspend(void) {}
 void GLimp_Resume(void) {}
 void GLimp_LogComment(char *msg) { if (r_logFile && r_logFile->integer) Sys_Print(msg); }
-void GLimp_SetGamma(unsigned char r[256], unsigned char g[256], unsigned char b[256]) {}
+void GLimp_SetGamma(unsigned char r[256], unsigned char g[256], unsigned char b[256]) {
+    float k[3];
+    gxm_gamma_fit_lut(r, g, b, k);
+    gxm_set_gamma(k[0], k[1], k[2]);
+}
 
 static int smp_render_loop(SceSize size, void *arg) {
     (void)size;

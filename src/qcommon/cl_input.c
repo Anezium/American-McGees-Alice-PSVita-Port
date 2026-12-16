@@ -343,6 +343,12 @@ void CL_GetMouseState( int *x, int *y, int *buttons ) {
 	if ( cl.guiMouseX > cls.glconfig.vidWidth - border ) {
 		cl.guiMouseX = cls.glconfig.vidWidth - border;
 	}
+	if ( cl.guiMouseY < 0 ) {
+		cl.guiMouseY = 0;
+	}
+	if ( cl.guiMouseY > cls.glconfig.vidHeight ) {
+		cl.guiMouseY = cls.glconfig.vidHeight;
+	}
 
 	if ( x ) {
 		*x = cl.guiMouseX;
@@ -356,6 +362,16 @@ void CL_GetMouseState( int *x, int *y, int *buttons ) {
 }
 
 void CL_SetMousePos( int x, int y ) {
+	if ( x < 0 ) {
+		x = 0;
+	} else if ( cls.glconfig.vidWidth > 0 && x > cls.glconfig.vidWidth ) {
+		x = cls.glconfig.vidWidth;
+	}
+	if ( y < 0 ) {
+		y = 0;
+	} else if ( cls.glconfig.vidHeight > 0 && y > cls.glconfig.vidHeight ) {
+		y = cls.glconfig.vidHeight;
+	}
 	cl.guiMouseX = x;
 	cl.guiMouseY = y;
 }
@@ -598,25 +614,31 @@ CL_CreateNewCommands
 Create a new usercmd_t structure for this frame
 =================
 */
+void CL_ResetInputTiming( void ) {
+	old_com_frameTime = com_frameTime;
+}
+
 void CL_CreateNewCommands( void ) {
 	usercmd_t	*cmd;
 	int			cmdNum;
+	int			delta;
 
 	// no need to create usercmds until we have a gamestate
 	if ( cls.state < CA_PRIMED ) {
 		return;
 	}
 
-	frame_msec = com_frameTime - old_com_frameTime;
+	delta = com_frameTime - old_com_frameTime;
 
 	// if running less than 5fps, truncate the extra time to prevent
-	// unexpected moves after a hitch
-	if ( frame_msec > 200 ) {
-		frame_msec = 200;
+	// unexpected moves after a hitch or suspend/resume
+	if ( delta > 200 ) {
+		delta = 200;
 	}
-	if ( !frame_msec ) {
-		frame_msec = 1;
+	if ( delta < 1 ) {
+		delta = 1;
 	}
+	frame_msec = (unsigned)delta;
 	old_com_frameTime = com_frameTime;
 
 

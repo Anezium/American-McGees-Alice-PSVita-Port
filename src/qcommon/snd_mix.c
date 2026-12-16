@@ -13,10 +13,10 @@ short*   snd_out;
 
 #ifdef ALICE_VITA
 #include "vita_pcm.h"
-#include "vita_window.h"
+#include "snd_vita_window.h"
 
-_Static_assert( PCM_VOICES >= MAX_CHANNELS, "Window must fit all sound channels" );
-static PcmWindow pending;
+_Static_assert( VITA_PCM_VOICES >= MAX_CHANNELS, "Window must fit all sound channels" );
+static VitaPcmWindow pending;
 
 void VitaDiscardWindow( void ) {
 	pending.length = 0;
@@ -25,33 +25,55 @@ void VitaDiscardWindow( void ) {
 // Must be called before invalidating registered PCM. No new windows are
 // queued while the engine is walking the registration list.
 void VitaFlushWindow( void ) {
-	PcmFlush( &pending, (int16_t *)dma.buffer, dma.samples / 2 );
+	VitaPcmFlush( &pending, (int16_t *)dma.buffer, dma.samples / 2 );
 }
 
 void VitaConsumeWindow( int pos, int frames ) {
-	PcmConsume( &pending, (int16_t *)dma.buffer, dma.samples / 2, pos, frames );
+	VitaPcmConsume( &pending, (int16_t *)dma.buffer, dma.samples / 2, pos, frames );
 }
 
 static int VitaQueueWindow( int start, int end ) {
-	PcmSource sources[PCM_VOICES];
+	VitaPcmSource sources[VITA_PCM_VOICES];
 	unsigned count = 0;
 	if ( s_testsound->integer || s_rawend || dma.channels != 2 || dma.samplebits != 16 ||
-	     dma.samples != 32768 || end <= start || !dma.buffer ) goto immediate;
+	     dma.samples != 32768 || end <= start || !dma.buffer || dma.speed <= 0 ) goto immediate;
 	for ( int i = 0; i < MAX_CHANNELS; ++i ) {
 		channel_t *ch = &s_channels[i];
 		const sfx_t *s = ch->sfx;
 		if ( !s || (!ch->leftvol && !ch->rightvol) ) continue;
-		if ( count == PCM_VOICES || s->soundLength <= 0 ) goto immediate;
+		if ( count == VITA_PCM_VOICES || s->soundLength <= 0 ) goto immediate;
 		int offset = ch->loopSound ? start % s->soundLength : start - ch->startSample;
 		if ( offset >= s->soundLength ) continue;
-		sources[count++] = (PcmSource){ s->data, offset, s->soundLength, s->width, ch->loopSound,
-		                               ch->leftvol * snd_vol, ch->rightvol * snd_vol };
+		int natLen = s->nativeLength > 0 ? s->nativeLength : s->soundLength;
+		uint32_t natRate = s->nativeRate > 0 ? (uint32_t)s->nativeRate : (uint32_t)dma.speed;
+		sources[count++] = (VitaPcmSource){
+			s->data, offset, s->soundLength, natLen, natRate, (uint32_t)dma.speed,
+			s->width, ch->loopSound, ch->leftvol * snd_vol, ch->rightvol * snd_vol
+		};
 	}
-	return PcmReplace( &pending, (int16_t *)dma.buffer, dma.samples / 2,
-	                   SNDDMA_GetDMAPos() / 2, start, end - start, sources, count );
+	return VitaPcmReplace( &pending, (int16_t *)dma.buffer, dma.samples / 2,
+	                       SNDDMA_GetDMAPos() / 2, start, end - start, sources, count );
 immediate:
 	VitaFlushWindow();
 	return 0;
+}
+
+static void VitaPaintChannelResampled( channel_t *ch, const sfx_t *sc, int count,
+                                       int sampleOffset, int bufferOffset ) {
+	VitaPcmSource src = {
+		sc->data,
+		sampleOffset,
+		sc->soundLength,
+		sc->nativeLength > 0 ? sc->nativeLength : sc->soundLength,
+		sc->nativeRate > 0 ? (uint32_t)sc->nativeRate : (uint32_t)dma.speed,
+		(uint32_t)dma.speed,
+		sc->width,
+		ch->loopSound,
+		ch->leftvol * snd_vol,
+		ch->rightvol * snd_vol
+	};
+	VitaPcmMixResampled( (int32_t *)&paintbuffer[bufferOffset], &src,
+	                     (unsigned)sampleOffset, (unsigned)count );
 }
 
 _Static_assert( sizeof(portable_samplepair_t) == 2 * sizeof(int), "Vita stereo layout" );
@@ -394,6 +416,11 @@ void S_PaintChannels( int endtime ) {
 				}
 
 				if ( count > 0 ) {
+#ifdef ALICE_VITA
+					if ( sc->nativeRate && sc->nativeRate != dma.speed ) {
+						VitaPaintChannelResampled( ch, sc, count, sampleOffset, ltime - s_paintedtime );
+					} else
+#endif
 					if ( sc->width == 1 ) {
 						S_PaintChannelFrom8( ch, sc, count, sampleOffset, ltime - s_paintedtime );
 					} else {

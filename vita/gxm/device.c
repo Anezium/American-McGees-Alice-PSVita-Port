@@ -78,7 +78,7 @@ static struct {
     int pacing;
     unsigned frame_vcount, start_us, turn;
     // Owned by the serial display callback until DisplayQueueFinish.
-    unsigned display_vcount, display_us, lead;
+    unsigned display_vcount, display_us, lead, lead60;
     int display_paced;
     SceGxmContext *ctx;
     SceGxmRenderTarget *target;
@@ -91,7 +91,7 @@ static struct {
     SceGxmShaderPatcher *patcher;
     SceGxmShaderPatcherId id[PROGRAMS];
     SceGxmVertexProgram *vp[4];
-    const SceGxmProgramParameter *matrix[2], *compare[PROGRAMS], *fog[PROGRAMS];
+    const SceGxmProgramParameter *matrix[2], *compare[PROGRAMS], *fog[PROGRAMS], *gamma[PROGRAMS];
     Pipeline pipelines[MAX_PIPELINES];
     unsigned registered, count;
     Texture textures[AG_TEXTURES];
@@ -112,15 +112,148 @@ static struct {
 } g;
 static atomic_int display_error;
 static atomic_uint display_anchor;
+static atomic_uint display_lead60;
 static atomic_uint completed_turn;
 static atomic_uint submitted_turn;
 static struct {
-    int pacing;
-    unsigned frame_vcount, start_us, idle_us;
+    atomic_uint seq;
+    unsigned vcount, us;
+} vblank_clock;
+enum { LEAD_RING = 16 };
+static struct {
+    atomic_uint start_key;
+    unsigned lead;
+} lead_ring[LEAD_RING];
+static struct {
+    int pacing, vblank_valid;
+    unsigned frame_vcount, vblank_vcount, vblank_us;
+    unsigned start_us, idle_us, lead_write;
     uint64_t frame_start;
 } pace;
+
+static void publish_vblank_clock(unsigned vcount, unsigned us) {
+    unsigned seq = atomic_load_explicit(&vblank_clock.seq, memory_order_relaxed);
+    atomic_store_explicit(&vblank_clock.seq, seq + 1u, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    vblank_clock.vcount = vcount;
+    vblank_clock.us = us;
+    atomic_store_explicit(&vblank_clock.seq, seq + 2u, memory_order_release);
+}
+
+static int read_vblank_clock(unsigned *vcount, unsigned *us) {
+    for (int tries = 0; tries < 4; ++tries) {
+        unsigned s1 = atomic_load_explicit(&vblank_clock.seq, memory_order_acquire);
+        if (!s1 || (s1 & 1u)) continue;
+        unsigned v = vblank_clock.vcount;
+        unsigned t = vblank_clock.us;
+        atomic_thread_fence(memory_order_acquire);
+        if (atomic_load_explicit(&vblank_clock.seq, memory_order_relaxed) == s1) {
+            *vcount = v;
+            *us = t;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int freshest_vblank_ref(unsigned now_vcount, unsigned *ref_vcount, unsigned *ref_us) {
+    int have = 0;
+    unsigned best_age = PACE_VBLANK_STALE + 1u;
+    unsigned dv = 0, dt = 0;
+    if (read_vblank_clock(&dv, &dt)) {
+        unsigned age = now_vcount - dv;
+        if (age <= PACE_VBLANK_STALE) {
+            *ref_vcount = dv;
+            *ref_us = dt;
+            best_age = age;
+            have = 1;
+        }
+    }
+    if (pace.vblank_valid) {
+        unsigned age = now_vcount - pace.vblank_vcount;
+        if (age <= PACE_VBLANK_STALE && age < best_age) {
+            *ref_vcount = pace.vblank_vcount;
+            *ref_us = pace.vblank_us;
+            have = 1;
+        }
+    }
+    return have;
+}
+
+static void record_frame_lead(unsigned start_us, unsigned lead) {
+    unsigned idx = pace.lead_write++ & (LEAD_RING - 1u);
+    unsigned key = start_us ? start_us : 1u;
+    atomic_store_explicit(&lead_ring[idx].start_key, 0, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    lead_ring[idx].lead = lead;
+    atomic_store_explicit(&lead_ring[idx].start_key, key, memory_order_release);
+}
+
+static unsigned lookup_frame_lead(unsigned start_us) {
+    unsigned key = start_us ? start_us : 1u;
+    for (unsigned i = 0; i < LEAD_RING; ++i) {
+        if (atomic_load_explicit(&lead_ring[i].start_key, memory_order_acquire) == key)
+            return lead_ring[i].lead;
+    }
+    return 0;
+}
 static int smp_active;
 static void (*smp_drain)(void);
+static struct {
+    atomic_uint seq;
+    float k[3];
+} gamma_state = { .seq = 0, .k = { 1.0f, 0.0f, 0.0f } };
+
+void gxm_set_gamma(float k1, float k2, float k3) {
+    unsigned seq = atomic_load_explicit(&gamma_state.seq, memory_order_relaxed);
+    atomic_store_explicit(&gamma_state.seq, seq + 1u, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    gamma_state.k[0] = k1;
+    gamma_state.k[1] = k2;
+    gamma_state.k[2] = k3;
+    atomic_store_explicit(&gamma_state.seq, seq + 2u, memory_order_release);
+}
+
+static inline void read_gamma(float out[3]) {
+    for (int tries = 0; tries < 8; ++tries) {
+        unsigned s1 = atomic_load_explicit(&gamma_state.seq, memory_order_acquire);
+        if (s1 & 1u) continue;
+        float k0 = gamma_state.k[0];
+        float k1 = gamma_state.k[1];
+        float k2 = gamma_state.k[2];
+        atomic_thread_fence(memory_order_acquire);
+        if (atomic_load_explicit(&gamma_state.seq, memory_order_relaxed) == s1) {
+            out[0] = k0;
+            out[1] = k1;
+            out[2] = k2;
+            return;
+        }
+    }
+    out[0] = 1.0f;
+    out[1] = 0.0f;
+    out[2] = 0.0f;
+}
+
+void gxm_on_suspend(void) {
+    if (!g.initialized) return;
+    if (smp_drain) smp_drain();
+    sceGxmDisplayQueueFinish();
+    if (g.ctx) sceGxmFinish(g.ctx);
+}
+
+void gxm_on_resume(void) {
+    if (!g.initialized) return;
+    atomic_store_explicit(&display_anchor, 0, memory_order_release);
+    atomic_store_explicit(&display_lead60, 0, memory_order_release);
+    atomic_store_explicit(&vblank_clock.seq, 0, memory_order_release);
+    for (unsigned i = 0; i < LEAD_RING; ++i) {
+        atomic_store_explicit(&lead_ring[i].start_key, 0, memory_order_relaxed);
+        lead_ring[i].lead = 0;
+    }
+    pace.pacing = 0;
+    pace.vblank_valid = 0;
+    pace.frame_start = 0;
+}
 #ifdef ALICE_DEVICE_TEST
 // Keep the full two-minute opening and the 20 s walk at 60 Hz. The
 // benchmark reads these only after the last callback in each segment.
@@ -214,8 +347,12 @@ int gxm_pace(unsigned refreshes) {
     uint64_t before = sceKernelGetProcessTimeWide();
 #endif
     unsigned now = sceDisplayGetVcount();
-    unsigned elapsed = pace.pacing ? now - pace.frame_vcount : refreshes - 1;
+    unsigned ref_vcount = 0, ref_us = 0;
+    int has_ref = freshest_vblank_ref(now, &ref_vcount, &ref_us);
     unsigned anchor = refreshes == 2 && pace.pacing == 2 && !smp_active ? atomic_load(&display_anchor) : 0;
+    unsigned lead60 = refreshes == 1 && pace.pacing == 1 ?
+        atomic_load_explicit(&display_lead60, memory_order_acquire) : 0;
+    int used_lead60 = 0;
     if (anchor) {
         unsigned delay = pace_delay(anchor, atomic_load_explicit(&submitted_turn, memory_order_acquire),
                                     sceKernelGetProcessTimeLow());
@@ -224,12 +361,55 @@ int gxm_pace(unsigned refreshes) {
             if (!smp_active) g.pacing = 0;
             return 0;
         }
-    } else if (elapsed < refreshes && sceDisplayWaitVblankStartMulti(refreshes - elapsed) < 0) {
-        pace.pacing = 0;
-        if (!smp_active) g.pacing = 0;
-        return 0;
+        pace.frame_vcount = sceDisplayGetVcount();
+    } else {
+        int scheduled = 0;
+        if (lead60) {
+            uint32_t slot = 0;
+            int sched = pace60_schedule(has_ref, ref_vcount, ref_us, pace.frame_vcount + 1u,
+                                        lead60, sceKernelGetProcessTimeLow(), &slot);
+            if (sched >= 0) {
+                if (sched > 0 && sceKernelDelayThread((unsigned)sched) < 0) {
+                    pace.pacing = 0;
+                    if (!smp_active) g.pacing = 0;
+                    return 0;
+                }
+                pace.frame_vcount = slot;
+                used_lead60 = 1;
+                scheduled = 1;
+            }
+        }
+        if (!scheduled) {
+            unsigned target = pace.pacing ? pace.frame_vcount + refreshes : now + 1u;
+            int retries = 0;
+            while ((int32_t)(target - now) > 0) {
+                unsigned rem = target - now;
+                unsigned guard = retries < 8 ? pace_vblank_guard_delay(
+                    has_ref, ref_vcount, ref_us, now, sceKernelGetProcessTimeLow()) : 0;
+                if (guard) {
+                    if (sceKernelDelayThread(guard) < 0) {
+                        pace.pacing = 0;
+                        if (!smp_active) g.pacing = 0;
+                        return 0;
+                    }
+                    now = sceDisplayGetVcount();
+                    ++retries;
+                } else {
+                    if (sceDisplayWaitVblankStartMulti(rem) < 0) {
+                        pace.pacing = 0;
+                        if (!smp_active) g.pacing = 0;
+                        return 0;
+                    }
+                    now = sceDisplayGetVcount();
+                    pace.vblank_valid = 1;
+                    pace.vblank_vcount = now;
+                    pace.vblank_us = sceKernelGetProcessTimeLow();
+                    break;
+                }
+            }
+            pace.frame_vcount = now;
+        }
     }
-    pace.frame_vcount = sceDisplayGetVcount();
     pace.pacing = refreshes;
 #ifdef ALICE_DEVICE_TEST
     pace.frame_start = sceKernelGetProcessTimeWide();
@@ -250,6 +430,11 @@ int gxm_pace(unsigned refreshes) {
         g.start_us = pace.start_us;
     }
 #endif
+    if (refreshes == 1) {
+        unsigned actual = used_lead60 ?
+            pace60_actual_lead(has_ref, ref_vcount, ref_us, pace.frame_vcount, pace.start_us) : 0;
+        record_frame_lead(pace.start_us, actual);
+    }
     return 1;
 }
 
@@ -305,7 +490,9 @@ static void display(const void *payload) {
     // the next simulation tick relative to the actual flip instead.
     int rc = 0;
     unsigned now = sceDisplayGetVcount();
+    unsigned prev_vcount = g.display_vcount;
     unsigned ready = 0;
+    unsigned before_flip = 0;
     if (flip->paced == 2 && g.display_paced == 2) {
         ready = sceKernelGetProcessTimeLow() - flip->start_us;
         g.lead = pace_lead(g.lead, ready);
@@ -315,18 +502,32 @@ static void display(const void *payload) {
             if (rc >= 0 && sceDisplayGetVcount() == g.display_vcount)
                 rc = sceDisplayWaitVblankStart();
         }
+        before_flip = sceKernelGetProcessTimeLow();
     } else {
         g.lead = 0;
+        before_flip = sceKernelGetProcessTimeLow();
 #ifdef ALICE_DEVICE_TEST
-        if (flip->frame_start) ready = sceKernelGetProcessTimeLow() - flip->start_us;
+        if (flip->frame_start) ready = before_flip - flip->start_us;
 #endif
     }
     if (rc >= 0) rc = sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
     if (rc >= 0) rc = sceDisplayWaitVblankStart();
     if (rc < 0) atomic_store(&display_error, rc);
+    int prev_paced = g.display_paced;
     g.display_paced = flip->paced;
     g.display_vcount = sceDisplayGetVcount();
     g.display_us = sceKernelGetProcessTimeLow();
+    if (rc >= 0) publish_vblank_clock(g.display_vcount, g.display_us);
+    if (flip->paced == 1 && prev_paced == 1 && rc >= 0) {
+        unsigned vb = g.display_vcount - prev_vcount;
+        unsigned slack = g.display_us - before_flip;
+        unsigned frame_lead = lookup_frame_lead(flip->start_us);
+        g.lead60 = pace60_lead(g.lead60, frame_lead, slack, vb);
+        atomic_store_explicit(&display_lead60, g.lead60, memory_order_release);
+    } else {
+        g.lead60 = 0;
+        atomic_store_explicit(&display_lead60, 0, memory_order_release);
+    }
     unsigned anchor = flip->paced == 2 && rc >= 0 ?
         pace_anchor(g.display_us, flip->turn, g.lead) : 0;
     atomic_store(&display_anchor, anchor);
@@ -467,6 +668,8 @@ static int init_programs(void) {
             g.fog[i] = sceGxmProgramFindParameterByName(p, "fog");
             VALID(g.fog[i]);
         }
+        g.gamma[i] = sceGxmProgramFindParameterByName(p, "gamma");
+        VALID(g.gamma[i]);
     }
     return 0;
 }
@@ -601,8 +804,9 @@ static void copy_level(uint8_t *dst, const void *rgba, unsigned w, unsigned h) {
 
 int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_only, int mipmap) {
     VALID(id < AG_TEXTURES && w && h && w <= 4096 && h <= 4096 && rgba);
-    TRY(acquire_resources(0));
     Texture *t = &g.textures[id];
+    if (texture_upload_needs_drain(t->capacity, g.retired))
+        TRY(acquire_resources(0));
     unsigned levels = mipmap ? mip_levels(w, h) : 1;
     unsigned bytes = mip_bytes(w, h, levels);
     if (t->capacity < bytes || t->last_use == g.serial) {
@@ -632,9 +836,10 @@ int gxm_upload(unsigned id, unsigned w, unsigned h, const void *rgba, int rgb_on
 
 int gxm_mip(unsigned id, unsigned level, unsigned w, unsigned h, const void *rgba) {
     VALID(id < AG_TEXTURES && rgba && level);
-    TRY(acquire_resources(0));
     Texture *t = &g.textures[id];
     if (level >= t->levels) return 0;
+    if (texture_mip_needs_drain(t->last_use))
+        TRY(acquire_resources(0));
     VALID(level == t->uploaded && t->last_use != g.serial &&
           w == (unsigned)t->w >> level && h == (unsigned)t->h >> level);
     unsigned off = mip_bytes(t->w, t->h, level);
@@ -684,12 +889,20 @@ void gxm_delete(unsigned id) {
 int gxm_open(void) {
     atomic_store(&display_error, 0);
     atomic_store(&display_anchor, 0);
+    atomic_store(&display_lead60, 0);
     atomic_store(&completed_turn, 0);
     atomic_store(&submitted_turn, 0);
+    atomic_store(&vblank_clock.seq, 0);
+    vblank_clock.vcount = vblank_clock.us = 0;
+    for (unsigned i = 0; i < LEAD_RING; ++i) {
+        atomic_store(&lead_ring[i].start_key, 0);
+        lead_ring[i].lead = 0;
+    }
     memset(&pace, 0, sizeof(pace));
     TRY(init_context());
     TRY(init_frames());
     TRY(init_programs());
+    gxm_set_gamma(1.0f, 0.0f, 0.0f);
     const uint32_t white = 0xffffffff;
     TRY(gxm_upload(0, 1, 1, &white, 0, 0));
     draw_start();
@@ -852,11 +1065,20 @@ static int issue(const Packet *packet, const Packet *previous) {
     void *buf;
     TRY(sceGxmReserveVertexDefaultUniformBuffer(g.ctx, &buf));
     TRY(sceGxmSetUniformDataF(buf, g.matrix[v], 0, 16, d->matrix));
-    if (g.compare[f] || g.fog[f]) {
-        TRY(sceGxmReserveFragmentDefaultUniformBuffer(g.ctx, &buf));
-        if (g.compare[f]) TRY(sceGxmSetUniformDataF(buf, g.compare[f], 0, 4, d->compare));
-        if (g.fog[f]) TRY(sceGxmSetUniformDataF(buf, g.fog[f], 0, 4, d->fog));
+    // Detail 2x modulate (GL_DST_COLOR, GL_SRC_COLOR) treats 0.5 as neutral;
+    // keep its source untinted so detail-mapped walls match non-detail walls.
+    float gamma[3];
+    if (d->src == BF_DST && d->dst == BF_SRC) {
+        gamma[0] = 1.0f;
+        gamma[1] = 0.0f;
+        gamma[2] = 0.0f;
+    } else {
+        read_gamma(gamma);
     }
+    TRY(sceGxmReserveFragmentDefaultUniformBuffer(g.ctx, &buf));
+    if (g.compare[f]) TRY(sceGxmSetUniformDataF(buf, g.compare[f], 0, 4, d->compare));
+    if (g.fog[f]) TRY(sceGxmSetUniformDataF(buf, g.fog[f], 0, 4, d->fog));
+    TRY(sceGxmSetUniformDataF(buf, g.gamma[f], 0, 3, gamma));
     for (unsigned i = 0; i <= v; ++i) {
         SceGxmTexture texture = packet->texture[i];
         TRY(sceGxmTextureSetUAddrMode(&texture, d->clamp[i] & 1 ? SCE_GXM_TEXTURE_ADDR_CLAMP : SCE_GXM_TEXTURE_ADDR_REPEAT));

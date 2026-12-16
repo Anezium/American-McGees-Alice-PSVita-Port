@@ -2,7 +2,7 @@ native := $(BUILD)/native
 shaders := paint_v world_v paint_f clip_f world_f cut_f fog_paint_f fog_clip_f fog_world_f fog_cut_f
 native_objs := $(native)/main.o $(addprefix $(BUILD)/,runtime.o audio.o save.o combined.o) $(music_objects) \
   $(native)/adapter.o $(native)/device.o $(addprefix $(native)/,$(addsuffix .o,$(shaders)))
-native_libs := -lSceAudio_stub -lSceCtrl_stub -lSceDisplay_stub -lSceGxm_stub -lSceKernelDmacMgr_stub \
+native_libs := -lSceAudio_stub -lSceCtrl_stub -lSceTouch_stub -lSceDisplay_stub -lSceGxm_stub -lSceKernelDmacMgr_stub \
   -lSceSysmem_stub -lSceSysmodule_stub -lSceIofilemgr_stub -lSceLibKernel_stub -lScePower_stub -lSceAppMgr_stub -lm
 
 .PHONY: gxm
@@ -33,11 +33,25 @@ $(native)/game.elf: $(native_objs) gxm.mk module-gap.ld
 	  $(native_objs) -Wl,--start-group $(native_libs) -Wl,--end-group
 	$(PREFIX)size $@
 
-$(BUILD)/gxm.vpk: $(native)/game.elf ../COPYING.txt
+vita_ui_srcs := ui/pack_vita_ui.py ui/scripts/vita_ui.shader $(wildcard ui/INT/*.urc ui/ui/vita/*.tga)
+$(native)/pak9_vita_ui.pk3: $(vita_ui_srcs) gxm.mk
+	@mkdir -p $(@D)
+	python3 ui/pack_vita_ui.py -o $@
+
+vita_livearea := sce_sys/icon0.png sce_sys/livearea/contents/bg.png \
+  sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/template.xml
+
+$(BUILD)/gxm.vpk: $(native)/game.elf $(native)/pak9_vita_ui.pk3 $(vita_livearea) ../COPYING.txt
 	vita-elf-create $< $(native)/game.velf
 	vita-make-fself -s -c $(native)/game.velf $(native)/eboot.bin
-	vita-mksfoex -s TITLE_ID=ALDCP0002 'Alice - Native GXM' $(native)/param.sfo
-	vita-pack-vpk -s $(native)/param.sfo -b $(native)/eboot.bin -a ../COPYING.txt=COPYING.txt $@
+	vita-mksfoex -s TITLE_ID=ALDCP0002 "American McGee's Alice" $(native)/param.sfo
+	vita-pack-vpk -s $(native)/param.sfo -b $(native)/eboot.bin \
+	  -a ../COPYING.txt=COPYING.txt \
+	  -a $(native)/pak9_vita_ui.pk3=base/pak9_vita_ui.pk3 \
+	  -a sce_sys/icon0.png=sce_sys/icon0.png \
+	  -a sce_sys/livearea/contents/bg.png=sce_sys/livearea/contents/bg.png \
+	  -a sce_sys/livearea/contents/startup.png=sce_sys/livearea/contents/startup.png \
+	  -a sce_sys/livearea/contents/template.xml=sce_sys/livearea/contents/template.xml $@
 
 -include $(native)/main.d $(native)/adapter.d $(native)/device.d $(BUILD)/save.d
 

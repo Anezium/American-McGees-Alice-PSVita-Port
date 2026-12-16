@@ -748,3 +748,8 @@ const char *Alias_FindRandom( const char *alias ) {
 	}
 	return Alias_ListFindRandom( Aliases, alias );
 }
+#ifdef ALICE_VITA
+const AliasList_t *Alias_GetGlobalList( void ) {
+	return Aliases;
+}
+#endif

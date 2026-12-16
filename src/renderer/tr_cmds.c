@@ -206,6 +206,7 @@ void R_SyncRenderThread( void ) {
 		return;
 	}
 #ifdef ALICE_VITA
+	RB_VitaJoinFront();
 	if ( glConfig.smpActive && backEndData[tr.smpFrame]->commands.used == 0 ) {
 		GLimp_FrontEndSleep();
 		return;

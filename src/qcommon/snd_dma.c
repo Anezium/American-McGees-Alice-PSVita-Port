@@ -39,6 +39,70 @@ int s_paintedtime; // sample PAIRS
 sfx_t s_knownSfx[MAX_SFX];
 int   s_numSfx;
 
+#ifdef ALICE_VITA
+#define S_VITA_SFX_HASH_BITS 11
+#define S_VITA_SFX_HASH_SIZE ( 1 << S_VITA_SFX_HASH_BITS )
+#define S_VITA_SFX_HASH_MASK ( S_VITA_SFX_HASH_SIZE - 1 )
+
+// Open-addressing case-insensitive index into s_knownSfx (stores idx + 1, 0 = empty).
+// Load factor stays <= 0.5 (MAX_SFX=1024, table=2048); rebuilt cleanly on sweep.
+static unsigned short s_vitaSfxHash[S_VITA_SFX_HASH_SIZE];
+
+static unsigned S_VitaSfxHashKey( const char *name ) {
+	unsigned h = 2166136261u;
+	for ( const unsigned char *p = (const unsigned char *)name; *p; ++p ) {
+		unsigned c = *p;
+		if ( c >= 'A' && c <= 'Z' ) c += 'a' - 'A';
+		h ^= c;
+		h *= 16777619u;
+	}
+	h ^= h >> 16;
+	h *= 0x85ebca6bu;
+	h ^= h >> 13;
+	return h;
+}
+
+static void S_VitaSfxHashClear( void ) {
+	memset( s_vitaSfxHash, 0, sizeof( s_vitaSfxHash ) );
+}
+
+static void S_VitaSfxHashInsert( int idx ) {
+	if ( idx < 0 || idx >= MAX_SFX || !s_knownSfx[idx].soundName[0] ) return;
+	unsigned slot = S_VitaSfxHashKey( s_knownSfx[idx].soundName ) & S_VITA_SFX_HASH_MASK;
+	for ( unsigned probe = 0; probe < S_VITA_SFX_HASH_SIZE; ++probe ) {
+		unsigned cur = s_vitaSfxHash[slot];
+		if ( cur == 0 || cur == (unsigned)( idx + 1 ) ) {
+			s_vitaSfxHash[slot] = (unsigned short)( idx + 1 );
+			return;
+		}
+		slot = ( slot + 1u ) & S_VITA_SFX_HASH_MASK;
+	}
+}
+
+static void S_VitaSfxHashRebuild( void ) {
+	S_VitaSfxHashClear();
+	for ( int i = 0; i < s_numSfx; ++i ) {
+		if ( s_knownSfx[i].soundName[0] ) {
+			S_VitaSfxHashInsert( i );
+		}
+	}
+}
+
+static int S_VitaSfxHashFind( const char *name ) {
+	unsigned slot = S_VitaSfxHashKey( name ) & S_VITA_SFX_HASH_MASK;
+	for ( unsigned probe = 0; probe < S_VITA_SFX_HASH_SIZE; ++probe ) {
+		unsigned cur = s_vitaSfxHash[slot];
+		if ( cur == 0 ) return -1;
+		int idx = (int)cur - 1;
+		if ( idx >= 0 && idx < s_numSfx && !Q_stricmp( s_knownSfx[idx].soundName, name ) ) {
+			return idx;
+		}
+		slot = ( slot + 1u ) & S_VITA_SFX_HASH_MASK;
+	}
+	return -1;
+}
+#endif
+
 int   s_registrationSequence;
 int   s_nextWavChunk;
 float s_ambient_volume_level = 1.0f;
@@ -113,6 +177,9 @@ void S_Shutdown( qboolean freeSounds ) {
 			}
 		}
 		s_numSfx = 0;
+#ifdef ALICE_VITA
+		S_VitaSfxHashClear();
+#endif
 	}
 }
 
@@ -142,6 +209,15 @@ sfx_t *S_FindName( const char *name, int sequence ) {
 	}
 
 	// see if already loaded
+#ifdef ALICE_VITA
+	i = S_VitaSfxHashFind( name );
+	if ( i >= 0 ) {
+		if ( s_knownSfx[i].registration_sequence != -1 ) {
+			s_knownSfx[i].registration_sequence = sequence;
+		}
+		return &s_knownSfx[i];
+	}
+#else
 	for ( i = 0; i < s_numSfx; i++ ) {
 		if ( !strcmp( s_knownSfx[i].soundName, name ) ) {
 			if ( s_knownSfx[i].registration_sequence != -1 ) {
@@ -150,6 +226,7 @@ sfx_t *S_FindName( const char *name, int sequence ) {
 			return &s_knownSfx[i];
 		}
 	}
+#endif
 
 	// find a free sfx
 	for ( i = 0; i < s_numSfx; i++ ) {
@@ -170,6 +247,9 @@ sfx_t *S_FindName( const char *name, int sequence ) {
 	memset( sfx, 0, sizeof( *sfx ) );
 	strcpy( sfx->soundName, name );
 	sfx->registration_sequence = sequence;
+#ifdef ALICE_VITA
+	S_VitaSfxHashInsert( i );
+#endif
 
 	return sfx;
 }
@@ -295,6 +375,9 @@ void S_EndRegistration( void ) {
 			memset( sfx, 0, sizeof( *sfx ) );
 		}
 	}
+#ifdef ALICE_VITA
+	S_VitaSfxHashRebuild();
+#endif
 }
 
 void S_UpdateEntity( int entityNum, const vec3_t origin, const vec3_t velocity, qboolean use_listener ) {
@@ -494,13 +577,59 @@ void S_SoundList( void ) {
 	total = 0;
 	for ( sfx = s_knownSfx, i = 0; i < s_numSfx; i++, sfx++ ) {
 		if ( sfx->registration_sequence ) {
+#ifdef ALICE_VITA
+			size = (int)S_VitaSfxBytes( sfx );
+#else
 			size = sfx->soundLength * sfx->width;
+#endif
 			total += size;
 			Com_Printf( "(%2db) %6i : %s\n", sfx->width * 8, size, sfx->soundName );
 		}
 	}
 	Com_Printf( "Total resident: %i\n", total );
 }
+
+#ifdef ALICE_VITA
+unsigned S_VitaSfxBytes( const sfx_t *sfx ) {
+	if ( !sfx || !sfx->data ) return 0;
+	int samples = sfx->nativeLength > 0 ? sfx->nativeLength : sfx->soundLength;
+	return samples > 0 && sfx->width > 0 ? (unsigned)samples * (unsigned)sfx->width : 0u;
+}
+
+unsigned S_VitaResidentBytes( unsigned *residentCount ) {
+	unsigned total = 0, count = 0;
+	for ( int i = 0; i < s_numSfx; ++i ) {
+		const sfx_t *sfx = &s_knownSfx[i];
+		if ( !sfx->soundName[0] ) continue;
+		if ( sfx->registration_sequence && sfx->registration_sequence != s_registrationSequence )
+			continue;
+		if ( sfx->data ) {
+			total += S_VitaSfxBytes( sfx );
+			++count;
+		}
+	}
+	if ( residentCount ) *residentCount = count;
+	return total;
+}
+
+qboolean S_VitaIsSoundResident( const char *name ) {
+	if ( !name || !name[0] ) return qfalse;
+	int i = S_VitaSfxHashFind( name );
+	if ( i < 0 ) return qfalse;
+	sfx_t *sfx = &s_knownSfx[i];
+	if ( sfx->data && !sfx->defaultSound ) {
+		if ( sfx->registration_sequence != -1 )
+			sfx->registration_sequence = s_registrationSequence;
+		return qtrue;
+	}
+	if ( sfx->defaultSound && !sfx->data ) {
+		if ( sfx->registration_sequence != -1 )
+			sfx->registration_sequence = s_registrationSequence;
+		return qtrue;
+	}
+	return qfalse;
+}
+#endif
 
 channel_t *S_QUAKE_PickChannel( int entnum, int entchannel ) {
 	int        ch_idx;
@@ -1008,6 +1137,9 @@ void S_Init( int full ) {
 			s_numSfx = 0;
 			S_StopAllSounds( qtrue );
 		}
+#ifdef ALICE_VITA
+		S_VitaSfxHashRebuild();
+#endif
 		S_FindName( "***DEFAULT***", -1 );
 		S_SoundInfo_f();
 	}

@@ -1,8 +1,10 @@
 float4 main(float2 st:TEXCOORD0,float4 c:COLOR0,uniform sampler2D diffuse:TEXUNIT0,
-            uniform float4 compare) {
-    float4 rgba=tex2D(diffuse,st)*c;
+            uniform float4 compare, uniform half3 gamma) {
+    float4 rgba = tex2D(diffuse,st) * c;
     float delta = rgba.a - compare.y;
     float side = compare.x * (compare.z != 0 ? abs(delta) : delta);
     if (side < 0 || (compare.w != 0 && side == 0)) discard;
+    half3 rgb = half3(rgba.rgb);
+    rgba.rgb = saturate((rgb * (gamma.x + gamma.y * rgb)) / (1.0h + gamma.z * rgb));
     return rgba;
 }

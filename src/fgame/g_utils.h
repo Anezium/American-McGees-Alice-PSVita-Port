@@ -80,6 +80,9 @@ qboolean OnSameTeam( Entity *ent1, Entity *ent2 );
 //
 void CacheResource( const char *stuff, Entity *ent = NULL );
 int  modelIndex( const char *mdl );
+#ifdef ALICE_VITA
+void Vita_CacheSpawnStatemapByModel( const char *modelname );
+#endif
 
 void G_SetTrajectory( gentity_t *ent, vec3_t org );
 void G_SetConstantLight(

@@ -1416,6 +1416,7 @@ extern shaderCommands_t tess;
 
 #ifdef ALICE_VITA
 void RB_VitaJoinSkin( void );
+void RB_VitaJoinFront( void );
 void R_VitaWalkWorld( void );
 void RB_VitaQueueWorld( void );
 int RB_VitaFinishWorld( void );

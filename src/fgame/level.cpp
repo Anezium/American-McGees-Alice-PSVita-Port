@@ -18,6 +18,9 @@
 #include "globalcmd.h"
 #include "dialog.h"
 #include "player.h"
+#ifdef ALICE_VITA
+#include "spawners.h"
+#endif
 
 Level::Level() {
 	Init();
@@ -515,6 +518,14 @@ void Level::Archive( Archiver &arc ) {
 
 void Level::Precache( void ) {
 	ExecuteThread( "Func_Sound_Init" );
+#ifdef ALICE_VITA
+	for ( gentity_t *e = active_edicts.next; e != &active_edicts; e = e->next ) {
+		if ( e->inuse && e->entity && e->entity->isSubclassOf( Spawn ) ) {
+			Spawn *sp = (Spawn *)e->entity;
+			Vita_CacheSpawnStatemapByModel( sp->GetModelName() );
+		}
+	}
+#endif
 }
 
 /*

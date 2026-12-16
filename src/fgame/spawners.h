@@ -42,6 +42,9 @@ public:
 
 	Spawn();
 	virtual void Archive( Archiver &arc );
+#ifdef ALICE_VITA
+	const char *GetModelName( void ) const { return modelname.c_str(); }
+#endif
 
 	friend class SafeSpawn;
 };

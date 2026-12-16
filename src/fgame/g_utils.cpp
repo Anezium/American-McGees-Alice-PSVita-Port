@@ -1393,6 +1393,80 @@ static void CacheSpawnActor( int index ) {
 		CacheStatemap( file, (Condition<Class> *)Actor::Conditions );
 	}
 }
+
+// Warm a spawner's AI statemap after loading a savegame without registering
+// any model configstrings, touching TIKI handles, or spawning entities.
+void Vita_CacheSpawnStatemapByModel( const char *modelname ) {
+	if ( !modelname || !modelname[0] )
+		return;
+	str path;
+	if ( !strchr( modelname, '/' ) && !strchr( modelname, '\\' ) )
+		path = "models/";
+	path += modelname;
+	if ( path.length() < 5 || Q_stricmp( path.c_str() + path.length() - 4, ".tik" ) )
+		return;
+
+	void *buf = NULL;
+	int len = gi.FS_ReadFile( path.c_str(), &buf, qtrue );
+	if ( len <= 0 || !buf )
+		return;
+
+	const char *text = (const char *)buf;
+	const char *end = text + len;
+	bool isActor = false;
+	char stFile[MAX_QPATH];
+	stFile[0] = '\0';
+
+	while ( text < end ) {
+		while ( text < end && ( *text == ' ' || *text == '\t' || *text == '\r' || *text == '\n' ) )
+			++text;
+		if ( text >= end )
+			break;
+		if ( text + 1 < end && text[0] == '/' && text[1] == '/' ) {
+			while ( text < end && *text != '\n' ) ++text;
+			continue;
+		}
+		if ( text + 1 < end && text[0] == '/' && text[1] == '*' ) {
+			text += 2;
+			while ( text + 1 < end && !( text[0] == '*' && text[1] == '/' ) ) ++text;
+			if ( text + 1 < end ) text += 2;
+			continue;
+		}
+		const char *tokStart = text;
+		while ( text < end && *text != ' ' && *text != '\t' && *text != '\r' && *text != '\n' &&
+		        *text != '{' && *text != '}' )
+			++text;
+		size_t tokLen = (size_t)( text - tokStart );
+		if ( tokLen == 0 ) {
+			++text;
+			continue;
+		}
+		if ( ( tokLen == 9 && !Q_stricmpn( tokStart, "classname", 9 ) ) ||
+		     ( tokLen == 8 && !Q_stricmpn( tokStart, "statemap", 8 ) ) ) {
+			bool wantClass = ( tokLen == 9 );
+			while ( text < end && ( *text == ' ' || *text == '\t' ) ) ++text;
+			if ( text < end && *text == '"' ) ++text;
+			const char *argStart = text;
+			while ( text < end && *text != ' ' && *text != '\t' && *text != '\r' && *text != '\n' && *text != '"' )
+				++text;
+			size_t argLen = (size_t)( text - argStart );
+			if ( wantClass ) {
+				if ( argLen == 5 && !Q_stricmpn( argStart, "actor", 5 ) )
+					isActor = true;
+			} else if ( argLen > 6 && argLen < sizeof( stFile ) &&
+			            !Q_stricmpn( argStart, "ai/", 3 ) &&
+			            !Q_stricmpn( argStart + argLen - 3, ".st", 3 ) ) {
+				memcpy( stFile, argStart, argLen );
+				stFile[argLen] = '\0';
+			}
+		}
+	}
+
+	gi.FS_FreeFile( buf );
+	if ( isActor && stFile[0] ) {
+		CacheStatemap( stFile, (Condition<Class> *)Actor::Conditions );
+	}
+}
 #endif
 
 void CacheResource( const char *stuff, Entity *ent ) {

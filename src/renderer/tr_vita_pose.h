@@ -112,14 +112,107 @@ void RB_VitaJoinSkin( void ) {
 #endif
 }
 
-// Front-end pose generation uses the same worker only while idle.
-// Never wait for a visibility walk, mesh or another pose to make room.
+// Dedicated Core 0 front-end helper when SMP is active so world visibility
+// and actor bone setup never share state or synchronization with Core 1's
+// back-end AlicePose worker. Pinned to Core 2 at strictly lower priority
+// (0x10000105) than AlicePose/AliceGxm (0x10000104) so back-end helpers are
+// never preempted.
+static struct {
+	SceUID worker, gate, done;
+	int initialized, pending, count;
+	atomic_int available;
+	atomic_int published;
+} front;
+
+static int R_VitaFrontThread( SceSize size, void *unused ) {
+	(void)size; (void)unused;
+	for (;;) {
+		if ( sceKernelWaitSema( front.gate, 1, NULL ) < 0 ) return -1;
+		int n = atomic_exchange_explicit( &front.published, 0, memory_order_acquire );
+		if ( n == -1 ) return 0;
+		if ( n == -3 ) {
+			R_VitaComputeActor();
+			atomic_store_explicit( &front.available, -3, memory_order_release );
+		} else if ( n == -2 ) {
+			R_VitaWalkWorld();
+			atomic_store_explicit( &front.available, -2, memory_order_release );
+		}
+		if ( sceKernelSignalSema( front.done, 1 ) < 0 ) return -1;
+	}
+}
+
+static void R_VitaStartFront( void ) {
+	if ( front.initialized ) return;
+	front.initialized = 1;
+	front.worker = -1;
+	front.gate = sceKernelCreateSema( "AliceFrontNew", 0, 0, 1, NULL );
+	front.done = sceKernelCreateSema( "AliceFrontEnd", 0, 0, 1, NULL );
+	if ( front.gate >= 0 && front.done >= 0 )
+		front.worker = sceKernelCreateThread( "AliceFront", R_VitaFrontThread, 0x10000105, 65536, 0,
+		                                      SCE_KERNEL_CPU_MASK_USER_2, NULL );
+	if ( front.worker >= 0 && sceKernelStartThread( front.worker, 0, NULL ) >= 0 ) return;
+	if ( front.worker >= 0 ) sceKernelDeleteThread( front.worker );
+	if ( front.gate >= 0 ) sceKernelDeleteSema( front.gate );
+	if ( front.done >= 0 ) sceKernelDeleteSema( front.done );
+	front.worker = -1;
+}
+
+static void R_VitaDrainFront( void ) {
+	if ( !front.pending ) return;
+	unsigned timeout = 10000000;
+	int wait = sceKernelWaitSema( front.done, 1, &timeout );
+	front.pending = 0;
+	if ( wait < 0 || atomic_load_explicit( &front.available, memory_order_acquire ) != front.count )
+		ri.Error( ERR_FATAL, "Frontend worker failed to drain" );
+	if ( front.count == -3 ) R_VitaPublishActor();
+}
+
+static void RB_VitaStopFront( void ) {
+	if ( !front.initialized ) return;
+	R_VitaDrainFront();
+	if ( front.worker >= 0 ) {
+		unsigned timeout = 10000000;
+		atomic_store_explicit( &front.published, -1, memory_order_release );
+		if ( sceKernelSignalSema( front.gate, 1 ) < 0 || sceKernelWaitThreadEnd( front.worker, NULL, &timeout ) < 0 )
+			ri.Error( ERR_FATAL, "Frontend worker failed to stop" );
+		sceKernelDeleteThread( front.worker );
+		sceKernelDeleteSema( front.gate );
+		sceKernelDeleteSema( front.done );
+	}
+	front.initialized = 0;
+}
+
+void RB_VitaJoinFront( void ) {
+	if ( glConfig.smpActive ) {
+		R_VitaDrainFront();
+		return;
+	}
+	RB_VitaJoinSkin();
+}
+
+// Front-end pose generation uses the front-end worker (or idle AlicePose
+// when non-SMP). Never wait for a visibility walk, mesh or another pose.
 int RB_VitaActorIdle( void ) {
+	if ( glConfig.smpActive ) {
+		R_VitaStartFront();
+		return front.initialized && front.worker >= 0 && !front.pending;
+	}
 	return prep.initialized && prep.worker >= 0 && !prep.pending;
 }
 
 int RB_VitaQueueActor( void ) {
 	if ( !RB_VitaActorIdle() ) return 0;
+	if ( glConfig.smpActive ) {
+		front.count = -3;
+		atomic_store_explicit( &front.available, 0, memory_order_relaxed );
+		atomic_store_explicit( &front.published, -3, memory_order_release );
+		if ( sceKernelSignalSema( front.gate, 1 ) < 0 ) {
+			atomic_store_explicit( &front.published, 0, memory_order_relaxed );
+			return 0;
+		}
+		front.pending = 3;
+		return 1;
+	}
 	prep.count = -3;
 	atomic_store_explicit( &prep.available, 0, memory_order_relaxed );
 	atomic_store_explicit( &prep.published, -3, memory_order_release );
@@ -132,11 +225,24 @@ int RB_VitaQueueActor( void ) {
 }
 
 void RB_VitaFinishActor( void ) {
+	if ( glConfig.smpActive ) {
+		if ( front.pending == 3 ) R_VitaDrainFront();
+		return;
+	}
 	if ( prep.pending == 3 ) RB_VitaJoinSkin();
 }
 
 // World visibility and skeletal setup cannot overlap each other.
 void RB_VitaQueueWorld( void ) {
+	if ( glConfig.smpActive ) {
+		R_VitaStartFront();
+		if ( front.worker < 0 ) return;
+		front.count = -2;
+		atomic_store_explicit( &front.available, 0, memory_order_relaxed );
+		atomic_store_explicit( &front.published, -2, memory_order_release );
+		if ( sceKernelSignalSema( front.gate, 1 ) >= 0 ) front.pending = 2;
+		return;
+	}
 	R_VitaStartPrep();
 	if ( prep.worker < 0 ) return;
 	prep.count = -2;
@@ -146,12 +252,18 @@ void RB_VitaQueueWorld( void ) {
 }
 
 int RB_VitaFinishWorld( void ) {
+	if ( glConfig.smpActive ) {
+		if ( front.pending != 2 ) return 0;
+		R_VitaDrainFront();
+		return 1;
+	}
 	if ( prep.pending != 2 ) return 0;
 	RB_VitaJoinSkin();
 	return 1;
 }
 
 void RB_VitaStopSkin( void ) {
+	RB_VitaStopFront();
 	if ( !prep.initialized ) return;
 	RB_VitaJoinSkin();
 	if ( prep.worker >= 0 ) {

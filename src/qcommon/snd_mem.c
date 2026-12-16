@@ -295,8 +295,10 @@ qboolean S_LoadSound( const char *name, sfx_t *sfx )
 	wavinfo_t	info;
 	int			size;
 	fileHandle_t	f;
+#ifndef ALICE_VITA
 	float		stepscale;
 	int			outcount;
+#endif
 
 	// player specific sounds are never directly loaded
 	if ( name[0] == '*' ) {
@@ -351,6 +353,54 @@ qboolean S_LoadSound( const char *name, sfx_t *sfx )
 			Com_Printf( "%s is a stereo wav file\n", sfx->soundName );
 			FS_FreeFile( data );
 		} else {
+#ifdef ALICE_VITA
+			int availSamples = ( size > info.dataofs && info.width > 0 )
+				? ( size - info.dataofs ) / info.width
+				: 0;
+			int nativeSamples = info.samples;
+			if ( nativeSamples > availSamples ) {
+				nativeSamples = availSamples;
+			}
+			if ( nativeSamples <= 0 || info.rate <= 0 || ( info.width != 1 && info.width != 2 ) ) {
+				FS_FreeFile( data );
+				return qfalse;
+			}
+			int outWidth = s_loadas8bit->integer ? 1 : info.width;
+			int64_t outSamples = ( (int64_t)nativeSamples * dma.speed + info.rate / 2 ) / info.rate;
+			if ( outSamples <= 0 ) outSamples = 1;
+			if ( outSamples > 0x7fffffff ) outSamples = 0x7fffffff;
+
+			int nativeBytes = nativeSamples * outWidth;
+			sfx->data = Z_TagMalloc( nativeBytes, TAG_SOUND );
+			byte *src = data + info.dataofs;
+			if ( info.width == 2 && outWidth == 2 ) {
+				memcpy( sfx->data, src, nativeBytes );
+			} else if ( info.width == 1 && outWidth == 1 ) {
+				signed char *dst = (signed char *)sfx->data;
+				for ( int i = 0; i < nativeSamples; ++i ) {
+					dst[i] = (signed char)( (int)src[i] - 128 );
+				}
+			} else if ( info.width == 2 && outWidth == 1 ) {
+				signed char *dst = (signed char *)sfx->data;
+				const short *src16 = (const short *)src;
+				for ( int i = 0; i < nativeSamples; ++i ) {
+					dst[i] = (signed char)( LittleShort( src16[i] ) >> 8 );
+				}
+			} else {
+				short *dst16 = (short *)sfx->data;
+				for ( int i = 0; i < nativeSamples; ++i ) {
+					dst16[i] = (short)( ( (int)src[i] - 128 ) << 8 );
+				}
+			}
+			sfx->soundLength = (int)outSamples;
+			sfx->width = outWidth;
+			sfx->nativeRate = info.rate;
+			sfx->nativeLength = nativeSamples;
+			sfx->duration = (float)nativeSamples / (float)info.rate * 1000.0f;
+			FS_FreeFile( data );
+
+			return qtrue;
+#else
 			stepscale = ( float )info.rate / dma.speed;
 			outcount = info.samples / stepscale;
 			if ( !s_loadas8bit->integer ) {
@@ -366,6 +416,7 @@ qboolean S_LoadSound( const char *name, sfx_t *sfx )
 			FS_FreeFile( data );
 
 			return qtrue;
+#endif
 		}
 	}
 

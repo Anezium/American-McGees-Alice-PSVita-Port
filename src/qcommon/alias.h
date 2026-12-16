@@ -22,6 +22,9 @@ const char *Alias_Find( const char *alias );
 qboolean    Alias_Add( const char *alias, const char *name, const char *parameters );
 qboolean    Alias_Delete( const char *alias );
 const char *Alias_FindRandom( const char *alias );
+#ifdef ALICE_VITA
+const struct AliasList_s *Alias_GetGlobalList( void );
+#endif
 void        Alias_Dump( void );
 void        Alias_Clear( void );
 

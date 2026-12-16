@@ -29,3 +29,16 @@ static inline int take_banked_pages(uint8_t *pages, unsigned width, unsigned ove
     start = take_pages(pages + width, overflow, count);
     return start < 0 ? -1 : (int)width + start;
 }
+
+// Brand-new texture uploads allocate only PAGE_FREE pages that cannot be
+// referenced by an in-flight GPU scene, so they do not need a finish fence
+// unless retired pages are waiting to be reclaimed or an existing slot is
+// being replaced. Likewise, uploading mip levels for an undrawn texture
+// (last_use == 0) never collides with the GPU.
+static inline int texture_upload_needs_drain(unsigned capacity, unsigned retired) {
+    return capacity != 0 || retired != 0;
+}
+
+static inline int texture_mip_needs_drain(unsigned last_use) {
+    return last_use != 0;
+}

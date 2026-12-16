@@ -48,5 +48,24 @@ int main(void) {
         failed += got < 0;
     }
     assert(spill && failed);
-    printf("Texture allocation: 40000 layouts, %u overflow, %u refused\n", spill, failed);
+    // Brand-new texture uploads allocate only PAGE_FREE pages and never need
+    // a GPU drain unless retired pages are pending or an existing slot is overwritten.
+    assert(!texture_upload_needs_drain(0, 0));
+    assert(texture_upload_needs_drain(4096, 0));
+    assert(texture_upload_needs_drain(0, 1));
+    assert(texture_upload_needs_drain(4096, 2));
+    assert(!texture_mip_needs_drain(0));
+    assert(texture_mip_needs_drain(1));
+    assert(texture_mip_needs_drain(99999));
+
+    // Verify a fresh upload allocation never aliases PAGE_LIVE or PAGE_RETIRED.
+    memset(actual, PAGE_FREE, sizeof(actual));
+    memset(actual + 0, PAGE_LIVE, 10);
+    memset(actual + 10, PAGE_RETIRED, 8);
+    int fresh = take_banked_pages(actual, MAIN, 0, 4);
+    assert(fresh == 18);
+    for (int i = 0; i < 10; ++i) assert(actual[i] == PAGE_LIVE);
+    for (int i = 10; i < 18; ++i) assert(actual[i] == PAGE_RETIRED);
+    for (int i = 18; i < 22; ++i) assert(actual[i] == PAGE_LIVE);
+    printf("Texture allocation: 40000 layouts, %u overflow, %u refused, fresh-upload drain rules verified\n", spill, failed);
 }

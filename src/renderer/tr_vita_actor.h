@@ -57,7 +57,7 @@ static int R_VitaTryActor( const trRefEntity_t *ent, const skelHeader_t *model,
 		float back, float front, float cross, float inverse,
 		const skelFrame_t *torsoNow, const skelFrame_t *torsoOld, const skelFrame_t *torsoThird ) {
 	int n = model->numbones;
-	if ( glConfig.smpActive || n < 32 || n > TIKI_SKEL_MAXBONES || model->version != 3 ||
+	if ( n < 32 || n > TIKI_SKEL_MAXBONES || model->version != 3 ||
 	     TIKI_Skel_boneindex[tr.smpFrame] < 0 || TIKI_Skel_boneindex[tr.smpFrame] > TIKI_BONE_CACHE - n ||
 	     tr.skyRendering || tr.viewParms.isPortal || (tr.refdef.rdflags & RDF_NOWORLDMODEL) ||
 	     (!ent->e.uselegs && !ent->e.usetorso) || !now || blends < 1 || blends > 3 ||

@@ -772,13 +772,31 @@ void UI_DrawPicTiled( float x, float y, float w, float h, qhandle_t hShader, boo
 static qboolean ui_controllerMenus;
 static int      ui_mouseMove;
 static int      ui_mouseMoveTime;
+#ifdef ALICE_VITA
+static qboolean ui_vitaCursor;
+
+extern "C" void UI_SetVitaCursor( qboolean show ) {
+	ui_vitaCursor = show;
+}
+#endif
 
 void UI_SetControllerMenus( qboolean controller ) {
+#ifdef ALICE_VITA
+	(void)controller;
+	ui_controllerMenus = qtrue;
+#else
 	ui_controllerMenus = controller;
+#endif
 	ui_mouseMove = 0;
 }
 
 void UI_MouseEvent( int dx, int dy ) {
+#ifdef ALICE_VITA
+	if ( dx || dy ) {
+		ui_vitaCursor = qtrue;
+	}
+	return;
+#endif
 	if ( cls.realtime - ui_mouseMoveTime > 500 ) {
 		ui_mouseMove = 0;
 	}
@@ -792,6 +810,12 @@ void UI_MouseEvent( int dx, int dy ) {
 
 void CL_FillUIDef( void ) {
 	CL_GetMouseState( &uii.mouseX, &uii.mouseY, &uii.mouseButtons );
+#ifdef ALICE_VITA
+	if ( !ui_vitaCursor ) {
+		uii.mouseX = 0;
+		uii.mouseY = cls.glconfig.vidHeight / 2;
+	}
+#else
 	if ( uii.mouseButtons ) {
 		UI_SetControllerMenus( qfalse );
 	}
@@ -800,6 +824,7 @@ void CL_FillUIDef( void ) {
 		uii.mouseX = 0;
 		uii.mouseY = cls.glconfig.vidHeight / 2;
 	}
+#endif
 
 	uii.guiMouse = (qboolean)( in_guimouse != 0 );
 	uii.realtime = cls.realtime;
@@ -1558,7 +1583,11 @@ void UI_Update( void ) {
 		alicehud->setShow( false );
 	}
 
+#ifdef ALICE_VITA
+	uWinMan.showCursor( ui_vitaCursor && ( !menuManager.FindMenu( "title" ) || !menuManager.FindMenu( "title" )->isVisible() ) );
+#else
 	uWinMan.showCursor( !menuManager.isController() && ( !menuManager.FindMenu( "title" ) || !menuManager.FindMenu( "title" )->isVisible() ) );
+#endif
 	UI_DrawTitleBackground();
 	uWinMan.UpdateViews();
 	UI_DrawMessageBox();
@@ -2443,6 +2472,10 @@ void CL_InitializeUI( void ) {
 
 	FS_FreeFileList( filelist );
 	uWinMan.CreateMenus();
+#ifdef ALICE_VITA
+	UI_SetControllerMenus( qtrue );
+	menuManager.SetController( true );
+#endif
 
 	for ( k = 0; k < 2; k++ ) {
 		menu = menuManager.FindMenu( "controls", k != 0 );

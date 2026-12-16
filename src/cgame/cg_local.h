@@ -488,6 +488,9 @@ void     CG_AddTempModels( void );
 void     CG_ResetTempModels( void );
 void     CG_InitializeCommandManager( void );
 void     CG_ProcessInitCommands( int tikihandle );
+#ifdef ALICE_VITA
+void     CG_PrecacheModelRenderAssets( const char *modelname );
+#endif
 qboolean CG_Command_ProcessFile( const char *filename, qboolean quiet );
 void     CG_RestartCommandManager( int timedelta );
 void     CG_FlushCommandManager( void );

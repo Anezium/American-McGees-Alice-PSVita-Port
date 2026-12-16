@@ -1,4 +1,8 @@
 float4 main(float2 st:TEXCOORD0, float2 lmt:TEXCOORD1, float4 c:COLOR0,
-            uniform sampler2D diffuse : TEXUNIT0, uniform sampler2D light : TEXUNIT1) {
-    return tex2D(diffuse,st) * tex2D(light,lmt) * c;
+            uniform sampler2D diffuse : TEXUNIT0, uniform sampler2D light : TEXUNIT1,
+            uniform half3 gamma) {
+    float4 rgba = tex2D(diffuse,st) * tex2D(light,lmt) * c;
+    half3 rgb = half3(rgba.rgb);
+    rgba.rgb = saturate((rgb * (gamma.x + gamma.y * rgb)) / (1.0h + gamma.z * rgb));
+    return rgba;
 }

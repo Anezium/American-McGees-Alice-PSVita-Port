@@ -15,6 +15,7 @@ static struct {
 	vitaPvsKey_t key;
 	int planeCull, count, leaves, complete;
 	viewParms_t camera;
+	worldFrustum_t frustum;
 	mnode_t *last;
 	byte seen[EARLY_SURFACES / 8];
 	earlyMark_t marks[EARLY_MARKS];
@@ -23,7 +24,7 @@ static struct {
 static int R_EarlyVisit( mnode_t *node, int bits, unsigned depth ) {
 	while ( node->visframe & early.pvs ) {
 		if ( bits & 15 ) {
-			bits = R_VitaClipNode( node->mins, node->maxs, bits );
+			bits = R_VitaClipNodeFrom( &early.frustum, node->mins, node->maxs, bits );
 			if ( bits < 0 ) break;
 		}
 		if ( early.camera.extraFrustumPlanes && (bits & 16) ) {
@@ -58,7 +59,7 @@ static int R_EarlyVisit( mnode_t *node, int bits, unsigned depth ) {
 			if ( *s->data == SF_FACE ) {
 				const srfSurfaceFace_t *face = (const srfSurfaceFace_t *)s->data;
 				if ( R_FaceBack( face, s->shader, early.camera.or.origin, early.planeCull ) ||
-				     ( R_VitaMayClip( s->shader ) && R_VitaClipFace( face->bounds ) ) ) {
+				     ( R_VitaMayClip( s->shader ) && R_VitaClipFaceFrom( &early.frustum, face->bounds ) ) ) {
 					mark->leaf = NULL;
 				}
 			}
@@ -81,7 +82,7 @@ void R_VitaBeginWorld( const refdef_t *view, const byte *areas ) {
 	// The scalar reference reads the final view from the main thread.
 	return;
 #endif
-	if ( glConfig.smpActive || !tr.registered || !tr.world || tr.world->numsurfaces <= 0 ||
+	if ( !tr.registered || !tr.world || tr.world->numsurfaces <= 0 ||
 	     tr.world->numsurfaces > EARLY_SURFACES || r_lockpvs->integer ||
 	     !r_drawworld->integer || r_nocull->integer || tr.skyRendering ||
 	     (view->rdflags & RDF_NOWORLDMODEL) || r_farplane_pulse->value ) return;
@@ -92,7 +93,7 @@ void R_VitaBeginWorld( const refdef_t *view, const byte *areas ) {
 		const vitaPvsKey_t *key = &pvs->keys[i];
 		if ( key->cluster != cluster || key->noVis != !!r_novis->integer ||
 		     memcmp( key->areas, areas, sizeof( key->areas ) ) ) continue;
-		RB_VitaJoinSkin();
+		RB_VitaJoinFront();
 		early.world = tr.world;
 		early.pvs = 1u << i;
 		early.key = *key;
@@ -106,7 +107,7 @@ void R_VitaBeginWorld( const refdef_t *view, const byte *areas ) {
 		early.camera.extraFrustumPlanes = early.camera.farplane_distance != 0 &&
 			( r_farplane->integer ? !r_farplane_nocull->integer : view->farplane_cull );
 		if ( early.camera.extraFrustumPlanes ) R_ViewFarPlane( &early.camera );
-		R_VitaWorldFrustum( early.camera.frustum );
+		R_VitaWorldFrustumTo( &early.frustum, early.camera.frustum );
 		RB_VitaQueueWorld();
 		return;
 	}

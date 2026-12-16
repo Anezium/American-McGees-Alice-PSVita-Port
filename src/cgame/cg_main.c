@@ -394,6 +394,42 @@ void CG_PrepRefresh( void ) {
 	for ( i = CS_SYSTEMINFO + 1; i < MAX_CONFIGSTRINGS; i++ ) {
 		CG_ProcessConfigString( i );
 	}
+#ifdef ALICE_VITA
+	// Server-side bloodmodel and impactmarkshader assets are sent via
+	// configstrings only on the first combat hit. Precache these tiny shared
+	// sprites and decals after map configstrings so first-hit combat never
+	// stalls on a mid-frame R_SyncRenderThread / texture upload.
+	{
+		static const char *const impactDecals[] = {
+			"card_impact_decal",
+			"acid_splat_decal",
+			"boojum_impact_decal"
+		};
+		static const char *const sharedSprites[] = {
+			"ripple_moving.spr",
+			"ripple_still.spr"
+		};
+		static const char *const bloodModels[] = {
+			"models/blood_spray.tik",
+			"models/blood_spray_green.tik",
+			"models/blood_spray_sparks.tik",
+			"models/fx_dirtstep.tik"
+		};
+		for ( i = 0; i < (int)( sizeof( impactDecals ) / sizeof( impactDecals[0] ) ); i++ ) {
+			char sprName[64];
+			Com_sprintf( sprName, sizeof( sprName ), "%s.spr", impactDecals[i] );
+			cgi.R_RegisterModel( sprName );
+			cgi.R_RegisterShader( impactDecals[i] );
+		}
+		for ( i = 0; i < (int)( sizeof( sharedSprites ) / sizeof( sharedSprites[0] ) ); i++ ) {
+			cgi.R_RegisterModel( sharedSprites[i] );
+			cgi.R_RegisterShader( sharedSprites[i] );
+		}
+		for ( i = 0; i < (int)( sizeof( bloodModels ) / sizeof( bloodModels[0] ) ); i++ ) {
+			CG_PrecacheModelRenderAssets( bloodModels[i] );
+		}
+	}
+#endif
 }
 
 /*

@@ -79,7 +79,13 @@ void *Z_TagMalloc( int size, int tag ) {
 
 	block = malloc( size );
 	if ( !block ) {
+#ifdef ALICE_VITA
+		// Com_Error shuts down the client and server before reporting a
+		// fatal error. That teardown can itself allocate from this heap.
+		Sys_Error( "Z_TagMalloc: failed on allocation of %i bytes (tag %i)", size, tag );
+#else
 		Com_Error( ERR_FATAL, "Z_TagMalloc: failed on allocation of %i bytes", size );
+#endif
 		return NULL;
 	}
 

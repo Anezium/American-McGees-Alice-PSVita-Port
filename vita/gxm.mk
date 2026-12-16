@@ -1,7 +1,7 @@
 native := $(BUILD)/native
 shaders := paint_v world_v paint_f clip_f world_f cut_f fog_paint_f fog_clip_f fog_world_f fog_cut_f \
   paint_gamma_f clip_gamma_f world_gamma_f cut_gamma_f fog_paint_gamma_f fog_clip_gamma_f fog_world_gamma_f fog_cut_gamma_f
-native_objs := $(native)/main.o $(addprefix $(BUILD)/,runtime.o audio.o save.o combined.o) $(music_objects) \
+native_objs := $(native)/main.o $(addprefix $(BUILD)/,runtime.o fatal.o audio.o save.o combined.o) $(music_objects) \
   $(native)/adapter.o $(native)/device.o $(addprefix $(native)/,$(addsuffix .o,$(shaders)))
 native_libs := -lSceAudio_stub -lSceCtrl_stub -lSceTouch_stub -lSceDisplay_stub -lSceGxm_stub -lSceKernelDmacMgr_stub \
   -lSceSysmem_stub -lSceSysmodule_stub -lSceIofilemgr_stub -lSceLibKernel_stub -lScePower_stub -lSceAppMgr_stub -lSceAppUtil_stub -lm
@@ -30,7 +30,7 @@ $(native)/%.o: gxm/%.gxp gxm.mk
 	  --redefine-sym _binary_$*_gxp_start=$*_gxp_start $*.gxp $(abspath $@)
 
 $(native)/game.elf: $(native_objs) gxm.mk module-gap.ld
-	$(CXX) $(ARCH) -Wl,-q,--gc-sections,-Map=$(native)/game.map,-T,module-gap.ld -o $@ \
+	$(CXX) $(ARCH) $(fatal_wrap) -Wl,-q,--gc-sections,-Map=$(native)/game.map,-T,module-gap.ld -o $@ \
 	  $(native_objs) -Wl,--start-group $(native_libs) -Wl,--end-group
 	$(PREFIX)size $@
 
@@ -96,7 +96,7 @@ timed := $(cg_trace) gxm_stream Com_Frame SV_Frame CL_Frame SCR_UpdateScreen RB_
 $(BUILD)/hardware/game.elf: $(BUILD)/hardware/main.o $(BUILD)/hardware/device.o $(BUILD)/hardware/runtime.o \
   $(BUILD)/timing.o $(BUILD)/trial.o $(engine) $(platform) $(BUILD)/fgame.o $(BUILD)/hardware/cgame.o \
   $(filter-out $(BUILD)/combined.o $(native)/main.o $(native)/device.o $(BUILD)/runtime.o,$(native_objs)) gxm.mk module-gap.ld
-	$(CXX) $(ARCH) -Wl,-q,--gc-sections,-Map=$(@D)/game.map,-T,module-gap.ld -o $@ \
+	$(CXX) $(ARCH) $(fatal_wrap) -Wl,-q,--gc-sections,-Map=$(@D)/game.map,-T,module-gap.ld -o $@ \
 	  $(foreach func,$(timed),-Wl,--wrap=$(func)) \
 	  $(filter %.o,$^) -Wl,--start-group $(native_libs) -Wl,--end-group
 	! grep -Eq 'lib(vitaGL|vitashark|SceShaccCg)' $(@D)/game.map

@@ -30,7 +30,7 @@ URC_TRANSLATIONS: dict[str, dict[str, str]] = {
         'title\t\t\t"Alt Attack"': 'title\t\t\t"Attaque alt."',
         'title\t\t\t"Cheshire Cat"': 'title\t\t\t"Chat du Cheshire"',
         'title\t\t\t"Prev / Next Weapon"': 'title\t\t\t"Arme préc. / suiv."',
-        'title\t\t\t"Inventory"': 'title\t\t\t"Inventaire"',
+        'title\t\t\t"Vorpal Blade"': 'title\t\t\t"Lame Vorpale"',
         'title\t\t\t"Move / Menu Nav"': 'title\t\t\t"Déplacer / Menu"',
         'title\t\t\t"Primary Attack"': 'title\t\t\t"Attaque principale"',
         'title\t\t\t"Center View / Skip"': 'title\t\t\t"Centrer / Passer"',
@@ -53,16 +53,16 @@ URC_TRANSLATIONS: dict[str, dict[str, str]] = {
         'title\t\t\t"Save"': 'title\t\t\t"Sauver"',
         'title\t\t\t"Delete"': 'title\t\t\t"Effacer"',
         'title\t\t\t"Quit"': 'title\t\t\t"Quitter"',
-        'title\t\t\t"Quitting will cause you to"': 'title\t\t\t"Quitter entraînera la perte"',
-        'title\t\t\t"lose any unsaved progress."': 'title\t\t\t"des progrès non sauvegardés."',
+        'title\t\t\t"Quitting will cause you to"': 'title\t\t\t"La progression non"',
+        'title\t\t\t"lose any unsaved progress."': 'title\t\t\t"sauvegardée sera perdue."',
         'title\t\t\t"Yes"': 'title\t\t\t"Oui"',
         'title\t\t\t"No"': 'title\t\t\t"Non"',
-        'title\t\t\t"Credits"': 'title\t\t\t"Crédits"',
+        'title\t\t\t"Credits"': 'title\t\t\t"Générique"',
     },
     "DEU": {
         'shader INT/audio_video.tga': 'shader ui/control/head_2_audio',
         'title\t\t\t"Press START Button"': 'title\t\t\t"START drücken"',
-        'title\t\t\t"Change"': 'title\t\t\t"Ändern"',
+        'title\t\t\t"Change"': 'title\t\t\t"Wechseln"',
         'title\t\t\t"Select"': 'title\t\t\t"Auswählen"',
         'title\t\t\t"Back"': 'title\t\t\t"Zurück"',
         'title\t\t\t"Back to game"': 'title\t\t\t"Zurück zum Spiel"',
@@ -72,7 +72,7 @@ URC_TRANSLATIONS: dict[str, dict[str, str]] = {
         'title\t\t\t"Alt Attack"': 'title\t\t\t"Alternativangriff"',
         'title\t\t\t"Cheshire Cat"': 'title\t\t\t"Grinsekatze"',
         'title\t\t\t"Prev / Next Weapon"': 'title\t\t\t"Vorh. / Nächste Waffe"',
-        'title\t\t\t"Inventory"': 'title\t\t\t"Inventar"',
+        'title\t\t\t"Vorpal Blade"': 'title\t\t\t"Vorpalklinge"',
         'title\t\t\t"Move / Menu Nav"': 'title\t\t\t"Bewegen / Menü"',
         'title\t\t\t"Primary Attack"': 'title\t\t\t"Primärangriff"',
         'title\t\t\t"Center View / Skip"': 'title\t\t\t"Zentrieren / Weiter"',
@@ -114,7 +114,7 @@ URC_TRANSLATIONS: dict[str, dict[str, str]] = {
         'title\t\t\t"Alt Attack"': 'title\t\t\t"Ataque sec."',
         'title\t\t\t"Cheshire Cat"': 'title\t\t\t"Gato de Cheshire"',
         'title\t\t\t"Prev / Next Weapon"': 'title\t\t\t"Arma ant. / sig."',
-        'title\t\t\t"Inventory"': 'title\t\t\t"Inventario"',
+        'title\t\t\t"Vorpal Blade"': 'title\t\t\t"Cuchillo Vorpal"',
         'title\t\t\t"Move / Menu Nav"': 'title\t\t\t"Moverse / Menú"',
         'title\t\t\t"Primary Attack"': 'title\t\t\t"Ataque principal"',
         'title\t\t\t"Center View / Skip"': 'title\t\t\t"Centrar / Saltar"',
@@ -137,19 +137,176 @@ URC_TRANSLATIONS: dict[str, dict[str, str]] = {
         'title\t\t\t"Save"': 'title\t\t\t"Guardar"',
         'title\t\t\t"Delete"': 'title\t\t\t"Borrar"',
         'title\t\t\t"Quit"': 'title\t\t\t"Salir"',
-        'title\t\t\t"Quitting will cause you to"': 'title\t\t\t"Si sales perderás todo el"',
-        'title\t\t\t"lose any unsaved progress."': 'title\t\t\t"progreso sin guardar."',
+        'title\t\t\t"Quitting will cause you to"': 'title\t\t\t"Se perderán todos los"',
+        'title\t\t\t"lose any unsaved progress."': 'title\t\t\t"progresos no guardados."',
         'title\t\t\t"Yes"': 'title\t\t\t"Sí"',
         'title\t\t\t"No"': 'title\t\t\t"No"',
         'title\t\t\t"Credits"': 'title\t\t\t"Créditos"',
     },
 }
 
+# Per-file exact shader & layout overrides matching the retail 2011 FRA/DEU/ESN URC artwork
+# (prevents English glowA..F lightning flashes from doubling over localized main menu art,
+# aligns localized hover glows, and sizes plaque buttons cleanly so no text clips).
+URC_FILE_FIXES: dict[str, dict[str, list[tuple[str, str]]]] = {
+    "main2.urc": {
+        "FRA": [
+            # Localized lightning flash shaders (base_f/g/s ship mainA/B/D/E_glow, not glowA..F)
+            ("shader\t\t\tui/main/glowA", "shader\t\t\tui/main/mainA_glow"),
+            ("shader\t\t\tui/main/glowB", "shader\t\t\tui/main/mainB_glow"),
+            ("resource\nLabel\n{\n\tname\t\t\t\"Default\"\n\trect\t\t\t512 0 128 256\n\tfgcolor\t\t\t1.00 1.00 1.00 1.00\n\tbgcolor\t\t\t0.00 0.00 0.00 0.00\n\tborderstyle\t\t\"NONE\"\n\tshader\t\t\tui/main/glowC\n}\n", ""),
+            ("shader\t\t\tui/main/glowD", "shader\t\t\tui/main/mainD_glow"),
+            ("shader\t\t\tui/main/glowE", "shader\t\t\tui/main/mainE_glow"),
+            ("resource\nLabel\n{\n\tname\t\t\t\"Default\"\n\trect\t\t\t512 256 128 224\n\tfgcolor\t\t\t1.00 1.00 1.00 1.00\n\tbgcolor\t\t\t0.00 0.00 0.00 0.00\n\tborderstyle\t\t\"NONE\"\n\tshader\t\t\tui/main/glowF\n}\n", ""),
+            # Localized candle wick/smoke and button hover rects from retail FRA/main2.urc
+            ("rect\t\t\t67 12 256 64", "rect\t\t\t71 13 290 62"),
+            ("rect\t\t\t28 80 256 64", "rect\t\t\t48 86 254 57"),
+            ("rect\t\t\t61 159 256 64", "rect\t\t\t68 157 255 64"),
+            ("rect\t\t\t236 235 128 64", "rect\t\t\t222 244 150 64"),
+            ("rect\t\t\t167 149 32 105", "rect\t\t\t167 0 32 251"),
+            ("resource\nLabel\n{\n\tname\t\t\t\"Default\"\n\trect\t\t\t172 148 16 16\n\tfgcolor\t\t\t0.00 0.00 0.00 1.00\n\tbgcolor\t\t\t1.00 1.00 1.00 0.00\n\tborderstyle\t\t\"NONE\"\n\tshader\t\t\tui/main/smokeMask\n}\n", ""),
+            ("rect\t\t\t171 247 16 16", "rect\t\t\t145 239 64 64"),
+            ("rect\t\t\t335 400 120 35", "rect\t\t\t335 400 140 35"),
+        ],
+        "DEU": [
+            ("shader\t\t\tui/main/glowA", "shader\t\t\tui/main/mainA_glow"),
+            ("shader\t\t\tui/main/glowB", "shader\t\t\tui/main/mainB_glow"),
+            ("resource\nLabel\n{\n\tname\t\t\t\"Default\"\n\trect\t\t\t512 0 128 256\n\tfgcolor\t\t\t1.00 1.00 1.00 1.00\n\tbgcolor\t\t\t0.00 0.00 0.00 0.00\n\tborderstyle\t\t\"NONE\"\n\tshader\t\t\tui/main/glowC\n}\n", ""),
+            ("shader\t\t\tui/main/glowD", "shader\t\t\tui/main/mainD_glow"),
+            ("shader\t\t\tui/main/glowE", "shader\t\t\tui/main/mainE_glow"),
+            ("resource\nLabel\n{\n\tname\t\t\t\"Default\"\n\trect\t\t\t512 256 128 224\n\tfgcolor\t\t\t1.00 1.00 1.00 1.00\n\tbgcolor\t\t\t0.00 0.00 0.00 0.00\n\tborderstyle\t\t\"NONE\"\n\tshader\t\t\tui/main/glowF\n}\n", ""),
+            ("rect\t\t\t67 12 256 64", "rect\t\t\t43 17 256 64"),
+            ("rect\t\t\t28 80 256 64", "rect\t\t\t24 93 290 53"),
+            ("rect\t\t\t61 159 256 64", "rect\t\t\t74 159 256 64"),
+            ("rect\t\t\t236 235 128 64", "rect\t\t\t167 244 256 64"),
+            ("rect\t\t\t167 149 32 105", "rect\t\t\t167 0 32 251"),
+            ("resource\nLabel\n{\n\tname\t\t\t\"Default\"\n\trect\t\t\t172 148 16 16\n\tfgcolor\t\t\t0.00 0.00 0.00 1.00\n\tbgcolor\t\t\t1.00 1.00 1.00 0.00\n\tborderstyle\t\t\"NONE\"\n\tshader\t\t\tui/main/smokeMask\n}\n", ""),
+            ("rect\t\t\t171 247 16 16", "rect\t\t\t145 239 64 64"),
+            ("rect\t\t\t50 400 100 35", "rect\t\t\t50 400 130 35"),
+            ("rect\t\t\t200 400 100 35", "rect\t\t\t200 400 115 35"),
+            ("rect\t\t\t335 400 120 35", "rect\t\t\t335 400 160 35"),
+        ],
+        "ESN": [
+            ("shader\t\t\tui/main/glowA", "shader\t\t\tui/main/mainA_glow"),
+            ("shader\t\t\tui/main/glowB", "shader\t\t\tui/main/mainB_glow"),
+            ("resource\nLabel\n{\n\tname\t\t\t\"Default\"\n\trect\t\t\t512 0 128 256\n\tfgcolor\t\t\t1.00 1.00 1.00 1.00\n\tbgcolor\t\t\t0.00 0.00 0.00 0.00\n\tborderstyle\t\t\"NONE\"\n\tshader\t\t\tui/main/glowC\n}\n", ""),
+            ("shader\t\t\tui/main/glowD", "shader\t\t\tui/main/mainD_glow"),
+            ("shader\t\t\tui/main/glowE", "shader\t\t\tui/main/mainE_glow"),
+            ("resource\nLabel\n{\n\tname\t\t\t\"Default\"\n\trect\t\t\t512 256 128 224\n\tfgcolor\t\t\t1.00 1.00 1.00 1.00\n\tbgcolor\t\t\t0.00 0.00 0.00 0.00\n\tborderstyle\t\t\"NONE\"\n\tshader\t\t\tui/main/glowF\n}\n", ""),
+            ("rect\t\t\t67 12 256 64", "rect\t\t\t74 12 256 64"),
+            ("rect\t\t\t28 80 256 64", "rect\t\t\t34 79 317 67"),
+            ("rect\t\t\t61 159 256 64", "rect\t\t\t35 159 256 64"),
+            ("rect\t\t\t236 235 128 64", "rect\t\t\t157 244 256 64"),
+            ("rect\t\t\t167 149 32 105", "rect\t\t\t167 0 32 251"),
+            ("resource\nLabel\n{\n\tname\t\t\t\"Default\"\n\trect\t\t\t172 148 16 16\n\tfgcolor\t\t\t0.00 0.00 0.00 1.00\n\tbgcolor\t\t\t1.00 1.00 1.00 0.00\n\tborderstyle\t\t\"NONE\"\n\tshader\t\t\tui/main/smokeMask\n}\n", ""),
+            ("rect\t\t\t171 247 16 16", "rect\t\t\t145 239 64 64"),
+            ("rect\t\t\t50 400 100 35", "rect\t\t\t50 400 130 35"),
+            ("rect\t\t\t335 400 120 35", "rect\t\t\t335 400 150 35"),
+        ],
+    },
+    "newgame2.urc": {
+        "FRA": [
+            ("rect\t\t\t205 81 256 64", "rect\t\t\t262 80 128 64"),
+            ("rect\t\t\t205 146 256 64", "rect\t\t\t201 154 256 64"),
+            ("rect\t\t\t205 212 256 64", "rect\t\t\t205 223 256 64"),
+            ("rect\t\t\t205 270 256 64", "rect\t\t\t149 298 356 64"),
+        ],
+        "DEU": [
+            ("rect\t\t\t205 81 256 64", "rect\t\t\t198 78 256 64"),
+            ("rect\t\t\t205 146 256 64", "rect\t\t\t198 153 256 64"),
+            ("rect\t\t\t205 212 256 64", "rect\t\t\t198 225 256 64"),
+            ("rect\t\t\t205 270 256 64", "rect\t\t\t198 298 256 64"),
+            ("rect\t\t\t50 400 100 35", "rect\t\t\t50 400 130 35"),
+            ("rect\t\t\t200 400 100 35", "rect\t\t\t200 400 115 35"),
+        ],
+        "ESN": [
+            ("rect\t\t\t205 81 256 64", "rect\t\t\t257 75 128 64"),
+            ("rect\t\t\t205 146 256 64", "rect\t\t\t257 145 128 64"),
+            ("rect\t\t\t205 212 256 64", "rect\t\t\t257 223 128 64"),
+            ("rect\t\t\t205 270 256 64", "rect\t\t\t198 300 256 64"),
+            ("rect\t\t\t50 400 100 35", "rect\t\t\t50 400 130 35"),
+        ],
+    },
+    "quit2.urc": {
+        "FRA": [
+            ("rect\t\t\t385 215 40 40", "rect\t\t\t394 221 56 28"),
+            ("rect\t\t\t470 215 40 40", "rect\t\t\t474 224 46 22"),
+            ("rect\t\t\t364 275 154 44", "rect\t\t\t369 270 176 44"),
+        ],
+        "DEU": [
+            ("rect\t\t\t385 215 40 40", "rect\t\t\t384 221 48 24"),
+            ("rect\t\t\t470 215 40 40", "rect\t\t\t474 224 46 22"),
+            ("rect\t\t\t364 275 154 44", "rect\t\t\t375 272 176 44"),
+            ("rect\t\t\t50 400 100 35", "rect\t\t\t50 400 130 35"),
+            ("rect\t\t\t200 400 100 35", "rect\t\t\t200 400 115 35"),
+        ],
+        "ESN": [
+            ("rect\t\t\t385 215 40 40", "rect\t\t\t364 221 64 28"),
+            ("rect\t\t\t470 215 40 40", "rect\t\t\t474 224 46 22"),
+            ("rect\t\t\t364 275 154 44", "rect\t\t\t368 277 176 44"),
+            ("rect\t\t\t50 400 100 35", "rect\t\t\t50 400 130 35"),
+        ],
+    },
+    "controls2.urc": {
+        "FRA": [
+            # Fit Appliquer / Annuler cleanly inside the plaque pills (matches retail PC FRA scale 0.8 + wider pill)
+            ('title\t\t\t"Appliquer"\n\tname\t\t\t"Default"\n\trect\t\t\t200 400 100 35',
+             'title\t\t\t"Appliquer"\n\tname\t\t\t"Default"\n\trect\t\t\t200 400 118 35'),
+            ('title\t\t\t"Annuler"\n\tname\t\t\t"Default"\n\trect\t\t\t50 400 100 35',
+             'title\t\t\t"Annuler"\n\tname\t\t\t"Default"\n\trect\t\t\t50 400 112 35'),
+            ('groupid\t\t\t"group_audio_video"\n\tfont\t\t\t"asrafel"\n\tfontjustify\t\tcenter center\n\tfontpos\t\t\t35 8',
+             'groupid\t\t\t"group_audio_video"\n\tfont\t\t\t"asrafel"\n\tfontjustify\t\tcenter center\n\tfontpos\t\t\t32 10\n\tfontscale\t\t0.85'),
+            ('groupid\t\t\t"group_game"\n\tfont\t\t\t"asrafel"\n\tfontjustify\t\tcenter center\n\tfontpos\t\t\t35 8',
+             'groupid\t\t\t"group_game"\n\tfont\t\t\t"asrafel"\n\tfontjustify\t\tcenter center\n\tfontpos\t\t\t32 10\n\tfontscale\t\t0.85'),
+        ],
+        "DEU": [
+            ('title\t\t\t"Auswählen"\n\tname\t\t\t"Default"\n\trect\t\t\t50 400 100 35',
+             'title\t\t\t"Auswählen"\n\tname\t\t\t"Default"\n\trect\t\t\t50 400 130 35'),
+            ('title\t\t\t"Anwenden"\n\tname\t\t\t"Default"\n\trect\t\t\t200 400 100 35',
+             'title\t\t\t"Anwenden"\n\tname\t\t\t"Default"\n\trect\t\t\t200 400 118 35'),
+            ('title\t\t\t"Abbrechen"\n\tname\t\t\t"Default"\n\trect\t\t\t50 400 100 35',
+             'title\t\t\t"Abbrechen"\n\tname\t\t\t"Default"\n\trect\t\t\t50 400 118 35'),
+            ('groupid\t\t\t"group_audio_video"\n\tfont\t\t\t"asrafel"\n\tfontjustify\t\tcenter center\n\tfontpos\t\t\t35 8',
+             'groupid\t\t\t"group_audio_video"\n\tfont\t\t\t"asrafel"\n\tfontjustify\t\tcenter center\n\tfontpos\t\t\t32 10\n\tfontscale\t\t0.85'),
+            ('groupid\t\t\t"group_game"\n\tfont\t\t\t"asrafel"\n\tfontjustify\t\tcenter center\n\tfontpos\t\t\t35 8',
+             'groupid\t\t\t"group_game"\n\tfont\t\t\t"asrafel"\n\tfontjustify\t\tcenter center\n\tfontpos\t\t\t32 10\n\tfontscale\t\t0.85'),
+        ],
+        "ESN": [
+            ('title\t\t\t"Seleccionar"\n\tname\t\t\t"Default"\n\trect\t\t\t50 400 100 35',
+             'title\t\t\t"Seleccionar"\n\tname\t\t\t"Default"\n\trect\t\t\t50 400 130 35'),
+            ('title\t\t\t"Aplicar"\n\tname\t\t\t"Default"\n\trect\t\t\t200 400 100 35',
+             'title\t\t\t"Aplicar"\n\tname\t\t\t"Default"\n\trect\t\t\t200 400 112 35'),
+            ('title\t\t\t"Cancelar"\n\tname\t\t\t"Default"\n\trect\t\t\t50 400 100 35',
+             'title\t\t\t"Cancelar"\n\tname\t\t\t"Default"\n\trect\t\t\t50 400 112 35'),
+            ('groupid\t\t\t"group_audio_video"\n\tfont\t\t\t"asrafel"\n\tfontjustify\t\tcenter center\n\tfontpos\t\t\t35 8',
+             'groupid\t\t\t"group_audio_video"\n\tfont\t\t\t"asrafel"\n\tfontjustify\t\tcenter center\n\tfontpos\t\t\t32 10\n\tfontscale\t\t0.85'),
+            ('groupid\t\t\t"group_game"\n\tfont\t\t\t"asrafel"\n\tfontjustify\t\tcenter center\n\tfontpos\t\t\t35 8',
+             'groupid\t\t\t"group_game"\n\tfont\t\t\t"asrafel"\n\tfontjustify\t\tcenter center\n\tfontpos\t\t\t32 10\n\tfontscale\t\t0.85'),
+        ],
+    },
+    "loadsave2.urc": {
+        "DEU": [
+            ("rect\t\t\t400 400 100 35", "rect\t\t\t400 400 110 35"),
+            ("rect\t\t\t500 400 100 35", "rect\t\t\t512 400 100 35"),
+            ("rect\t\t\t505 405 24 24", "rect\t\t\t517 405 24 24"),
+        ],
+        "ESN": [
+            ("rect\t\t\t400 400 100 35", "rect\t\t\t400 400 110 35"),
+            ("rect\t\t\t500 400 100 35", "rect\t\t\t512 400 100 35"),
+            ("rect\t\t\t505 405 24 24", "rect\t\t\t517 405 24 24"),
+        ],
+    },
+}
 
-def translate_urc(raw_bytes: bytes, lang: str) -> bytes:
-    text = raw_bytes.decode("latin-1")
+
+def translate_urc(raw_bytes: bytes, lang: str, filename: str) -> bytes:
+    text = raw_bytes.decode("latin-1").replace("\r\n", "\n")
     mapping = URC_TRANSLATIONS[lang]
     for src, dst in mapping.items():
+        text = text.replace(src, dst)
+    for src, dst in URC_FILE_FIXES.get(filename, {}).get(lang, []):
+        if src not in text:
+            raise ValueError(f"Expected pattern not found in {lang}/{filename}: {src!r}")
         text = text.replace(src, dst)
     return text.encode("latin-1")
 
@@ -170,7 +327,7 @@ def pack(out_path: pathlib.Path) -> list[str]:
         for lang in ("DEU", "ESN", "FRA"):
             for p in sorted(int_dir.glob("*.urc")):
                 arcname = f"{lang}/{p.name}"
-                entries.append((arcname, translate_urc(p.read_bytes(), lang)))
+                entries.append((arcname, translate_urc(p.read_bytes(), lang, p.name)))
 
     entries.sort(key=lambda item: item[0])
     out_path.parent.mkdir(parents=True, exist_ok=True)

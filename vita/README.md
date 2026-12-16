@@ -50,7 +50,7 @@ resolution and leave the saved frame cap, menus and movie clock untouched.
 | Interact | Square |
 | Primary / alternate action | R / L |
 | Previous / next item | D-pad left / right |
-| Cheshire Cat / inventory | D-pad up / down |
+| Cheshire Cat / Vorpal Blade | D-pad up / down |
 | Camera look / pause | Select / Start |
 | Menu navigation | D-pad, Cross to confirm, Circle to go back |
 | Skip a skippable scene / continue at the in-game death prompt | Triangle |

@@ -450,8 +450,13 @@ int gxm_pace(unsigned refreshes) {
     return 1;
 }
 
+extern void Sys_Print(const char *msg);
+
 static int rejected(const char *where, int code, int line) {
-    sceClibPrintf("[agxm] error line=%d result=%08x call=%s\n", line, (unsigned)code, where);
+    char msg[192];
+    sceClibSnprintf(msg, sizeof(msg), "[agxm] error line=%d result=%08x call=%s\n", line, (unsigned)code, where);
+    sceClibPrintf("%s", msg);
+    Sys_Print(msg);
     return -1;
 }
 #define TRY(call) do { int rc_ = (call); if (rc_ < 0) return rejected(#call, rc_, __LINE__); } while (0)

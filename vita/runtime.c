@@ -1,6 +1,7 @@
 #include <psp2/ctrl.h>
 #include <psp2/touch.h>
 #include <psp2/io/fcntl.h>
+#include <psp2/kernel/clib.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 #include <stdatomic.h>
@@ -15,6 +16,7 @@
 extern void UI_SetVitaCursor( qboolean show );
 extern float UI_GetWidthOffset( void );
 extern void CL_ResetInputTiming( void );
+extern void Vita_InstallFatalHandlers( void );
 
 static SceUID logFile = -1;
 static SceUID logLock = -1;
@@ -35,6 +37,7 @@ void Vita_OpenLog( void ) {
 		logLock = sceKernelCreateMutex( "AliceLogLock", 0, 0, NULL );
 		if ( logLock >= 0 ) log_start();
 	}
+	Vita_InstallFatalHandlers();
 }
 
 void Sys_Print( const char *msg ) {
@@ -46,7 +49,7 @@ void Sys_Print( const char *msg ) {
 void Vita_LogTick( void ) {
 	static unsigned previous;
 	unsigned now = sceKernelGetProcessTimeLow();
-	if ( now - previous < 250000u || logLock < 0 ) return;
+	if ( now - previous < 250000u || writer.thread < 0 ) return;
 	previous = now;
 	sceKernelLockMutex( logLock, 1, NULL );
 	if ( writer.used ) log_submit();
@@ -69,15 +72,30 @@ static void exit_process( int result ) {
 }
 
 void Sys_Error( const char *format, ... ) {
-	char text[2048];
+	// The failing thread may own the heap or log lock, or be the writer.
+	// Don't depend on newlib allocation or a successful queue drain here.
+	char text[2048] = "\nVITA FATAL: ";
 	va_list args;
+	unsigned start = sizeof( "\nVITA FATAL: " ) - 1;
 	va_start( args, format );
-	vsnprintf( text, sizeof( text ), format, args );
+	sceClibVsnprintf( text + start, sizeof(text) - start - 1, format, args );
 	va_end( args );
-	Sys_Print( "\nVITA FATAL: " );
-	Sys_Print( text );
-	Sys_Print( "\n" );
-	exit_process( 1 );
+	text[sizeof(text) - 2] = 0;
+	unsigned len = strlen( text );
+	text[len++] = '\n';
+	if ( logFile >= 0 ) {
+		// Preserve queued context when safe, but never wait indefinitely
+		// for a producer or the background writer during a fatal exit.
+		if ( writer.thread >= 0 && sceKernelTryLockMutex( logLock, 1 ) == 0 ) {
+			unsigned timeout = 100000;
+			if ( sceKernelWaitSema( writer.idle, 1, &timeout ) == 0 )
+				log_write( writer.page[writer.slot], writer.used );
+		}
+		log_write( text, len );
+		sceIoSyncByFd( logFile, 0 );
+	}
+	sceKernelExitProcess( 1 );
+	__builtin_unreachable();
 }
 
 void Sys_Quit( void ) {
@@ -183,7 +201,7 @@ void Vita_InputReset( void ) {
 }
 
 void IN_Frame( void ) {
-	if ( g_bIsBigSuspended )
+	if ( __atomic_load_n( &g_bIsBigSuspended, __ATOMIC_ACQUIRE ) )
 		return;
 	SceCtrlData pad = {0};
 	if ( sceCtrlPeekBufferPositive( 0, &pad, 1 ) < 1 ) {
@@ -369,7 +387,7 @@ void IN_Frame( void ) {
 				Cbuf_AddText( "centerview\n" );
 			}
 		}
-		if ( game && bit == SCE_CTRL_DOWN ) Cbuf_AddText( "inventory\n" );
+		if ( game && bit == SCE_CTRL_DOWN ) Cbuf_AddText( "use knife\n" );
 		if ( key ) {
 			held[i] = key;
 			queue( SE_KEY, key, 1 );

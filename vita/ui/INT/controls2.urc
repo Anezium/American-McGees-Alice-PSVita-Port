@@ -433,7 +433,7 @@ Label
 resource
 Label
 {
-	title			"Inventory"
+	title			"Vorpal Blade"
 	name			"Default"
 	rect			6 239 132 20
 	fgcolor			1.00 1.00 1.00 1.00
@@ -928,7 +928,7 @@ Label
 {
 	title			"Invert Vertical Look"
 	name			"InvertCameraTxt"
-	rect			68 220 144 24
+	rect			68 220 180 24
 	fgcolor			0.199 0.043 0.043 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 	borderstyle		"NONE"

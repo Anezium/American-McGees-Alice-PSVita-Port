@@ -87,8 +87,11 @@ static int finish( void ) {
 		savegame_result = SAVE_NOSPACE;
 		Com_Printf( "Could not write %s (0x%x)\n", job.part[LEVEL].relative, job.status );
 	} else {
-		Com_DPrintf( "VITA: save committed %s ms=%u\n", job.part[LEVEL].relative,
-		             (sceKernelGetProcessTimeLow() - job.started) / 1000 );
+		// Sample before releasing the archive, frame and thumbnail.
+		struct mallinfo heap = mallinfo();
+		Com_Printf( "VITA: save committed %s ms=%u heap_used=%u arena=%u\n",
+		            job.part[LEVEL].relative, (sceKernelGetProcessTimeLow() - job.started) / 1000,
+		            (unsigned)heap.uordblks, (unsigned)heap.arena );
 	}
 	discard();
 	return ok;

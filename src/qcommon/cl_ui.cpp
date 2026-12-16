@@ -993,7 +993,8 @@ void UI_SetCvars( void ) {
 #ifdef ALICE_VITA
 	Com_WriteConfiguration();
 	if ( Cmd_Argc() > 1 && !Q_stricmp( Cmd_Argv( 1 ), "group_game" ) ) {
-		if ( Loc_PreviewChoiceChanged( Cvar_VariableString( "vita_lang" ), Vita_GetSystemLanguage() ) ) {
+		if ( !( cvar_modifiedFlags & CVAR_ARCHIVE ) &&
+		     Loc_PreviewChoiceChanged( Cvar_VariableString( "vita_lang" ), Vita_GetSystemLanguage() ) ) {
 			UI_ShowMessageBox( Loc_GetRestartNotice(), Loc_GetString( 35 ), NULL, NULL );
 		}
 	}

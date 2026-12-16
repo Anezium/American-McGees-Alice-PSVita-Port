@@ -92,17 +92,17 @@ static int power_callback( int notifyId, int notifyCount, int powerInfo, void *u
 	(void)userData;
 	if ( powerInfo & ( SCE_POWER_CB_SYSTEM_SUSPEND | SCE_POWER_CB_APP_SUSPEND |
 	                   SCE_POWER_CB_THERMAL_SUSPEND | SCE_POWER_CB_LOW_BATTERY_SUSPEND ) ) {
-		g_bIsBigSuspended = 1;
+		__atomic_store_n( &g_bIsBigSuspended, 1, __ATOMIC_RELEASE );
 		Vita_InputReset();
 		gxm_on_suspend();
 		Sys_Print( "VITA: power suspend\n" );
 	}
 	if ( powerInfo & ( SCE_POWER_CB_SYSTEM_RESUMING | SCE_POWER_CB_APP_RESUMING ) ) {
-		g_bIsBigSuspended = 1;
+		__atomic_store_n( &g_bIsBigSuspended, 1, __ATOMIC_RELEASE );
 	}
 	if ( powerInfo & ( SCE_POWER_CB_SYSTEM_RESUME | SCE_POWER_CB_APP_RESUME |
 	                   SCE_POWER_CB_AFTER_SYSTEM_RESUME ) ) {
-		g_bIsBigSuspended = 0;
+		__atomic_store_n( &g_bIsBigSuspended, 0, __ATOMIC_RELEASE );
 		gxm_on_resume();
 		apply_clocks( "resume" );
 		Vita_InputReset();

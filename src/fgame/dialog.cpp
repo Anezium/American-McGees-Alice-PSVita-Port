@@ -314,6 +314,13 @@ static void Vita_AddDialogEntry( const char *wav_path, const char *text, void *u
 	DialogEntry *entry = new DialogEntry;
 	entry->SetName( wav_path );
 	entry->SetText( text );
+	// Both setters use fallible malloc. Never publish a partial entry to
+	// PrintDialogText, which compares names and formats text as C strings.
+	if ( !entry->name || !entry->text ) {
+		delete entry;
+		gi.Printf( "VITA: out of memory loading dialog %s\n", wav_path );
+		return;
+	}
 	entry->SetNext( *head );
 	*head = entry;
 }
@@ -1066,4 +1073,3 @@ TriggerFall::TriggerFall() {
 	count = -1;
 	respondto = TRIGGER_PLAYERS | TRIGGER_MONSTERS;
 }
-

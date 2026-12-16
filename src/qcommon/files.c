@@ -1121,6 +1121,29 @@ int FS_FileIsInPAK( const char *filename ) {
 }
 
 #ifdef ALICE_VITA
+static pack_t	*fs_langPak;
+
+qboolean FS_FileInLanguagePak( const char *filename ) {
+	if ( !fs_langPak || !filename || !filename[0] ) {
+		return qfalse;
+	}
+	if ( filename[0] == '/' || filename[0] == '\\' ) {
+		filename++;
+	}
+	if ( !filename[0] || strstr( filename, ".." ) || strstr( filename, "::" ) ) {
+		return qfalse;
+	}
+	long hash = FS_HashFileName( filename );
+	fileInPack_t *pakFile = fs_langPak->hashTable[hash];
+	while ( pakFile != NULL ) {
+		if ( !FS_FilenameCompare( pakFile->name, filename ) ) {
+			return qtrue;
+		}
+		pakFile = pakFile->next;
+	}
+	return qfalse;
+}
+
 int FS_VitaPackedFileSize( const char *filename ) {
 	searchpath_t	*search;
 	pack_t			*pak;
@@ -2208,7 +2231,7 @@ static void FS_AddGameDirectory( const char *path, const char *dir ) {
 	qsort( sorted, numfiles, 4, paksort );
 
 	localized = Loc_GetLanguagePak();
-	if ( localized ) {
+	if ( localized && numfiles < MAX_PAKFILES ) {
 		sorted[numfiles++] = ( char * )localized;
 	}
 
@@ -2219,6 +2242,11 @@ static void FS_AddGameDirectory( const char *path, const char *dir ) {
 		pakfile = FS_BuildOSPath( path, dir, sorted[i] );
 		if ( ( pak = FS_LoadZipFile( pakfile ) ) == 0 )
 			continue;
+#ifdef ALICE_VITA
+		if ( localized && sorted[i] == localized ) {
+			fs_langPak = pak;
+		}
+#endif
 		search = Z_Malloc (sizeof(searchpath_t));
 		search->pack = pak;
 		search->next = fs_searchpaths;
@@ -2281,6 +2309,7 @@ void FS_Shutdown( void ) {
 	// any FS_ calls will now be an error until reinitialized
 	fs_searchpaths = NULL;
 #ifdef ALICE_VITA
+	fs_langPak = NULL;
 	fs_neg_invalidate( &fs_vitaNegCache );
 #endif
 
@@ -2299,6 +2328,9 @@ static void FS_Startup( const char *gameName ) {
 	char	*path;
 
 	Com_Printf( "----- FS_Startup -----\n" );
+#ifdef ALICE_VITA
+	fs_langPak = NULL;
+#endif
 
 	fs_debug = Cvar_Get( "fs_debug", "0", 0 );
 	fs_copyfiles = Cvar_Get( "fs_copyfiles", "0", CVAR_INIT );

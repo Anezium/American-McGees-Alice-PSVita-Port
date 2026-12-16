@@ -12,7 +12,7 @@ class StageTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.pc = self.root / "pc"
-        self.out = self.root / "private" / "alice-decomp"
+        self.out = self.root / "private" / "alice"
         # Lowercase input simulates a case-sensitive install with different spellings.
         for name in LOOSE + PACKS + ("pak99_mod.pk3", "unexpected.tga", "INT/save.sav", "boot-test"):
             path = self.pc / name.lower()
@@ -68,6 +68,20 @@ class StageTest(unittest.TestCase):
             self.skipTest("symlinks unavailable")
         with self.assertRaisesRegex(ValueError, "linked input"):
             stage(self.pc, self.out)
+
+
+    def test_include_loc(self):
+        (self.pc / "loc").mkdir()
+        (self.pc / "loc" / "base_f.pk3").write_bytes(b"french-pack")
+        (self.pc / "loc" / "pak5_russian.pk3").write_bytes(b"russian-pack")
+        (self.pc / "loc" / "readme.txt").write_bytes(b"ignored")
+        (self.pc / "fra").mkdir()
+        (self.pc / "fra" / "legalplate.tga").write_bytes(b"fra-legal")
+        hashes = stage(self.pc, self.out, reuse_packs=True, include_loc=True)
+        self.assertIn("loc/base_f.pk3", hashes)
+        self.assertIn("loc/pak5_russian.pk3", hashes)
+        self.assertIn("FRA/legalplate.tga", hashes)
+        self.assertNotIn("loc/readme.txt", hashes)
 
 
 if __name__ == "__main__":

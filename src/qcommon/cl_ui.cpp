@@ -990,6 +990,14 @@ void UI_SetCvars( void ) {
 	} else {
 		menuManager.SaveCVars( NULL );
 	}
+#ifdef ALICE_VITA
+	Com_WriteConfiguration();
+	if ( Cmd_Argc() > 1 && !Q_stricmp( Cmd_Argv( 1 ), "group_game" ) ) {
+		if ( Loc_PreviewChoiceChanged( Cvar_VariableString( "vita_lang" ), Vita_GetSystemLanguage() ) ) {
+			UI_ShowMessageBox( Loc_GetRestartNotice(), Loc_GetString( 35 ), NULL, NULL );
+		}
+	}
+#endif
 }
 
 void UI_ShowMouse_f( void ) {
@@ -2384,42 +2392,38 @@ void CL_InitializeUI( void ) {
 	intro_stage.stage = 0;
 	memset( ui_static_materials, 0, sizeof( ui_static_materials ) );
 
-	switch ( g_eLanguage ) {
-	case LANGUAGE_GERMAN:
-		ui_static_materials[21] = uWinMan.RegisterShader( "DEU/legalplate.tga" );
-		break;
-
-	case LANGUAGE_FRENCH:
-		ui_static_materials[21] = uWinMan.RegisterShader( "FRA/legalplate.tga" );
-		break;
-
-	case LANGUAGE_SPANISH:
-		ui_static_materials[21] = uWinMan.RegisterShader( "ESN/legalplate.tga" );
-		break;
-
-	default:
-		ui_static_materials[21] = uWinMan.RegisterShader( "INT/legalplate.tga" );
-		break;
+	{
+		const char *legalPath = "INT/legalplate.tga";
+		switch ( g_eLanguage ) {
+		case LANGUAGE_GERMAN:  legalPath = "DEU/legalplate.tga"; break;
+		case LANGUAGE_FRENCH:  legalPath = "FRA/legalplate.tga"; break;
+		case LANGUAGE_SPANISH: legalPath = "ESN/legalplate.tga"; break;
+		default: break;
+		}
+#ifdef ALICE_VITA
+		if ( FS_ReadFile( legalPath, NULL ) <= 0 ) {
+			legalPath = "INT/legalplate.tga";
+		}
+#endif
+		ui_static_materials[21] = uWinMan.RegisterShader( legalPath );
 	}
 
 	UI_LoadMapList( "ui/maplist.scr" );
 
-	switch ( g_eLanguage ) {
-	case LANGUAGE_GERMAN:
-		UI_LoadTransTable( "keybind_pc_deu.scr" );
-		break;
-
-	case LANGUAGE_FRENCH:
-		UI_LoadTransTable( "keybind_pc_fra.scr" );
-		break;
-
-	case LANGUAGE_SPANISH:
-		UI_LoadTransTable( "keybind_pc_esn.scr" );
-		break;
-
-	default:
-		UI_LoadTransTable( "ui/keybind.scr" );
-		break;
+	{
+		const char *keybindPath = "ui/keybind.scr";
+		switch ( g_eLanguage ) {
+		case LANGUAGE_GERMAN:  keybindPath = "keybind_pc_deu.scr"; break;
+		case LANGUAGE_FRENCH:  keybindPath = "keybind_pc_fra.scr"; break;
+		case LANGUAGE_SPANISH: keybindPath = "keybind_pc_esn.scr"; break;
+		default: break;
+		}
+#ifdef ALICE_VITA
+		if ( FS_ReadFile( keybindPath, NULL ) <= 0 ) {
+			keybindPath = "ui/keybind.scr";
+		}
+#endif
+		UI_LoadTransTable( keybindPath );
 	}
 
 	if ( ui_console->integer || developer->integer > 0 ) {
@@ -2456,12 +2460,22 @@ void CL_InitializeUI( void ) {
 	}
 
 	Com_sprintf( filename, sizeof( filename ), "%s/title.urc", Loc_GetLanguageName() );
+#ifdef ALICE_VITA
+	if ( FS_ReadFile( filename, NULL ) <= 0 ) {
+		Com_sprintf( filename, sizeof( filename ), "INT/title.urc" );
+	}
+#endif
 	if ( FS_ReadFile( filename, NULL ) > 0 ) {
 		new UILayout( filename );
 	}
 
 	for ( i = 0; controllerMenuFiles[i]; i++ ) {
 		Com_sprintf( filename, sizeof( filename ), "%s/%s", Loc_GetLanguageName(), controllerMenuFiles[i] );
+#ifdef ALICE_VITA
+		if ( FS_ReadFile( filename, NULL ) <= 0 ) {
+			Com_sprintf( filename, sizeof( filename ), "INT/%s", controllerMenuFiles[i] );
+		}
+#endif
 		if ( FS_ReadFile( filename, NULL ) > 0 ) {
 			layout = new UILayout( filename );
 			if ( layout->m_currentContainer ) {
@@ -2499,6 +2513,37 @@ void CL_InitializeUI( void ) {
 				}
 			} else if ( !strcmp( widget->getLinkCvarName(), "r_multisamples" ) && ( cls.glconfig.maxSamples >= 16 || Cvar_VariableIntegerValue( "r_multisamples" ) == 16 ) ) {
 				( (UIList *)widget )->AddItem( "16", "16x MSAA" );
+#ifdef ALICE_VITA
+			} else if ( !strcmp( widget->getLinkCvarName(), "vita_lang" ) ) {
+				UIList *langList = (UIList *)widget;
+				int packCount = Loc_GetPackCount();
+				langList->AddItem( "auto", Loc_GetAutoLabel() );
+				langList->AddItem( "english", "English" );
+				for ( j = 0; j < packCount; j++ ) {
+					const char *fname = Loc_GetPackFilename( j );
+					const char *lbl = Loc_GetPackLabel( j );
+					int dup = 0;
+					for ( int m = 0; m < packCount; m++ ) {
+						if ( m != j && !Q_stricmp( lbl, Loc_GetPackLabel( m ) ) ) {
+							dup = 1;
+							break;
+						}
+					}
+					if ( dup ) {
+						char disp[96];
+						char stem[48];
+						Q_strncpyz( stem, fname, sizeof( stem ) );
+						size_t slen = strlen( stem );
+						if ( slen > 4 && !Q_stricmp( stem + slen - 4, ".pk3" ) ) {
+							stem[slen - 4] = '\0';
+						}
+						Com_sprintf( disp, sizeof( disp ), "%s (%s)", lbl, stem );
+						langList->AddItem( fname, disp );
+					} else {
+						langList->AddItem( fname, lbl );
+					}
+				}
+#endif
 			} else if ( !strcmp( widget->getLinkCvarName(), "com_maxfps" ) ) {
 				numfreq = 0;
 				while ( numfreq < g_NumValidFreq && g_ValidFrequencies[numfreq] <= 360 ) {

@@ -3,7 +3,7 @@ game_objects := $(addprefix $(BUILD)/,main.o runtime.o audio.o video.o save.o) $
 game_libs := -lvitaGL -lvitashark -lSceShaccCgExt -lSceShaccCg_stub -ltaihen_stub -lmathneon \
   -lSceAudio_stub -lSceCtrl_stub -lSceTouch_stub -lSceDisplay_stub -lSceGxm_stub \
   -lSceSysmem_stub -lSceSysmodule_stub -lSceIofilemgr_stub -lSceLibKernel_stub \
-  -lSceAppMgr_stub -lSceCommonDialog_stub -lSceKernelDmacMgr_stub -lm
+  -lSceAppMgr_stub -lSceAppUtil_stub -lSceCommonDialog_stub -lSceKernelDmacMgr_stub -lm
 
 .PHONY: game
 game: $(BUILD)/engine.vpk

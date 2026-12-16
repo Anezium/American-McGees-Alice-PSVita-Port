@@ -4,10 +4,10 @@ shaders := paint_v world_v paint_f clip_f world_f cut_f fog_paint_f fog_clip_f f
 native_objs := $(native)/main.o $(addprefix $(BUILD)/,runtime.o audio.o save.o combined.o) $(music_objects) \
   $(native)/adapter.o $(native)/device.o $(addprefix $(native)/,$(addsuffix .o,$(shaders)))
 native_libs := -lSceAudio_stub -lSceCtrl_stub -lSceTouch_stub -lSceDisplay_stub -lSceGxm_stub -lSceKernelDmacMgr_stub \
-  -lSceSysmem_stub -lSceSysmodule_stub -lSceIofilemgr_stub -lSceLibKernel_stub -lScePower_stub -lSceAppMgr_stub -lm
+  -lSceSysmem_stub -lSceSysmodule_stub -lSceIofilemgr_stub -lSceLibKernel_stub -lScePower_stub -lSceAppMgr_stub -lSceAppUtil_stub -lm
 
 .PHONY: gxm
-gxm: $(BUILD)/gxm.vpk
+gxm: $(BUILD)/AmericanMcGeesAlice.vpk $(BUILD)/gxm.vpk
 	@$(NM) $(native)/game.elf > $(native)/symbols.txt
 	@grep -Eq ' sceGxmDraw$$' $(native)/symbols.txt
 	@! grep -Eq ' [TtWwU] (vgl[A-Z]|gl[A-Z]|shark_)' $(native)/symbols.txt
@@ -42,10 +42,10 @@ $(native)/pak9_vita_ui.pk3: $(vita_ui_srcs) gxm.mk
 vita_livearea := sce_sys/icon0.png sce_sys/livearea/contents/bg.png \
   sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/template.xml
 
-$(BUILD)/gxm.vpk: $(native)/game.elf $(native)/pak9_vita_ui.pk3 $(vita_livearea) ../COPYING.txt
+$(BUILD)/AmericanMcGeesAlice.vpk: $(native)/game.elf $(native)/pak9_vita_ui.pk3 $(vita_livearea) ../COPYING.txt
 	vita-elf-create $< $(native)/game.velf
 	vita-make-fself -s -c $(native)/game.velf $(native)/eboot.bin
-	vita-mksfoex -s TITLE_ID=ALDCP0002 -s APP_VER=02.00 -d ATTRIBUTE2=12 "American McGee's Alice" $(native)/param.sfo
+	vita-mksfoex -s TITLE_ID=ALICE1001 -s APP_VER=02.00 -d ATTRIBUTE2=12 "American McGee's Alice" $(native)/param.sfo
 	vita-pack-vpk -s $(native)/param.sfo -b $(native)/eboot.bin \
 	  -a ../COPYING.txt=COPYING.txt \
 	  -a $(native)/pak9_vita_ui.pk3=base/pak9_vita_ui.pk3 \
@@ -53,6 +53,9 @@ $(BUILD)/gxm.vpk: $(native)/game.elf $(native)/pak9_vita_ui.pk3 $(vita_livearea)
 	  -a sce_sys/livearea/contents/bg.png=sce_sys/livearea/contents/bg.png \
 	  -a sce_sys/livearea/contents/startup.png=sce_sys/livearea/contents/startup.png \
 	  -a sce_sys/livearea/contents/template.xml=sce_sys/livearea/contents/template.xml $@
+
+$(BUILD)/gxm.vpk: $(BUILD)/AmericanMcGeesAlice.vpk
+	cp -f $< $@
 
 -include $(native)/main.d $(native)/adapter.d $(native)/device.d $(BUILD)/save.d
 

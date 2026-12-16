@@ -33,7 +33,7 @@ int main( void ) {
 		"maps/skool1.pth",
 		"maps/skool1.nav",
 		"demos/run.dm3",
-		"ux0:data/alice-decomp/save/x.sav",
+		"ux0:data/alice/save/x.sav",
 		"C:/alice/test.wav",
 		"../secret.wav",
 		"a::b.wav"

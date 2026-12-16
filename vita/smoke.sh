@@ -7,7 +7,7 @@ package=${1:-probe}
 case "$package" in
     probe) title=AVPROBE01 ;;
     engine) title=ALDCP0001 ;;
-    gxm) title=ALDCP0002 ;;
+    gxm) title=ALICE1001 ;;
     *) exit 2 ;;
 esac
 test -s "$out/$package.vpk"
@@ -19,7 +19,7 @@ python3 -m zipfile -e "$out/$package.vpk" "$app"
 if [[ $package != probe ]]; then
     : "${ALICE_BASE:?Path to your PC base directory}"
     test -s "$ALICE_BASE/pak0.pk3"
-    data="$run/fs/ux0/data/alice-decomp"
+    data="$run/fs/ux0/data/alice"
     mkdir -p "$data/base/INT"
     if [[ $package == engine ]]; then
         : "${SHACCCG:?Path to your libshacccg.suprx}"
@@ -30,10 +30,6 @@ if [[ $package != probe ]]; then
     fi
     # Only link to private copies, never to the original installation.
     archive_path="$data/base"
-    if [[ ${ALICE_REUSE_PK3:-0} == 1 ]]; then
-        archive_path="$run/fs/ux0/data/alice/base"
-        mkdir -p "$archive_path"
-    fi
     cache="$out/archives-$(printf %s "$ALICE_BASE" | sha256sum | cut -c1-16)"
     mkdir -p "$cache"
     for archive in "$ALICE_BASE"/pak[0-5]*.pk3; do
@@ -47,6 +43,15 @@ if [[ $package != probe ]]; then
     done
     cp "$ALICE_BASE"/{default_pc.cfg,bind_pc.scr,controls_pc_int.urc,*.tga} "$data/base/"
     cp -r "$ALICE_BASE/INT/." "$data/base/INT/"
+    if [[ -n ${ALICE_LOC_DIR:-} && -d $ALICE_LOC_DIR ]]; then
+        mkdir -p "$data/base/loc"
+        for lpk in "$ALICE_LOC_DIR"/*.pk3; do
+            test -f "$lpk" && cp "$lpk" "$data/base/loc/"
+        done
+    fi
+    if [[ -n ${VITA_LANG:-} ]]; then
+        printf 'seta vita_lang "%s"\n' "$VITA_LANG" > "$data/base/autoexec.cfg"
+    fi
     [[ ${BOOT_MAP:-} =~ ^[a-z0-9_]{0,48}$ ]] || { echo 'Invalid map name'; exit 2; }
     if [[ -n ${BOOT_TRIAL:-} ]]; then
         [[ $package == gxm && -z ${BOOT_MAP:-} && $BOOT_TRIAL =~ ^(campaign(-reload)?|save-hatter1|route-[a-z0-9_]+(,[a-z0-9_]+)*|trace-(walk-)?[a-z0-9_]+|tour-(60-)?(trace-)?(walk-|fight-)?[a-z0-9_]+(,(60-)?(trace-)?(walk-|fight-)?[a-z0-9_]+)*)$ ]] ||

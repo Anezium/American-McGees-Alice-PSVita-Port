@@ -1,8 +1,10 @@
 #include <limits.h>
+#include <psp2/apputil.h>
 #include <psp2/io/dirent.h>
 #include <psp2/io/stat.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/system_param.h>
 #include "q_shared.h"
 #include "qcommon.h"
 
@@ -25,14 +27,26 @@ char *Sys_DefaultBasePath( void ) {
 
 char *Sys_DefaultCDPath( void ) {
 	static char none[] = "";
-	static char shared[] = "ux0:data/alice";
-	SceIoStat status;
-	// Prefer a standalone installation. The existing port's base archives
-	// may be reused without duplicating them, copying files or opening saves.
-	if ( sceIoGetstat( VITA_DATA_DIR "/base/pak0.pk3", &status ) < 0 &&
-	     sceIoGetstat( "ux0:data/alice/base/pak0.pk3", &status ) >= 0 )
-		return shared;
 	return none;
+}
+
+int Vita_GetSystemLanguage( void ) {
+	int lang = -1;
+	if ( sceAppUtilSystemParamGetInt( SCE_SYSTEM_PARAM_ID_LANG, &lang ) < 0 ) {
+		SceAppUtilInitParam initParam;
+		SceAppUtilBootParam bootParam;
+		memset( &initParam, 0, sizeof( initParam ) );
+		memset( &bootParam, 0, sizeof( bootParam ) );
+		int owned = ( sceAppUtilInit( &initParam, &bootParam ) == 0 );
+		int status = sceAppUtilSystemParamGetInt( SCE_SYSTEM_PARAM_ID_LANG, &lang );
+		if ( owned ) {
+			sceAppUtilShutdown();
+		}
+		if ( status < 0 ) {
+			return -1;
+		}
+	}
+	return lang;
 }
 
 void Sys_Mkdir( const char *path ) {

@@ -6,32 +6,33 @@ draws the live game at **960 × 544**. The Linux tests need no console.
 
 ## Play
 
-Install **`vita/build/gxm.vpk`** (`ALDCP0002`). Keep the original PC files.
-The VPK includes the executable, application metadata and license. Supply
-your own data from the 2011 PC release with the English interface.
+Install **`vita/build/AmericanMcGeesAlice.vpk`** (`ALICE1001`, also copied to `vita/build/gxm.vpk`). Keep the original PC files.
+The VPK includes the executable, application metadata, PS Vita UI pack (`pak9_vita_ui.pk3`), and license. Supply
+your own data from the 2011 PC release (`Alice1/bin/base/`).
 
 From the repository root, choose a **new output folder**. The staging tool
 refuses an existing folder and verifies the copied files by SHA-256.
 
 ```sh
-python3 vita/stage_data.py "/path/to/PC/base" ./private/alice-decomp
+python3 vita/stage_data.py "/path/to/Alice1/bin/base" ./private/alice --include-loc
 ```
 
-Copy the resulting `alice-decomp` directory to `ux0:data/`. Check that
-`ux0:data/alice-decomp/base/pak0.pk3` exists. If all six archives are
-already under `ux0:data/alice/base`, use the smaller staging command instead.
+Copy the resulting `alice` directory to `ux0:data/`. Check that
+`ux0:data/alice/base/pak0.pk3` exists. If all six `.pk3` archives are
+already under `ux0:data/alice/base`, stage only the loose UI/config files (and optional `loc/` packs) to merge into it:
 
 ```sh
-python3 vita/stage_data.py "/path/to/PC/base" ./private/alice-decomp --reuse-packs
+python3 vita/stage_data.py "/path/to/Alice1/bin/base" ./private/alice-loose --reuse-packs --include-loc
 ```
 
-This second mode stages only the 28 loose UI and configuration files. The
-engine searches the shared directory for assets only when its own
-`base/pak0.pk3` is absent. Avoid partial sets of packs. Save slots, settings,
-logs and generated navigation data belong to `ux0:data/alice-decomp`. Keep
-that folder private and back it up before updating. The Rust port's saves
-are separate. The hardware test executable in `build/hardware` is only for a
-controlled benchmark.
+Save slots (`ux0:data/alice/save/`), settings (`config.cfg`),
+logs (`engine.log`) and generated navigation data belong to `ux0:data/alice`. Keep
+that folder private and back it up before updating. Optional official or community
+language/dub/fansub packs (`base_f.pk3`, `base_g.pk3`, `base_s.pk3`, `base_d.pk3`,
+`base_i.pk3`, `base_j.pk3`, `pak5_russian.pk3`, `pak5_polish.pk3`, etc.) placed in
+`ux0:data/alice/base/loc/` are auto-discovered and selectable in **Options → Game → Language**
+(`vita_lang`, defaulting to `auto` based on PS Vita system language). The hardware test
+executable in `build/hardware` is only for a controlled benchmark.
 
 The normal startup requests **444 MHz ARM, 222 MHz bus, 222 MHz GPU and
 166 MHz crossbar** for this process. Check `CLOCKS: phase=startup` in
@@ -83,7 +84,7 @@ bash vita/smoke.sh
 # Native GXM: local data, no guest shader compiler.
 export ALICE_BASE="/path/to/Alice1/bin/base"
 BOOT_MAP=hatter1 BOOT_TIMEOUT=180 bash vita/smoke.sh gxm
-python3 vita/campaign.py --jobs 2 --vpk vita/build/gxm.vpk --out /tmp/alice-private-qa
+python3 vita/campaign.py --jobs 2 --vpk vita/build/AmericanMcGeesAlice.vpk --out /tmp/alice-private-qa
 python3 vita/music/check.py
 
 # Reference only: vitaGL requires a guest shader compiler.
@@ -111,12 +112,12 @@ parity test or an FPS measurement. The normal VPK has no automatic exit.
 
 ## What is built
 
-- `build/gxm.vpk` (`ALDCP0002`): native GXM engine. `build/native/game.elf`
+- `build/AmericanMcGeesAlice.vpk` (also copied to `build/gxm.vpk`, Title ID `ALICE1001`, `APP_VER=02.00`, `ATTRIBUTE2=12`): native GXM engine. `build/native/game.elf`
   and `game.map` in the same native directory provide symbols and link evidence.
   The target checks `sceGxmDraw` and rejects GL and runtime compiler linkage.
 - `build/engine.vpk` (`ALDCP0001`): engine, server, both game modules and
   the Vita platform adapters. `game.elf` is the corresponding symbolized ELF.
-  The guest writes `ux0:data/alice-decomp/engine.log`; the host log is
+  The guest writes `ux0:data/alice/engine.log`; the host log is
   `console.log` in the run directory.
 - `build/combined.o`: a **relocatable** ARM link of 123 engine, 29 client and
   82 game translation units, plus Vita glue. Counts include shared files built

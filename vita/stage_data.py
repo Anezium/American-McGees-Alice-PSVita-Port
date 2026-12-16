@@ -47,7 +47,7 @@ def find(base, relative):
     return base
 
 
-def stage(base, out, reuse_packs=False):
+def stage(base, out, reuse_packs=False, include_loc=False):
     """Commit a complete new folder without opening the owner's saves for writing."""
     if os.path.lexists(out):
         raise FileExistsError(f"Choose a new output directory: {out}")
@@ -55,6 +55,20 @@ def stage(base, out, reuse_packs=False):
     if base in out.resolve().parents:
         raise ValueError("Choose an output outside the PC installation")
     files = {name: find(base, name) for name in LOOSE + (() if reuse_packs else PACKS)}
+    if include_loc:
+        loc_dir = next((p for p in base.iterdir() if p.is_dir() and p.name.casefold() == "loc"), None)
+        if loc_dir is not None and not (loc_dir.is_symlink() or getattr(loc_dir, "is_junction", lambda: False)()):
+            for item in sorted(loc_dir.iterdir(), key=lambda p: p.name.casefold()):
+                if item.is_file() and item.suffix.casefold() == ".pk3" and item.stat().st_size > 0:
+                    if item.is_symlink() or getattr(item, "is_junction", lambda: False)():
+                        raise ValueError(f"Refusing a linked input: {item}")
+                    files[f"loc/{item.name}"] = item
+        for lang_dir in ("FRA", "DEU", "ESN"):
+            for asset in ("legalplate.tga", "audio_video.tga"):
+                try:
+                    files[f"{lang_dir}/{asset}"] = find(base, f"{lang_dir}/{asset}")
+                except ValueError:
+                    pass
     out.parent.mkdir(parents=True, exist_ok=True)
     hashes = {}
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=".alice-stage-") as tmp:
@@ -62,6 +76,7 @@ def stage(base, out, reuse_packs=False):
         (data / "INT").mkdir(parents=True)
         for name, src in files.items():
             dst = data / name
+            dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
             hashes[name] = digest(dst)
             if digest(src) != hashes[name]:
@@ -79,12 +94,14 @@ def stage(base, out, reuse_packs=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path, help="PC base directory with English UI files")
-    parser.add_argument("output", type=Path, help="New folder to copy to ux0:data/alice-decomp")
+    parser.add_argument("output", type=Path, help="New folder to copy to ux0:data/alice")
     parser.add_argument("--reuse-packs", action="store_true",
                         help="Omit the six archives already present under ux0:data/alice/base")
+    parser.add_argument("--include-loc", action="store_true",
+                        help="Also copy optional base/loc/*.pk3 packs and localized title art when present")
     args = parser.parse_args()
     try:
-        checksums = stage(args.base, args.output, args.reuse_packs)
+        checksums = stage(args.base, args.output, args.reuse_packs, args.include_loc)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     for relative, sha in sorted(checksums.items()):

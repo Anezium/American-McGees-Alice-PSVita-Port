@@ -782,6 +782,21 @@ const char *Loc_GetLanguageDir( void );
 const char *Loc_GetLanguageName( void );
 qboolean    Loc_SetLanguage( const char *name );
 void        Loc_Init( void );
+#ifdef ALICE_VITA
+int         Vita_GetSystemLanguage( void );
+qboolean    FS_FileInLanguagePak( const char *filename );
+void        Com_WriteConfiguration( void );
+void        Loc_ScanPacks( const char *basepath );
+int         Loc_GetPackCount( void );
+const char *Loc_GetPackFilename( int index );
+const char *Loc_GetPackLabel( int index );
+qboolean    Loc_ApplyVitaLanguage( const char *choice, int sysLang );
+int         Loc_GetTextEncoding( void );
+const char *Loc_GetActivePackFilename( void );
+const char *Loc_GetAutoLabel( void );
+const char *Loc_GetRestartNotice( void );
+qboolean    Loc_PreviewChoiceChanged( const char *choice, int sysLang );
+#endif
 
 unsigned short CRC_Block( byte *start, int count );
 

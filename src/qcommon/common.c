@@ -1284,6 +1284,13 @@ void Com_Init( char *commandLine ) {
 
 	Com_InitJournaling();
 
+#ifdef ALICE_VITA
+	// Use one unified config on PS Vita regardless of language so switching
+	// languages never splits settings or drops vita_lang / vita_fps.
+	Cbuf_AddText ("exec default_pc.cfg\n");
+	Cbuf_AddText ("exec menu.cfg\n");
+	strncpy( configName, "config.cfg", sizeof( configName ) );
+#else
 	if ( g_eLanguage == LANGUAGE_FRENCH ) {
 		Cbuf_AddText ("exec default_pc_fra.cfg\n");
 	} else {
@@ -1296,6 +1303,7 @@ void Com_Init( char *commandLine ) {
 	} else {
 		strncpy( configName, "config.cfg", sizeof( configName ) );
 	}
+#endif
 
 	Com_StartupVariable( "config" );
 	config = Cvar_Get ("config", "", 0 );
@@ -1329,11 +1337,49 @@ void Com_Init( char *commandLine ) {
 	// override anything from the config files with command line args
 	Com_StartupVariable( NULL );
 
+#ifdef ALICE_VITA
+	Loc_ScanPacks( Cvar_VariableString( "fs_basepath" ) );
+	{
+		cvar_t *vita_lang = Cvar_Get( "vita_lang", "auto", CVAR_ARCHIVE );
+		int sysLang = Vita_GetSystemLanguage();
+		qboolean langChanged = Loc_ApplyVitaLanguage( vita_lang->string, sysLang );
+		if ( Q_stricmp( vita_lang->string, "auto" ) && Q_stricmp( vita_lang->string, "english" ) &&
+		     Loc_GetActivePackFilename()[0] && strcmp( vita_lang->string, Loc_GetActivePackFilename() ) ) {
+			Cvar_Set( "vita_lang", Loc_GetActivePackFilename() );
+		}
+		if ( langChanged || !Cvar_VariableIntegerValue( "fs_remasteredmodels" ) ) {
+			FS_Restart();
+		}
+		language = Cvar_Get( "language", Loc_GetLanguageName(), CVAR_ARCHIVE );
+		Cvar_Set( "language", Loc_GetLanguageName() );
+		{
+			int enc = Loc_GetTextEncoding();
+			const char *encStr = "1252";
+			if ( enc == 1 ) {
+				encStr = "1250";
+			} else if ( enc == 2 ) {
+				qboolean hasFont = FS_FileInLanguagePak( "fonts/asrafel.RitualFont" ) ||
+				                   FS_FileInLanguagePak( "gfx/fonts/asrafel.tga" ) ||
+				                   FS_FileInLanguagePak( "gfx/fonts/asrafel.ftx" ) ||
+				                   FS_FileInLanguagePak( "gfx/2d/fonts/asrafel.tga" ) ||
+				                   FS_FileInLanguagePak( "gfx/2d/fonts/asrafel.ftx" );
+				encStr = hasFont ? "1251" : "1251_nofont";
+			}
+			Cvar_Get( "vita_loc_enc", encStr, 0 );
+			Cvar_Set( "vita_loc_enc", encStr );
+			Com_Printf( "VITA: lang choice=%s sys=%d active=%s ui=%s enc=%s packs=%d\n",
+			            vita_lang->string, sysLang,
+			            Loc_GetActivePackFilename()[0] ? Loc_GetActivePackFilename() : "english",
+			            Loc_GetLanguageName(), encStr, Loc_GetPackCount() );
+		}
+	}
+#else
 	language = Cvar_Get( "language", Loc_GetLanguageName(), CVAR_ARCHIVE );
 	if ( Loc_SetLanguage( language->string ) || !Cvar_VariableIntegerValue( "fs_remasteredmodels" ) ) {
 		FS_Restart();
 	}
 	Cvar_Set( "language", Loc_GetLanguageName() );
+#endif
 
 	// if any archived cvars are modified after this, we will trigger a writing
 	// of the config file

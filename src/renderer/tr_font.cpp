@@ -1,4 +1,10 @@
 #include "tr_local.h"
+#ifdef ALICE_VITA
+extern "C" {
+qboolean FS_FileInLanguagePak( const char *filename );
+int      Loc_GetTextEncoding( void );
+}
+#endif
 
 #define MAX_LOADFONTS	255
 
@@ -28,11 +34,29 @@ void R_LoadFontShader( fontheader_t *font ) {
 	int       save;
 	char      filename[MAX_QPATH];
 	shader_t *shader;
+	int       lightmapIndex = LIGHTMAP_NONE;
 
 	save = r_sequencenumber;
 	r_sequencenumber = -1;
+#ifdef ALICE_VITA
+	// Support community packs (e.g. Russian Cyrillic) that place replacement font
+	// textures in either PC retail gfx/fonts/<name>.tga or gfx/2d/fonts/<name>.tga.
+	// Use LIGHTMAP_2D for gfx/2d/fonts/ because scripts/fonts.shader only defines
+	// gfx/fonts/<name>; LIGHTMAP_NONE would create a diffuse-lit 3D shader that
+	// crashes in RB_CalcDiffuseColor during 2D draws.
+	if ( !FS_FileInLanguagePak( va( "gfx/fonts/%s.tga", font->name ) ) &&
+	     !FS_FileInLanguagePak( va( "gfx/fonts/%s.ftx", font->name ) ) &&
+	     ( FS_FileInLanguagePak( va( "gfx/2d/fonts/%s.tga", font->name ) ) ||
+	       FS_FileInLanguagePak( va( "gfx/2d/fonts/%s.ftx", font->name ) ) ) ) {
+		Com_sprintf( filename, sizeof( filename ), "gfx/2d/fonts/%s.tga", font->name );
+		lightmapIndex = LIGHTMAP_2D;
+	} else {
+		Com_sprintf( filename, sizeof( filename ), "gfx/fonts/%s", font->name );
+	}
+#else
 	Com_sprintf( filename, sizeof( filename ), "gfx/fonts/%s", font->name );
-	font->shader = R_FindShader( filename, LIGHTMAP_NONE, qfalse, qfalse, qfalse );
+#endif
+	font->shader = R_FindShader( filename, lightmapIndex, qfalse, qfalse, qfalse );
 	r_sequencenumber = save;
 	if ( !font->shader ) {
 		ri.Error( ERR_DROP, "Could not load font shader for %s\n", filename );
@@ -422,6 +446,41 @@ fontheader_t *R_LoadFont( const char *name ) {
 	}
 
 	R_LoadFontShader( header );
+
+#ifdef ALICE_VITA
+	// For stock Latin-1 fonts (never overwriting a CP1251 Russian font or any
+	// slot that already defines a glyph), alias missing high slots so NBSP (\240),
+	// uppercase Ç/Å/Æ, and smart punctuation never drop silently.
+	{
+		bool cp1251Font = ( Loc_GetTextEncoding() == 2 ) &&
+		                  ( FS_FileInLanguagePak( va( "fonts/%s.RitualFont", name ) ) ||
+		                    FS_FileInLanguagePak( va( "gfx/fonts/%s.tga", name ) ) ||
+		                    FS_FileInLanguagePak( va( "gfx/fonts/%s.ftx", name ) ) ||
+		                    FS_FileInLanguagePak( va( "gfx/2d/fonts/%s.tga", name ) ) ||
+		                    FS_FileInLanguagePak( va( "gfx/2d/fonts/%s.ftx", name ) ) );
+		if ( !cp1251Font ) {
+			static const unsigned char aliases[][2] = {
+				{ 0xA0, ' ' },
+				{ 0xC5, 0xE5 },
+				{ 0xC6, 0xE6 },
+				{ 0xC7, 0xE7 },
+				{ 0xD0, 'D' },
+				{ 0xA1, '!' },
+				{ 0x91, '\'' }, { 0x92, '\'' },
+				{ 0x93, '"' },  { 0x94, '"' },
+				{ 0x96, '-' },  { 0x97, '-' },
+				{ 0xAB, '<' },  { 0xBB, '>' }
+			};
+			for ( size_t k = 0; k < sizeof( aliases ) / sizeof( aliases[0] ); k++ ) {
+				unsigned char dst = aliases[k][0];
+				unsigned char src = aliases[k][1];
+				if ( header->indirection[dst] == -1 && header->indirection[src] != -1 ) {
+					header->indirection[dst] = header->indirection[src];
+				}
+			}
+		}
+	}
+#endif
 
 	if ( !header->height || !header->aspectRatio ) {
 		error = qtrue;

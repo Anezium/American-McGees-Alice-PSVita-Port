@@ -171,6 +171,12 @@ void UILayout::Load( const char *name ) {
 				filename = "controls_pc_int.urc";
 				break;
 			}
+#ifdef ALICE_VITA
+			if ( strcmp( filename.c_str(), "controls_pc_int.urc" ) &&
+			     FS_ReadFile( filename.c_str(), NULL ) <= 0 ) {
+				filename = "controls_pc_int.urc";
+			}
+#endif
 		}
 
 		m_script->LoadFile( filename.c_str() );

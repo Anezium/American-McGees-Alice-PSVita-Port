@@ -1,4 +1,7 @@
 #include "dialog.h"
+#ifdef ALICE_VITA
+#include "loc.h"
+#endif
 #include "player.h"
 #include "actor.h"
 #include "weapon.h"
@@ -170,6 +173,15 @@ void DialogText::PrintDialogText( const char *text, float time ) {
 			break;
 		}
 	}
+#ifdef ALICE_VITA
+	if ( !entry ) {
+		for ( entry = entries; entry != NULL; entry = entry->next ) {
+			if ( vita_loc_path_eq_ci( entry->name, text ) ) {
+				break;
+			}
+		}
+	}
+#endif
 
 	if ( !entry ) {
 		warning( "PrintDialogText", "couldn't find dialog text matching %s", text );
@@ -296,6 +308,47 @@ void DialogText::LoadFile( Event *ev ) {
 	}
 }
 
+#ifdef ALICE_VITA
+static void Vita_AddDialogEntry( const char *wav_path, const char *text, void *user ) {
+	DialogEntry **head = (DialogEntry **)user;
+	DialogEntry *entry = new DialogEntry;
+	entry->SetName( wav_path );
+	entry->SetText( text );
+	entry->SetNext( *head );
+	*head = entry;
+}
+
+void DialogText::ParseEntryFile( const char *filename, char *buffer ) {
+	cvar_t *encVar = gi.cvar( "vita_loc_enc", "1252", 0 );
+	const char *encStr = ( encVar && encVar->string ) ? encVar->string : "1252";
+	VitaTextEncoding enc = VITA_LOC_ENC_WIN1252;
+	int has_cp1251_font = 0;
+	if ( !strcmp( encStr, "1250" ) ) {
+		enc = VITA_LOC_ENC_WIN1250;
+	} else if ( !strcmp( encStr, "1251" ) ) {
+		enc = VITA_LOC_ENC_WIN1251;
+		has_cp1251_font = 1;
+	} else if ( !strcmp( encStr, "1251_nofont" ) ) {
+		enc = VITA_LOC_ENC_WIN1251;
+		has_cp1251_font = 0;
+	}
+
+	size_t in_len = strlen( buffer );
+	size_t out_cap = in_len * 3 + 16;
+	char *decoded = (char *)malloc( out_cap );
+	if ( !decoded ) {
+		error( "ParseEntryFile", "Out of memory decoding %s", filename );
+		return;
+	}
+	vita_loc_decode_text( (const unsigned char *)buffer, in_len, enc, has_cp1251_font, decoded, out_cap );
+
+	int count = vita_loc_parse_tlk( decoded, Vita_AddDialogEntry, &entries );
+	free( decoded );
+	if ( count < 0 ) {
+		error( "ParseEntryFile", "File %s is not a TALK file", filename );
+	}
+}
+#else
 void DialogText::ParseEntryFile( const char *filename, char *buffer ) {
 	const char  *script;
 	const char  *token;
@@ -352,6 +405,7 @@ void DialogText::ParseEntryFile( const char *filename, char *buffer ) {
 		}
 	}
 }
+#endif
 
 
 Event EV_SetBreakValue

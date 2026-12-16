@@ -985,4 +985,33 @@ CheckBox
 	ordernumber		10
 	highlighttextwidget "SubtitlesTxt"
 }
+// LANGUAGE (PS VITA AUTO / ENGLISH / INSTALLED LOC PACKS)
+resource
+Label
+{
+	title			"Language"
+	name			"LanguageTxt"
+	rect			68 286 220 24
+	fgcolor			0.199 0.043 0.043 1.00
+	bgcolor			0.00 0.00 0.00 0.00
+	borderstyle		"NONE"
+	groupid			"group_game"
+	font			"asrafel"
+	fontjustify		left center
+}
+resource
+List
+{
+	name			"VitaLanguage"
+	rect			88 310 200 20
+	fgcolor			0.199 0.043 0.043 1.00
+	bgcolor			0.00 0.00 0.00 0.00
+	borderstyle		"NONE"
+	groupid			"group_game"
+	font			"asrafel"
+	fontjustify		center top
+	linkcvar		"vita_lang"
+	ordernumber		11
+	highlighttextwidget "LanguageTxt"
+}
 end.

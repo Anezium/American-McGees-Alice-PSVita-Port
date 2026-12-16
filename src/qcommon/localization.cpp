@@ -1,5 +1,8 @@
 #include "q_shared.h"
 #include "qcommon.h"
+#ifdef ALICE_VITA
+#include "loc.h"
+#endif
 
 #define MAX_LOCALIZED_STRINGS	45
 
@@ -35,8 +38,125 @@ int g_eLanguage;
 
 void Str_Init( void );
 
+#ifdef ALICE_VITA
+static VitaLocPack s_vitaPacks[VITA_LOC_MAX_PACKS];
+static int         s_vitaPackCount = 0;
+static int         s_vitaActivePack = -1;
+static char        s_vitaActivePakRel[160];
+
+void Loc_ScanPacks( const char *basepath ) {
+	s_vitaPackCount = 0;
+	if ( !basepath || !basepath[0] ) {
+		return;
+	}
+	char locDir[MAX_OSPATH];
+	Com_sprintf( locDir, sizeof( locDir ), "%s/%s/loc", basepath, BASEGAME );
+	int numFiles = 0;
+	char **files = Sys_ListFiles( locDir, ".pk3", &numFiles );
+	if ( !files ) {
+		return;
+	}
+	for ( int i = 0; i < numFiles && s_vitaPackCount < VITA_LOC_MAX_PACKS; i++ ) {
+		VitaLocPack pack;
+		if ( !vita_loc_classify( files[i], &pack ) ) {
+			continue;
+		}
+		char fullPath[MAX_OSPATH];
+		Com_sprintf( fullPath, sizeof( fullPath ), "%s/%s", locDir, files[i] );
+		if ( !vita_loc_validate_zip_file( fullPath ) ) {
+			Com_Printf( "VITA: skipping invalid language pack %s\n", files[i] );
+			continue;
+		}
+		s_vitaPacks[s_vitaPackCount++] = pack;
+	}
+	Sys_FreeFileList( files );
+	vita_loc_sort_packs( s_vitaPacks, s_vitaPackCount );
+}
+
+int Loc_GetPackCount( void ) {
+	return s_vitaPackCount;
+}
+
+const char *Loc_GetPackFilename( int index ) {
+	if ( index < 0 || index >= s_vitaPackCount ) {
+		return "";
+	}
+	return s_vitaPacks[index].filename;
+}
+
+const char *Loc_GetPackLabel( int index ) {
+	if ( index < 0 || index >= s_vitaPackCount ) {
+		return "";
+	}
+	return s_vitaPacks[index].label;
+}
+
+qboolean Loc_ApplyVitaLanguage( const char *choice, int sysLang ) {
+	int prevLang = g_eLanguage;
+	int prevPack = s_vitaActivePack;
+	int idx = vita_loc_resolve( choice, sysLang, s_vitaPacks, s_vitaPackCount );
+	s_vitaActivePack = idx;
+	if ( idx >= 0 ) {
+		g_eLanguage = s_vitaPacks[idx].ui_lang;
+		Com_sprintf( s_vitaActivePakRel, sizeof( s_vitaActivePakRel ), "loc/%s", s_vitaPacks[idx].filename );
+	} else {
+		g_eLanguage = LANGUAGE_ENGLISH;
+		s_vitaActivePakRel[0] = '\0';
+	}
+	return ( g_eLanguage != prevLang || s_vitaActivePack != prevPack ) ? qtrue : qfalse;
+}
+
+int Loc_GetTextEncoding( void ) {
+	if ( s_vitaActivePack >= 0 && s_vitaActivePack < s_vitaPackCount ) {
+		return (int)s_vitaPacks[s_vitaActivePack].encoding;
+	}
+	return (int)VITA_LOC_ENC_WIN1252;
+}
+
+const char *Loc_GetActivePackFilename( void ) {
+	if ( s_vitaActivePack >= 0 && s_vitaActivePack < s_vitaPackCount ) {
+		return s_vitaPacks[s_vitaActivePack].filename;
+	}
+	return "";
+}
+
+const char *Loc_GetAutoLabel( void ) {
+	switch ( g_eLanguage ) {
+	case LANGUAGE_FRENCH:  return "Auto (Syst\xe8me)";
+	case LANGUAGE_GERMAN:  return "Auto (System)";
+	case LANGUAGE_SPANISH: return "Auto (Sistema)";
+	default:               return "Auto (System)";
+	}
+}
+
+const char *Loc_GetRestartNotice( void ) {
+	switch ( g_eLanguage ) {
+	case LANGUAGE_FRENCH:
+		return "Langue enregistr\xe9" "e.\nRed\xe9marrez le jeu pour appliquer.";
+	case LANGUAGE_GERMAN:
+		return "Sprache gespeichert.\nStarte das Spiel neu zum Anwenden.";
+	case LANGUAGE_SPANISH:
+		return "Idioma guardado.\nReinicia el juego para aplicarlo.";
+	default:
+		return "Language saved.\nRestart the game to apply.";
+	}
+}
+
+qboolean Loc_PreviewChoiceChanged( const char *choice, int sysLang ) {
+	int idx = vita_loc_resolve( choice, sysLang, s_vitaPacks, s_vitaPackCount );
+	return ( idx != s_vitaActivePack ) ? qtrue : qfalse;
+}
+#endif
+
 const char *Loc_GetLanguagePak( void ) {
+#ifdef ALICE_VITA
+	if ( s_vitaActivePack >= 0 && s_vitaActivePakRel[0] ) {
+		return s_vitaActivePakRel;
+	}
+	return NULL;
+#else
 	return languagePaks[g_eLanguage];
+#endif
 }
 
 const char *Loc_GetLanguageDir( void ) {
@@ -272,4 +392,9 @@ void Loc_Init( void ) {
 	Str_Init();
 	Loc_InitStrings();
 	g_eLanguage = LANGUAGE_ENGLISH;
+#ifdef ALICE_VITA
+	s_vitaPackCount = 0;
+	s_vitaActivePack = -1;
+	s_vitaActivePakRel[0] = '\0';
+#endif
 }

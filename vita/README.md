@@ -76,19 +76,19 @@ For runtime tests use the SDL frontend of Vita3K, Python 3, Vulkan and
 the following environment.
 
 ```sh
-export VITA3K="$HOME/wemino-gxm-2601213/AppDir/AppRun"
+export VITA3K="/path/to/Vita3K/AppRun"
 export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
 bash vita/smoke.sh
 
 # Native GXM: local data, no guest shader compiler.
-export ALICE_BASE=/mnt/e/alice-host/alice1-ref/bin/base
+export ALICE_BASE="/path/to/Alice1/bin/base"
 BOOT_MAP=hatter1 BOOT_TIMEOUT=180 bash vita/smoke.sh gxm
 python3 vita/campaign.py --jobs 2 --vpk vita/build/gxm.vpk --out /tmp/alice-private-qa
 python3 vita/music/check.py
 
 # Reference only: vitaGL requires a guest shader compiler.
 make -C vita -j6 game
-export SHACCCG="$HOME/wemino-gxm-2601213/fs/ur0/data/libshacccg.suprx"
+export SHACCCG="/path/to/libshacccg.suprx"
 bash vita/boot.sh
 BOOT_MAP=gvillage BOOT_TIMEOUT=150 bash vita/boot.sh
 ```

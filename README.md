@@ -27,13 +27,13 @@ An unofficial native PlayStation Vita port of **American McGee's Alice (2000)** 
 
 ## Highlights
 
-- **Native 960×544 SCE GXM Renderer — Zero `libshacccg.suprx`:** All 8 vertex and fragment shaders are precompiled into `.gxp` binaries embedded directly inside `eboot.bin`. No `vitaGL`, no `vitaShaRK`, no runtime shader compiler, and no first-launch shader hitching.
+- **Native 960×544 SCE GXM Renderer — Zero `libshacccg.suprx`:** All 18 vertex and fragment shaders (2 vertex + 8 zero-cost default-gamma + 8 on-demand Padé[2/1] gamma) are precompiled into `.gxp` binaries embedded directly inside `eboot.bin`. No `vitaGL`, no `vitaShaRK`, no runtime shader compiler, and no first-launch shader hitching.
 - **3-Core SMP Architecture + Hardware HSR:**
   - **Core 0:** Game simulation (`fgame`), client (`cgame`), and early frontend setup.
   - **Core 1:** Dedicated SCE GXM render backend with opaque Hardware Hidden Surface Removal (`NULL`/`NONE` blend state).
   - **Core 2:** Asynchronous 48 kHz audio mixer (native-rate PCM resampling + `minimp3`), lighting/pose/submission workers, and campaign-wide RAM-budgeted audio preloader.
 - **60 FPS Default & Live 60 / 30 FPS Toggle:** Targets **60 FPS** at native 960×544 out of the box (automatically requesting **444 MHz ARM / 222 MHz Bus / 222 MHz GPU / 166 MHz XBAR** — no PSVshell required). Switch live between **60 FPS** and **30 FPS** at any time in **Options → Audio / Video** (`vita_fps`), or hold **`R`** while launching for a one-session 30 FPS override.
-- **Real-Time Hardware Brightness (`r_gamma`):** Implemented directly inside the GXM fragment shaders with zero extra render passes and zero extra VRAM.
+- **Real-Time Hardware Brightness (`r_gamma`):** Implemented directly inside dedicated GXM fragment shaders bound on demand whenever Brightness deviates from stock default — zero GPU overhead at default brightness, zero extra render passes, and zero extra VRAM.
 - **Native PlayStation Vita UI & Hybrid Controls:**
   - Custom PlayStation Vita button icons (`×`, `○`, `□`, `△`, `L`, `R`, sticks, D-pad) and an engraved PS Vita PCH-1000 **Controls** screen packed automatically inside `app0:base/pak9_vita_ui.pk3`.
   - Hybrid menu navigation: navigate with **D-pad / Left Stick** (with soft auto-repeat) or move a free pointer with the **Right Stick** or **Front Touchscreen** (tap to click, drag sliders).
@@ -62,22 +62,25 @@ Captured directly from physical PS Vita hardware running the native SCE GXM rend
 
 ## Hardware Performance (Physical PS Vita · 960×544)
 
-Measured on real PS Vita hardware at **960×544 native** with process clocks **444 MHz ARM / 222 MHz Bus / 222 MHz GPU / 166 MHz XBAR** (comparing the initial single-threaded native GXM baseline against the 3-core SMP + HSR build):
+Measured on real PS Vita hardware at **960×544 native** with process clocks **444 MHz ARM / 222 MHz Bus / 222 MHz GPU / 166 MHz XBAR** (comparing the initial single-threaded native GXM baseline, the 3-core SMP + HSR milestone, and the latest integrated build `ae3dfc6` with `AliceFront`, campaign audio preloader, and zero-cost default-gamma shaders):
 
-| Scene / Benchmark | Single-Thread GXM (`6cbf208`) | 3-Core SMP + HSR (`d6ef32d`) | Missed 60 Hz Refreshes |
-| :--- | :---: | :---: | :---: |
-| **Royal Grounds** (`grounds1`, real-time walk) | 42.56 FPS | **59.94 FPS** | **0 / 1,200** |
-| **Mad Hatter Boss** (`hatter2`, real-time fight) | 44.49 FPS | **59.94 FPS** | **0 / 1,200** |
-| **Hedge Maze** (`hedge3`, real-time walk) | 55.54 FPS | **59.94 FPS** | **0 / 1,200** |
-| **Jabberwock's Lair** (`jlair2`, real-time fight) | 58.09 FPS | **59.94 FPS** | **0 / 1,200** |
-| **Skool's Out Lift** (`skool1`, deterministic 519f) | 45.88 FPS | **59.71 FPS** | **2 / 519** |
-| **Pool of Tears Bank** (`potears1`, deterministic 723f) | 45.33 FPS | **59.77 FPS** | **2 / 723** |
-| **30 FPS Mode** (`skool1`, 30 Hz cap) | 29.97 FPS | **29.97 FPS** | **0 / 600** |
+| Scene / Benchmark | Single-Thread GXM (`6cbf208`) | 3-Core SMP + HSR (`d6ef32d`) | Integrated Release (`ae3dfc6`) | Missed Refreshes (`ae3dfc6`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Royal Grounds** (`grounds1`, real-time walk) | 42.56 FPS | 59.94 FPS | **59.94 FPS** | **0 / 1,199** |
+| **Mad Hatter Boss** (`hatter2`, real-time fight) | 44.49 FPS | 59.94 FPS | **59.94 FPS** | **0 / 1,199** |
+| **Hedge Maze** (`hedge3`, real-time walk) | 55.54 FPS | 59.94 FPS | **59.94 FPS** | **0 / 1,199** |
+| **Jabberwock's Lair** (`jlair2`, real-time fight) | 58.09 FPS | 59.94 FPS | **59.94 FPS** | **0 / 1,199** |
+| **Pale Realm** (`rchess1`, real-time walk) | — | 59.94 FPS | **59.94 FPS** | **0 / 1,199** |
+| **Rutledge Asylum** (`facade`, real-time walk) | — | 59.94 FPS | **59.94 FPS** | **0 / 1,199** |
+| **Skool's Out** (`skool1`, real-time walk) | — | — | **59.89 FPS** | **1 / 1,199** |
+| **Skool's Out Lift** (`skool1`, deterministic 921f) | 45.88 FPS | 59.71 FPS (`2 / 519`) | **59.94 FPS** | **0 / 921** (`0 / 594` focus) |
+| **Pool of Tears Bank** (`potears1`, deterministic 1,056f) | 45.33 FPS | 59.77 FPS (`2 / 723`) | **59.88 FPS** | **1 / 1,056** (`1 / 723` focus) |
+| **30 FPS Mode** (`skool1`, standalone 30 Hz cap) | 29.97 FPS | 29.97 FPS | **29.97 FPS** | **0 / 600** |
 
-Across 17 real-time campaign maps benchmarked on hardware at `d6ef32d`, **15 of 17 maps held 59.94 FPS with zero missed refreshes** (including `grounds1`, `grounds2`, `hatter2`, `hedge3`, `jlair2`, `facade`, `potears1`, `fortress1`, `fortress2`, `qlair`, `garden3`, `centipede2`, `keep`, `wforest`, `tower1`).
+Across the 7 real-time 60 Hz tour maps verified on physical PS Vita hardware at `ae3dfc6`, **8,392 of 8,393 display refreshes hit 60 Hz (99.988%)** with 6 of 7 maps recording zero missed refreshes, while deterministic stress parity (`skool1` Lift `0 / 921` missed; `potears1` Bank `1 / 1,056` missed, exact `BANK48 digest=b92d0594`) improved over `d6ef32d` with zero crash dumps and zero texture pool overflow.
 
 > [!NOTE]
-> The latest integrated commit adds Core 0 frontend offloading (`AliceFront`), TOCTOU pacing fixes, campaign-wide RAM-budgeted audio preloading (all 36 maps under 40 MiB), hardware GXM `r_gamma`, and the full PS Vita UX/controls suite. It passes the full host unit-test suite and bit-exact Vita3K gameplay/route parity checks; its physical PS Vita benchmark table will be updated after its dedicated console pass.
+> The integrated release (`ae3dfc6`) includes Core 0 frontend offloading (`AliceFront`), TOCTOU pacing fixes, campaign-wide RAM-budgeted audio preloading (all 36 maps under 40 MiB), on-demand hardware GXM `r_gamma` shaders (zero GPU overhead at stock default brightness, recovering 6.25–8.69 ms of SGX543 fragment time vs always-on Padé gamma), and the full PS Vita UX/controls suite.
 
 ---
 

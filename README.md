@@ -35,10 +35,13 @@ An unofficial native PlayStation Vita port of **American McGee's Alice (2000)** 
 - **60 FPS Default & Live 60 / 30 FPS Toggle:** Targets **60 FPS** at native 960×544 out of the box (automatically requesting **444 MHz ARM / 222 MHz Bus / 222 MHz GPU / 166 MHz XBAR** — no PSVshell required). Switch live between **60 FPS** and **30 FPS** at any time in **Options → Audio / Video** (`vita_fps`), or hold **`R`** while launching for a one-session 30 FPS override.
 - **Real-Time Hardware Brightness (`r_gamma`):** Implemented directly inside dedicated GXM fragment shaders bound on demand whenever Brightness deviates from stock default — zero GPU overhead at default brightness, zero extra render passes, and zero extra VRAM.
 - **Native PlayStation Vita UI & Hybrid Controls:**
-  - Custom PlayStation Vita button icons (`×`, `○`, `□`, `△`, `L`, `R`, sticks, D-pad) and an engraved PS Vita PCH-1000 **Controls** screen packed automatically inside `app0:base/pak9_vita_ui.pk3`.
+  - Custom PlayStation Vita button icons (`×`, `○`, `□`, `△`, `L`, `R`, sticks, D-pad) and an engraved PS Vita PCH-1000 **Controls** screen packed automatically inside `app0:base/pak9_vita_ui.pk3`, localized across **English (`INT`)**, **French (`FRA`)**, **German (`DEU`)**, and **Spanish (`ESN`)**.
   - Hybrid menu navigation: navigate with **D-pad / Left Stick** (with soft auto-repeat) or move a free pointer with the **Right Stick** or **Front Touchscreen** (tap to click, drag sliders).
   - Progressive Right Stick aim curve in gameplay, `△` view recentering, and `scePowerRegisterCallback` suspend/resume handling.
-- **PC-Compatible Saves:** Saves are stored in `ux0:data/alice-decomp/save/` using the reconstructed PC engine's native format.
+- **Full Multi-Language, Dub & Community Fansub Support:**
+  - Auto-discovers any valid `.pk3` placed in `ux0:data/alice/base/loc/`: official 2000/2011 packs (`base_f.pk3` French, `base_g.pk3` German, `base_s.pk3` Spanish, `base_d.pk3` Dutch, `base_i.pk3` Italian, `base_j.pk3` Japanese dub) and community translations/fansubs (`pak5_russian.pk3`, `pak5_polish.pk3`, Czech, Hungarian, Portuguese, Slovak, Croatian, Slovenian, Romanian, Turkish, Ukrainian, etc.).
+  - Automatic PS Vita system language detection (`Auto`), selectable live in **Options → Game → Language** (`vita_lang`), with full **UTF-8 / Windows-1252 / Windows-1250 / Windows-1251 (Russian Cyrillic)** subtitle decoding and custom font loading (`gfx/fonts/` and `gfx/2d/fonts/`).
+- **Unified `ux0:data/alice/` Layout & PC-Compatible Saves:** Game data, optional language packs (`base/loc/`), config (`config.cfg`), and PC-compatible saves (`save/`) all live cleanly inside `ux0:data/alice/`.
 
 ---
 
@@ -90,25 +93,25 @@ Across the 7 real-time 60 Hz tour maps verified on physical PS Vita hardware at 
 - **No `libshacccg.suprx` and no overclock plugin required.**
 - Your own legal copy of the **English 2011 PC edition** of *American McGee's Alice*, bundled with *Alice: Madness Returns: The Complete Collection* (`Alice1/bin/base/`).
   - The original 2000 CD-ROM release and the standalone Steam edition of *Alice: Madness Returns* do not use this file layout.
-- ~700 MB free on `ux0:` (or ~12 MB extra if reusing your existing `ux0:data/alice/base/` PK3 archives).
+- ~700 MB free on `ux0:` (plus ~100 MB per optional voiced language pack in `base/loc/` if you install French/German/Spanish/Japanese/etc. dubs).
 
 ---
 
 ## Installation
 
-1. **Install the VPK:** Copy `gxm.vpk` (Title ID **`ALDCP0002`**) to your PS Vita and install it with VitaShell.
-   - Because `ALDCP0002` uses its own Title ID and data folder (`ux0:data/alice-decomp/`), it installs cleanly alongside the old Looking Glass port (`ALICELG01`) without touching its saves or files.
+1. **Install the VPK:** Copy `AmericanMcGeesAlice.vpk` (Title ID **`ALICE1001`**, `APP_VER=02.00`) to your PS Vita and install it with VitaShell.
 2. **Stage your PC game data** from `Alice1/bin/base/`:
-   - **Fresh standalone install** (stages the 6 `.pk3` archives + 28 loose UI/config files with SHA-256 verification):
+   - **Fresh standalone install** (stages the 6 `.pk3` archives + 28 loose UI/config files + optional `loc/*.pk3` packs with SHA-256 verification):
      ```sh
-     python3 vita/stage_data.py "/path/to/Alice1/bin/base" ./alice-decomp
+     python3 vita/stage_data.py "/path/to/Alice1/bin/base" ./alice --include-loc
      ```
-     Copy the generated `alice-decomp` folder to `ux0:data/` so that `ux0:data/alice-decomp/base/pak0.pk3` exists.
-   - **Already have the 6 `.pk3` files in `ux0:data/alice/base/`?** Reuse them without duplicating 660 MB:
+     Copy the generated `alice` folder to `ux0:data/` so that `ux0:data/alice/base/pak0.pk3` exists.
+   - **Upgrading from Looking Glass (already have the 6 `.pk3` files in `ux0:data/alice/base/`)?** Stage only the 28 loose UI/config files (~12 MB) and merge them into your existing `ux0:data/alice/base/`:
      ```sh
-     python3 vita/stage_data.py "/path/to/Alice1/bin/base" ./alice-decomp --reuse-packs
+     python3 vita/stage_data.py "/path/to/Alice1/bin/base" ./alice-loose --reuse-packs --include-loc
      ```
-     Copy the generated `alice-decomp` folder (~12 MB) to `ux0:data/`. When `ux0:data/alice-decomp/base/pak0.pk3` is absent, the engine automatically reads the 6 shared archives from `ux0:data/alice/base/`.
+     Copy the contents of `alice-loose/base/` into `ux0:data/alice/base/` (your old Looking Glass saves in `ux0:data/alice/private/saves/` are never touched; this port stores saves in `ux0:data/alice/save/`).
+   - **Optional Languages, Dubs & Fansubs:** Drop any official (`base_f.pk3`, `base_g.pk3`, `base_s.pk3`, `base_d.pk3`, `base_i.pk3`, `base_j.pk3`) or community (`pak5_russian.pk3`, `pak5_polish.pk3`, etc.) pack into `ux0:data/alice/base/loc/`, then choose it in **Options → Game → Language** (or leave on **Auto** to follow your PS Vita's system language).
    - See [INSTALL-CHECK.md](INSTALL-CHECK.md) for the exact list, sizes, and SHA-256 checksums of every required file.
 3. **Launch** **American McGee's Alice** from the PS Vita LiveArea.
 
@@ -133,6 +136,7 @@ Across the 7 real-time 60 Hz tour maps verified on physical PS Vita hardware at 
 
 - **Frame Rate (`60 FPS` / `30 FPS`):** Adjustable live in **Options → Audio / Video** (`vita_fps`). Hold **`R`** while launching to force 30 FPS for that session only.
 - **Brightness:** Adjustable live in **Options → Audio / Video** (`r_gamma`), applied in hardware by the GXM fragment shaders.
+- **Language / Dub / Fansub:** Selectable in **Options → Game → Language** (`vita_lang`, defaulting to **Auto** based on PS Vita system language; restart the game after switching).
 
 ---
 
@@ -145,7 +149,7 @@ export VITASDK="$HOME/vitasdk"
 make -C vita -j"$(nproc)" host-check host-renderer-check check gxm
 ```
 
-This runs all native host unit tests, compiles the engine (`alice`), client (`cgame`), game (`fgame`), native SCE GXM backend, and `pak9_vita_ui.pk3`, verifies that **no `vitaGL` / `vitaShaRK` / `SceShaccCg` symbols** are linked, and outputs `vita/build/gxm.vpk` (`ALDCP0002`).
+This runs all native host unit tests, compiles the engine (`alice`), client (`cgame`), game (`fgame`), native SCE GXM backend, and localized `pak9_vita_ui.pk3`, verifies that **no `vitaGL` / `vitaShaRK` / `SceShaccCg` symbols** are linked, and outputs `vita/build/AmericanMcGeesAlice.vpk` (`ALICE1001`, also copied to `vita/build/gxm.vpk`).
 
 For emulator smoke tests, campaign travel validation, and hardware benchmarking scripts, see [vita/README.md](vita/README.md).
 

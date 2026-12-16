@@ -14,7 +14,7 @@ See [README.upstream.md](README.upstream.md) for the complete list of upstream r
 
 ## PlayStation Vita Native GXM Port
 
-- **Anezium** — PlayStation Vita port, native SCE GXM renderer, 3-core SMP render/audio/helper pipeline, hardware GXM fragment gamma (`r_gamma`), campaign-wide RAM-budgeted audio preloader, PlayStation Vita UI/controls (`pak9_vita_ui.pk3`), and LiveArea packaging (`ALDCP0002`).
+- **Anezium** — PlayStation Vita port, native SCE GXM renderer, 3-core SMP render/audio/helper pipeline, hardware GXM fragment gamma (`r_gamma`), campaign-wide RAM-budgeted audio preloader, multi-language/dub/fansub engine, localized PlayStation Vita UI/controls (`pak9_vita_ui.pk3`), and LiveArea packaging (`ALICE1001`).
 
 ## Previous Looking Glass PS Vita Port
 
@@ -30,7 +30,7 @@ The previous v1.0 / v1.1 Looking Glass documentation and commit history remain p
 
 - **[VitaSDK](https://vitasdk.org/)** and its contributors (ARM toolchain, SCE stubs, newlib Vita port).
 - **[minimp3](vita/third_party/minimp3)** by **lieff** (CC0 1.0 Public Domain — bundled with its licence in `vita/third_party/minimp3/`).
-- No `vitaGL`, `vitaShaRK`, or Sony runtime shader compiler (`libshacccg.suprx`) is linked into or distributed with the native GXM VPK (`gxm.vpk`).
+- No `vitaGL`, `vitaShaRK`, or Sony runtime shader compiler (`libshacccg.suprx`) is linked into or distributed with the native GXM VPK (`AmericanMcGeesAlice.vpk`).
 
 ## Game Content & Artwork
 

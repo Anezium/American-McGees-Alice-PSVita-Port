@@ -1,0 +1,20 @@
+# Known Limitations and Ongoing Work
+
+## Current Status (Native SCE GXM · 3-Core SMP)
+
+- **Tested dataset & platform:** Verified with the English 2011 PC edition (`Alice1/bin/base/`). PlayStation TV and non-English localized editions (`FRA`/`DEU`/`ESN`) have not yet been fully verified on physical Vita hardware (the bundled `pak9_vita_ui.pk3` currently overrides the `INT/` English menus).
+- **Hands-on validation still in progress:**
+  - Full start-to-finish campaign playthrough on physical hardware (automated campaign travel and reload tests cover all 39 map transitions and 38 automatic saves under Vita3K, plus 17 real-time maps and deterministic passages on physical Vita hardware).
+  - Extended real-hardware suspend/resume stress testing (`scePowerRegisterCallback` + `gxm_on_suspend/resume` + audio suspend guard are implemented and cross-compiled, and need long-session physical sleep/wake verification).
+  - Final physical PS Vita hardware benchmark pass on the latest integrated commit (`6b0cd0a`).
+- **60 FPS headroom in peak scenes:** Most campaign scenes lock at **59.94 FPS** on real PS Vita hardware at 960×544, while extreme bursts or rare transition frames can occasionally drop a single refresh. You can toggle live between **60 FPS** and **30 FPS** at any time in **Options → Audio / Video** (`vita_fps`), or hold **`R`** on launch for a one-session 30 FPS override.
+- **Native GXM renderer scope:** The custom SCE GXM renderer implements multi-stage shaders, mip chains, alpha test, linear distance fog, depth bias, portals/mirrors, lens flares, and hardware fragment gamma (`r_gamma`). Desktop-only debug states, user clip planes, scissor test, stencil shadows, and general-purpose pixel readback are omitted.
+- **Saves:** Saves live in `ux0:data/alice-decomp/save/` and are separate from the old Looking Glass Rust port (`ux0:data/alice/private/saves/`). Some automatic transition saves can capture a dark/black thumbnail if triggered mid-fade; check the map name and timestamp before loading.
+- **Unavailable PC features:** Desktop launcher integration (`launchalice2`), network sockets, and PC achievements are disabled on PS Vita.
+
+## Reporting an Issue
+
+When opening an issue, please include:
+1. The chapter / map name and what happened right before the issue.
+2. Whether **Frame Rate** was set to **60 FPS** or **30 FPS** (and whether you used `R` at launch).
+3. Your `ux0:data/alice-decomp/engine.log` (never attach copyrighted `.pk3` game files).

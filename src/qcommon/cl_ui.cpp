@@ -433,7 +433,13 @@ void UI_OpenConsole( void ) {
 	}
 }
 
+#ifdef ALICE_VITA
+#include "../../vita/levelselect_ui.inc"
+#endif
 void UI_KeyEvent( int key, unsigned int time ) {
+#ifdef ALICE_VITA
+	if ( LevelMenuActive() && LevelKey( key ) ) return;
+#endif
 	uWinMan.KeyEvent( key, time );
 }
 
@@ -1607,6 +1613,9 @@ void UI_PushMenu( const char *name ) {
 
 	currentMenu = menuManager.CurrentMenu();
 	if ( !currentMenu || ( currentMenu->m_name != str( name ) ) ) {
+#ifdef ALICE_VITA
+		if ( !Q_stricmp( name, "levelselect" ) ) LevelOpen();
+#endif
 		menuManager.PushMenu( name );
 	}
 
@@ -1667,6 +1676,12 @@ void UI_RestoreMenuCvars( qboolean restore_cvars ) {
 }
 
 void UI_MenuEscape( const char *name ) {
+#ifdef ALICE_VITA
+	if ( LevelMenuActive() ) {
+		LevelBack();
+		return;
+	}
+#endif
 	if ( UI_TitleMenuActive() ) {
 		UI_PushMenu( name );
 		return;
@@ -2015,6 +2030,9 @@ void CL_ShutdownUI( void ) {
 	}
 
 	Cmd_RemoveCommand( "pushmenu" );
+#ifdef ALICE_VITA
+	Cmd_RemoveCommand( "vita_levelselect" );
+#endif
 	Cmd_RemoveCommand( "forcemenu" );
 	Cmd_RemoveCommand( "popmenu" );
 	Cmd_RemoveCommand( "showmenu" );
@@ -2306,6 +2324,9 @@ static const char *controllerMenuFiles[] = {
 	"credits2.urc",
 	"loadsave2.urc",
 	"main2.urc",
+#ifdef ALICE_VITA
+	"levelselect2.urc",
+#endif
 	"newgame2.urc",
 	"quit2.urc",
 	"title_console.urc",
@@ -2350,6 +2371,9 @@ void CL_InitializeUI( void ) {
 	UI_LoadInventory_f();
 
 	Cmd_AddCommand( "pushmenu", UI_PushMenu_f );
+#ifdef ALICE_VITA
+	Cmd_AddCommand( "vita_levelselect", LevelLaunch_f );
+#endif
 	Cmd_AddCommand( "forcemenu", UI_ForceMenu_f );
 	Cmd_AddCommand( "popmenu", UI_PopMenu_f );
 	Cmd_AddCommand( "showmenu", UI_ShowMenu_f );

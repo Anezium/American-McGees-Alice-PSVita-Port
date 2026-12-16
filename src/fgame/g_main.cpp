@@ -30,6 +30,9 @@
 #include "dialog.h"
 #include "program.h"
 #include "worldspawn.h"
+#ifdef ALICE_VITA
+#include "../../vita/levelselect.h"
+#endif
 
 Vector vec_origin = "0 0 0";
 Vector vec_zero = "0 0 0";
@@ -256,7 +259,36 @@ void G_DeAllocGameData( void ) {
 
 void G_SpawnEntities( const char *mapname, const char *entities, int levelTime ) {
 	try {
+#ifdef ALICE_VITA
+		// The UI sets this only for the duration of its synchronous spmap.
+		int index = gi.cvar( "vita_selected_level", "-1", CVAR_ROM )->integer;
+		if ( index >= 0 ) gi.cvar_set( "vita_selected_level", "-1" );
+#endif
 		level.NewMap( mapname, entities, levelTime );
+#ifdef ALICE_VITA
+		// Level::SpawnEntities creates the single-player entity before ClientBegin.
+		if ( index >= 0 && !LoadingSavegame && game.maxclients == 1 && g_entities[0].entity ) {
+			Player *player = (Player *)g_entities[0].entity;
+			int count = level_inventory( index );
+			for ( int i = 0; i < count; ++i ) {
+				const char *model = level_items[i].model;
+				player->giveItem( model, !strcmp( model, "w_demondice.tik" ) ? level_dice( index ) : 1 );
+			}
+			if ( count ) player->Sentient::useWeapon( "w_knife.tik", WEAPON_RIGHT );
+			if ( developer->integer ) {
+				int received = 0;
+				for ( const auto &item : level_items ) {
+					if ( player->FindItem( item.model ) ) {
+						++received;
+						gi.DPrintf( "Level select item: %s\n", item.model );
+					}
+				}
+				gi.DPrintf( "Level select: %s skill=%d inventory=%d/%d equipped=%d health=%g mana=%g\n",
+					level.mapname.c_str(), skill->integer, received, count,
+					player->GetActiveWeapon( WEAPON_RIGHT ) != NULL, player->health, player->mana );
+			}
+		}
+#endif
 	}
 
 	catch ( const char *error ) {

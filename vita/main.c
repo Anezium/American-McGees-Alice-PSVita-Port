@@ -13,6 +13,7 @@
 #endif
 #include "q_shared.h"
 #include "client.h"
+#include "keycodes.h"
 #include "pad.h"
 #ifdef ALICE_DEVICE_TEST
 #include "trial.h"
@@ -23,6 +24,7 @@ unsigned int _newlib_heap_size_user = 192 * 1024 * 1024;
 extern void Vita_OpenLog( void );
 extern void Vita_LogTick( void );
 extern void Vita_InputReset( void );
+extern int UI_VitaSelect( void );
 extern unsigned Vita_PresentCount( void );
 extern int g_bIsBigSuspended;
 #ifdef ALICE_DEVICE_TEST
@@ -704,6 +706,16 @@ start_segment:
 		Com_Printf( "SEGMENT: id=%u target=%d walk=%d\n", segment, target, exercise );
 	if ( fight ) Com_Printf( "INPUT: fight\n" );
 #endif
+#ifndef ALICE_DEVICE_TEST
+	// Private boot-test marker from smoke.sh, never present in a packaged game.
+	int selectorTest = !strcmp( map, "leveltest_skool1" ) || !strcmp( map, "leveltest_gvillage" ) ||
+	                   !strcmp( map, "leveltest_qlair" );
+	if ( selectorTest ) {
+		UI_CloseConsole();
+		Cvar_Set( "skill", "1" );
+		UI_PushMenu( "main" );
+	} else
+#endif
 	if ( map[0] ) {
 		Com_Printf( "VITA: starting map %s\n", map );
 		Cbuf_AddText( va( "map %s\n", map ) );
@@ -720,6 +732,24 @@ start_segment:
 			continue;
 		if ( frame == 1 )
 			Sys_Print( "VITA: first Com_Frame returned\n" );
+#ifndef ALICE_DEVICE_TEST
+		if ( selectorTest ) {
+			if ( ( frame == 24 || frame == 28 || frame == 32 ) && !UI_VitaSelect() )
+				Sys_Error( "Expected Main Menu or Level Select" );
+			if ( frame == 38 ) {
+				UI_KeyEvent( K_RIGHTARROW, 0 );
+				if ( !strcmp( map, "leveltest_skool1" ) ) {
+					UI_KeyEvent( K_JOY10, 0 );
+					UI_KeyEvent( K_DOWNARROW, 0 );
+					UI_KeyEvent( K_DOWNARROW, 0 );
+				} else if ( !strcmp( map, "leveltest_qlair" ) ) {
+					UI_KeyEvent( K_UPARROW, 0 );
+				}
+				Com_Printf( "VITA: selector ready %s\n", map );
+			}
+			if ( frame == 80 ) UI_KeyEvent( K_ENTER, 0 );
+		}
+#endif
 		if ( map[0] ) {
 #ifdef ALICE_DEVICE_TEST
 			if ( frame > ( trial ? 24000 : 9600 ) )

@@ -296,4 +296,34 @@ Button
 	shader			"ui/vita/btn_circle"
 	allowactivate	false
 }
+resource
+Button
+{
+	title			"Levels"
+	name			"levels"
+	rect			502 400 126 35
+	fgcolor			0.199 0.043 0.043 1
+	bgcolor			0 0 0 0
+	borderstyle		"NONE"
+	shader			ui/buttons/plaque
+	hovershader		ui/buttons/plaque_hover
+	hoversound		sound/ui/loadsave_h.wav
+	clicksound		sound/ui/loadsave_c.wav
+	stuffcommand	"pushmenu levelselect"
+	font			"asrafel"
+	fontpos			43 8
+	fontscale		0.8
+}
+resource
+Button
+{
+	name			"levelsbtn"
+	rect			507 400 35 35
+	fgcolor			1 1 1 1
+	bgcolor			0 0 0 0
+	borderstyle		"NONE"
+	shader			"ui/vita/btn_select"
+	stuffcommand	"pushmenu levelselect"
+	allowactivate	false
+}
 end.

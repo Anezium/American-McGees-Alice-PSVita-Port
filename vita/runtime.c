@@ -14,6 +14,7 @@
 #include "save.h"
 
 extern void UI_SetVitaCursor( qboolean show );
+extern int UI_VitaSelect( void );
 extern float UI_GetWidthOffset( void );
 extern void CL_ResetInputTiming( void );
 extern void Vita_InstallFatalHandlers( void );
@@ -378,6 +379,7 @@ void IN_Frame( void ) {
 		}
 #endif
 		int key = game ? pad_buttons[i].game : pad_buttons[i].menu;
+		if ( menu && bit == SCE_CTRL_SELECT && UI_VitaSelect() ) continue;
 #ifndef ALICE_DEVICE_TEST
 		if ( menu && bit == SCE_CTRL_TRIANGLE ) key = K_JOY13;
 #endif

@@ -822,6 +822,9 @@ void SV_AddOperatorCommands( void ) {
 	Cmd_AddCommand ("restart", SV_MapRestart_f);
 	Cmd_AddCommand ("sectorlist", SV_SectorList_f);
 	Cmd_AddCommand ("map", SV_Map_f);
+#ifdef ALICE_VITA
+	Cmd_AddCommand ("spmap", SV_Map_f);
+#endif
 	Cmd_AddCommand ("devmap", SV_Map_f);
 	Cmd_AddCommand ("gamemap", SV_GameMap_f);
 	Cmd_AddCommand ("killserver", SV_KillServer_f);

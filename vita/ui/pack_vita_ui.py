@@ -18,6 +18,7 @@ INCLUDE_DIRS = ("INT", "scripts", "ui")
 # Only exact title/shader lines are substituted so widget layout stays identical.
 URC_TRANSLATIONS: dict[str, dict[str, str]] = {
     "FRA": {
+        'title\t\t\t"Levels"': 'title\t\t\t"Niveaux"',
         'shader INT/audio_video.tga': 'shader ui/control/head_2_audio',
         'title\t\t\t"Press START Button"': 'title\t\t\t"Appuyez sur START"',
         'title\t\t\t"Change"': 'title\t\t\t"Changer"',
@@ -60,6 +61,7 @@ URC_TRANSLATIONS: dict[str, dict[str, str]] = {
         'title\t\t\t"Credits"': 'title\t\t\t"Générique"',
     },
     "DEU": {
+        'title\t\t\t"Levels"': 'title\t\t\t"Level"',
         'shader INT/audio_video.tga': 'shader ui/control/head_2_audio',
         'title\t\t\t"Press START Button"': 'title\t\t\t"START drücken"',
         'title\t\t\t"Change"': 'title\t\t\t"Wechseln"',
@@ -102,6 +104,7 @@ URC_TRANSLATIONS: dict[str, dict[str, str]] = {
         'title\t\t\t"Credits"': 'title\t\t\t"Mitwirkende"',
     },
     "ESN": {
+        'title\t\t\t"Levels"': 'title\t\t\t"Niveles"',
         'shader INT/audio_video.tga': 'shader ui/control/head_2_audio',
         'title\t\t\t"Press START Button"': 'title\t\t\t"Pulsa START"',
         'title\t\t\t"Change"': 'title\t\t\t"Cambiar"',
@@ -311,6 +314,67 @@ def translate_urc(raw_bytes: bytes, lang: str, filename: str) -> bytes:
     return text.encode("latin-1")
 
 
+LEVEL_TEXT = {
+    "INT": (
+        "Level Select", "Difficulty", "Easy", "Normal", "Hard", "Nightmare",
+        "Village of the Doomed", "Fortress of Doors", "Vale of Tears", "Wonderland Woods",
+        "Looking Glass Land", "Behind the Looking Glass", "Land of Fire and Brimstone",
+        "Queen of Hearts Land", "Queensland",
+        "Launch", "Level", "Difficulty", "Chapter", "Back",
+    ),
+    "FRA": (
+        "Sélection du niveau", "Difficulté", "Facile", "Normal", "Difficile", "Cauchemar",
+        "Village des Damnés", "Forteresse des Portes", "Vallée des Larmes", "Bois du Pays des Merveilles",
+        "Pays du Miroir", "De l'autre côté du miroir", "Terre de feu et de soufre",
+        "Domaine de la Reine de Coeur", "Royaume de la Reine",
+        "Jouer", "Niveau", "Difficulté", "Chapitre", "Retour",
+    ),
+    "DEU": (
+        "Levelauswahl", "Schwierigkeit", "Leicht", "Mittel", "Schwer", "Albtraum",
+        "Dorf der Verdammten", "Festung der Türen", "Tal der Tränen", "Wälder des Wunderlands",
+        "Spiegelland", "Hinter dem Spiegel", "Land aus Feuer und Schwefel",
+        "Land der Herzkönigin", "Königinnenreich",
+        "Starten", "Level", "Schwierigkeit", "Kapitel", "Zurück",
+    ),
+    "ESN": (
+        "Selección de nivel", "Dificultad", "Fácil", "Normal", "Difícil", "Pesadilla",
+        "Aldea de los Condenados", "Fortaleza de las Puertas", "Valle de Lágrimas", "Bosques del País de las Maravillas",
+        "País del Espejo", "Al otro lado del espejo", "Tierra de fuego y azufre",
+        "Tierra de la Reina de Corazones", "Reino de la Reina",
+        "Jugar", "Nivel", "Dificultad", "Capítulo", "Volver",
+    ),
+}
+
+
+def level_menu(lang: str) -> bytes:
+    title, *labels = LEVEL_TEXT[lang]
+    assert len(labels) == 19
+    controls = (ROOT / "INT/controls2.urc").read_text(encoding="latin-1")
+    tiles = controls.split("// Background\n", 1)[1].split("// bulb", 1)[0]
+    assert tiles.count("staticshader") == 6
+    strings = "\n".join(f'    leveltext {i} "{text}"' for i, text in enumerate(labels))
+    return f'''menu "levelselect" 640 480 NONE 0.0
+bgcolor 0 0 0 1
+borderstyle NONE
+bgfill 0 0 0 1
+fullscreen 1
+{tiles}
+resource
+VitaLevelSelect
+{{
+    name "campaign"
+    rect 0 0 640 480
+    borderstyle NONE
+    bgcolor 0 0 0 0
+    font "asrafel"
+    forcescissor
+    title "{title}"
+{strings}
+}}
+end.
+'''.encode("latin-1")
+
+
 def pack(out_path: pathlib.Path) -> list[str]:
     entries: list[tuple[str, bytes]] = []
     for sub in INCLUDE_DIRS:
@@ -329,6 +393,8 @@ def pack(out_path: pathlib.Path) -> list[str]:
                 arcname = f"{lang}/{p.name}"
                 entries.append((arcname, translate_urc(p.read_bytes(), lang, p.name)))
 
+    for lang in LEVEL_TEXT:
+        entries.append((f"{lang}/levelselect2.urc", level_menu(lang)))
     entries.sort(key=lambda item: item[0])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:

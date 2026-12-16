@@ -64,6 +64,8 @@ def main():
     root = x11.XDefaultRootWindow(display)
     previous = 0
     capture_at = int(os.getenv("CAPTURE_AT", "0"))
+    capture_selector = os.getenv("BOOT_MAP", "").startswith("leveltest_")
+    capture_main = capture_selector
     frames = set()
     timed = os.getenv("BOOT_TRIAL", "").startswith(("trace-", "tour-"))
     try:
@@ -77,7 +79,16 @@ def main():
                 except TimeoutExpired:
                     if not log.is_file():
                         continue
-                    n = log.read_bytes().count(b"VITA: active snapshot ")
+                    data = log.read_bytes()
+                    if capture_main and b"VITA: first Com_Frame returned" in data:
+                        capture(display, root)
+                        Path("display.png").rename("main.png")
+                        capture_main = False
+                    if capture_selector and b"VITA: selector ready " in data:
+                        capture(display, root)
+                        Path("display.png").rename("selector.png")
+                        capture_selector = False
+                    n = data.count(b"VITA: active snapshot ")
                     if (n >= 4 and n != previous) or (timed and n and len(frames) < 2):
                         previous = n
                         colors, digest = sample(display, root)

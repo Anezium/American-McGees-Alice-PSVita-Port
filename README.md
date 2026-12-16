@@ -53,10 +53,10 @@ Captured directly from physical PS Vita hardware running the native SCE GXM rend
 
 | | |
 | :---: | :---: |
-| ![Village of the Doomed on PS Vita](media/screenshot-01-village-of-the-doomed.png)<br>*Village of the Doomed* | ![Fortress of Doors on PS Vita](media/screenshot-02-fortress-of-doors.png)<br>*Fortress of Doors* |
-| ![Skool's Out Library on PS Vita](media/screenshot-03-skools-out-library.png)<br>*Skool's Out* | ![Mad Hatter's Arena on PS Vita](media/screenshot-04-mad-hatter-arena.png)<br>*Mad Hatter's Arena (59.94 FPS)* |
-| ![Wonderland Cavern on PS Vita](media/screenshot-05-wonderland-cavern.png)<br>*Wonderland Cavern* | ![Pale Realm on PS Vita](media/screenshot-06-pale-realm.png)<br>*Pale Realm (59.94 FPS)* |
-| ![Jabberwock's Lair on PS Vita](media/screenshot-07-jabberwock-lair.png)<br>*Jabberwock's Lair (59.94 FPS)* | ![Queensland Royal Grounds on PS Vita](media/screenshot-08-queensland-grounds.png)<br>*Royal Grounds (59.94 FPS)* |
+| ![Fortress of Doors on PS Vita](media/screenshot-01-fortress-of-doors.png)<br>*Fortress of Doors (60 FPS)* | ![About Face Clocks on PS Vita](media/screenshot-02-about-face-clocks.png)<br>*About Face — Mad Hatter's Domain (60 FPS)* |
+| ![About Face Real-Time Mirror on PS Vita](media/screenshot-03-about-face-mirror.png)<br>*About Face — Real-Time GXM Mirror & Subtitles (60 FPS)* | ![Royal Grounds Combat on PS Vita](media/screenshot-04-royal-grounds-combat.png)<br>*Royal Grounds — Ice Wand Combat (60 FPS)* |
+| ![Pool of Tears on PS Vita](media/screenshot-05-pool-of-tears.png)<br>*Pool of Tears — Translucent Water (60 FPS)* | ![36-Map Level Selector on PS Vita](media/screenshot-06-level-select.png)<br>*Built-in 36-Map Level & Difficulty Selector* |
+| ![Official Japanese Subtitles on PS Vita](media/screenshot-07-japanese-subtitles.png)<br>*Official Japanese Edition (`j00font`–`j16font` Subtitles, 60 FPS)* | ![Russian SoftClub Cyrillic Menu on PS Vita](media/screenshot-08-russian-cyrillic.png)<br>*Russian SoftClub Cheshire28 Cyrillic UI & PS Vita Prompts* |
 
 <p align="center">
   <img src="media/controls-psvita-preview.png" alt="Custom PlayStation Vita Controls Screen" width="680" /><br/>

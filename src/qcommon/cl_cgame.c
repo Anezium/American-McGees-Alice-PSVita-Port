@@ -674,6 +674,12 @@ void CL_InitCGame( void ) {
 		// Warm the skins, not the scripted model or its TIKI handle.
 		re.RegisterShader( "models/null/green.tga" );
 		re.RegisterShader( "models/null/blue.tga" );
+		// Rage Box: upload the images before play, but leave model registration
+		// and lightstyle allocation to the pickup and its delayed effects.
+		re.RegisterShader( "ui/foldout/rage" );
+		re.RegisterShader( "models/alice/backhorns" );
+		re.RegisterShader( "models/alice/ragehair.tga" );
+		re.RegisterShader( "models/alice/rage_claw.tga" );
 	}
 	FS_VitaLateData( cl.mapname );
 #endif

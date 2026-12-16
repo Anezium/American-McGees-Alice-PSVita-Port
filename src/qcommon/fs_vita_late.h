@@ -20,7 +20,23 @@ static struct {
 	{ "maps/fortress2.bsp", "cams/archpath1.cam", NULL, 0 },
 	{ "maps/fortress2.bsp", "cams/path_jdm1.cam", NULL, 0 },
 	{ "maps/fortress2.bsp", "cams/path_jdm2.cam", NULL, 0 },
-	{ "maps/fortress2.bsp", "cams/fortress2_archroom.cam", NULL, 0 }
+	{ "maps/fortress2.bsp", "cams/fortress2_archroom.cam", NULL, 0 },
+	// Rage Box pickup, HUD and the delayed gas emitter share one cold burst.
+	{ "maps/fortress2.bsp", "models/fx_ragebox_light.cik", NULL, 0 },
+	{ "maps/fortress2.bsp", "gfx/light/ragebox_lightning.tga", NULL, 0 },
+	{ "maps/fortress2.bsp", "gfx/light/ragebox_lightning_fade.tga", NULL, 0 },
+	{ "maps/fortress2.bsp", "models/a_rage_back_left.cik", NULL, 0 },
+	{ "maps/fortress2.bsp", "models/alice/rage_back_left.tan", NULL, 0 },
+	{ "maps/fortress2.bsp", "models/a_rage_back_right.cik", NULL, 0 },
+	{ "maps/fortress2.bsp", "models/alice/rage_back_right.tan", NULL, 0 },
+	{ "maps/fortress2.bsp", "models/a_rage_hair.cik", NULL, 0 },
+	{ "maps/fortress2.bsp", "models/alice/rage_hair.tan", NULL, 0 },
+	{ "maps/fortress2.bsp", "models/a_rage_claw.cik", NULL, 0 },
+	{ "maps/fortress2.bsp", "models/alice/rage_claw.tan", NULL, 0 },
+	{ "maps/fortress2.bsp", "models/hud_foldout_ragebox.cik", NULL, 0 },
+	{ "maps/fortress2.bsp", "models/ui/hud/itemfoldout/folding.tan", NULL, 0 },
+	{ "maps/fortress2.bsp", "models/fx_ragegas.cik", NULL, 0 },
+	{ "maps/fortress2.bsp", "models/fx/fx_ragegas/ragegas.tan", NULL, 0 }
 };
 
 static void vita_late_load( const char *map ) {

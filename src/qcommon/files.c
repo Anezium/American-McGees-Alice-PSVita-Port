@@ -2701,8 +2701,8 @@ int FS_ReadFileEx( const char *qpath, void **buffer, qboolean quiet ) {
 	}
 
 #ifdef ALICE_VITA
-	// The camera parser expects the usual NUL-terminated temporary buffer.
-	if ( buffer && !strncmp( qpath, "cams/", 5 ) ) {
+	// Preserve FS_ReadFile ownership for camera scripts and lightstyle TGAs.
+	if ( buffer && ( !strncmp( qpath, "cams/", 5 ) || !strncmp( qpath, "gfx/light/", 10 ) ) ) {
 		byte *data = vita_late_take( qpath, &len );
 		if ( data ) {
 			fs_loadCount++;

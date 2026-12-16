@@ -36,7 +36,18 @@ int main(void) {
     free(data);
     assert(!vita_late_take("models/altar_flash.cik", &len));
     vita_late_load("maps/fortress2.bsp");
-    assert(opens == 8 && reads == 8);
+    assert(opens == reads);
+    int fortress_reads = reads;
+    const char *pickup[] = {
+        "models/fx_ragebox_light.cik", "models/alice/rage_hair.tan",
+        "models/ui/hud/itemfoldout/folding.tan", "gfx/light/ragebox_lightning.tga",
+        "gfx/light/ragebox_lightning_fade.tga", "models/fx/fx_ragegas/ragegas.tan"
+    };
+    for (unsigned i = 0; i < sizeof(pickup) / sizeof(*pickup); ++i) {
+        data = vita_late_take(pickup[i], &len);
+        assert(data && len == 16 && !vita_late_take(pickup[i], &len));
+        free(data);
+    }
     data = vita_late_take("cams/path_jdm1.cam", &len);
     assert(data && len == 16);
     free(data);
@@ -44,14 +55,14 @@ int main(void) {
     assert(!vita_late_take("models/null.cik", &len));
     loose = opens + 1;
     vita_late_load("maps/fortress1.bsp");
-    assert(reads == 8 && !vita_late_take("models/altar_flash.cik", &len));
+    assert(reads == fortress_reads && !vita_late_take("models/altar_flash.cik", &len));
     short_read = 1;
     vita_late_load("maps/fortress1.bsp");
     assert(!vita_late_take("models/altar_flash.cik", &len));
     short_read = 0;
     size = 100 * 1024;
     vita_late_load("maps/potears3.bsp");
-    assert(reads == 10 && opens == closes);
+    assert(reads == fortress_reads + 2 && opens == closes);
     assert(!vita_late_take("models/w_me_super.cik", &len));
     vita_late_load(NULL);
     puts("Late files: map selection, ownership, loose overrides, short reads and budget OK");

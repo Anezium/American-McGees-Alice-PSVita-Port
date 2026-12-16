@@ -9,7 +9,7 @@
   - Live switching from 60 FPS to 30 FPS after extended multi-map sessions should be tested interactively (standalone 30 FPS mode locks cleanly at 29.97 FPS / 0 missed refreshes on hardware).
 - **60 FPS headroom in peak scenes:** Most campaign scenes lock at **59.94 FPS** on real PS Vita hardware at 960×544, while extreme bursts or rare transition frames can occasionally drop a single refresh. You can toggle live between **60 FPS** and **30 FPS** at any time in **Options → Audio / Video** (`vita_fps`), or hold **`R`** on launch for a one-session 30 FPS override.
 - **Native GXM renderer scope:** The custom SCE GXM renderer implements multi-stage shaders, mip chains, alpha test, linear distance fog, depth bias, portals/mirrors, lens flares, and hardware fragment gamma (`r_gamma`). Desktop-only debug states, user clip planes, scissor test, stencil shadows, and general-purpose pixel readback are omitted.
-- **Saves:** Saves live in `ux0:data/alice/save/` and are separate from the old Looking Glass Rust port (`ux0:data/alice/private/saves/`). Some automatic transition saves can capture a dark/black thumbnail if triggered mid-fade; check the map name and timestamp before loading.
+- **Saves:** Saves live in `ux0:data/Alice1/save/` and are separate from the old Looking Glass Rust port (`ux0:data/alice/private/saves/`). Some automatic transition saves can capture a dark/black thumbnail if triggered mid-fade; check the map name and timestamp before loading.
 - **Unavailable PC features:** Desktop launcher integration (`launchalice2`), network sockets, and PC achievements are disabled on PS Vita.
 
 ## Reporting an Issue
@@ -17,4 +17,4 @@
 When opening an issue, please include:
 1. The chapter / map name and what happened right before the issue.
 2. Whether **Frame Rate** was set to **60 FPS** or **30 FPS** (and whether you used `R` at launch), plus which language pack (if any) was active.
-3. Your `ux0:data/alice/engine.log` (never attach copyrighted `.pk3` game files).
+3. Your `ux0:data/Alice1/engine.log` (never attach copyrighted `.pk3` game files).

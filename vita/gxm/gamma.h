@@ -31,6 +31,20 @@ static inline float gxm_gamma_eval(float c, const float k[3]) {
     return gxm_gamma_clampf(num / den, 0.0f, 1.0f);
 }
 
+// Fast-path predicate for SGX543: skip the per-pixel rational division shader
+// whenever the fitted ramp is within ~2.5/255 of identity (covers exact 1.0
+// as well as stock Alice's default r_gamma = 1.016006, max dev 1.4/255, while
+// engaging immediately for any non-default Brightness slider step <=0.95 or >=1.05
+// and for any r_overBrightBits > 0).
+static inline int gxm_gamma_is_near_identity(const float k[3]) {
+    static const float probes[6] = { 0.1f, 0.25f, 0.5f, 0.75f, 0.9f, 1.0f };
+    for (int i = 0; i < 6; ++i) {
+        if (fabsf(gxm_gamma_eval(probes[i], k) - probes[i]) > 0.010f)
+            return 0;
+    }
+    return 1;
+}
+
 static inline void gxm_gamma_fit_unit(const double *y, int hi, double end,
                                       int nonneg_k2, double *out_k1,
                                       double *out_k2, double *out_k3) {

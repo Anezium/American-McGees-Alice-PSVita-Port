@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Context and display queue adapted from wemino-gxm b5579bb.
 #include "device.h"
+#include "gamma.h"
 #include "portal.h"
 #include "mip.h"
 #include "pages.h"
@@ -19,7 +20,7 @@
 #include <stdatomic.h>
 #include <arm_neon.h>
 
-enum { SWAP_COUNT = 3, PATCH_BYTES = 64 * 1024, MAX_BLOCKS = 24 };
+enum { SWAP_COUNT = 3, PATCH_BYTES = 128 * 1024, MAX_BLOCKS = 24 };
 enum Usage { GPU, VRAM, VERT_USSE, FRAG_USSE };
 typedef struct {
     SceUID id;
@@ -41,18 +42,29 @@ typedef struct {
     uint64_t frame_start;
 #endif
 } Flip;
-enum { PAINT, WORLD, FLAT, CLIP, LIGHT, CUT, FOG_FLAT, FOG_CLIP, FOG_LIGHT, FOG_CUT, PROGRAMS };
-enum { MAX_PIPELINES = 96, STREAM_BYTES = 12 << 20, TEX_BYTES = 88 << 20 };
+enum {
+    PAINT, WORLD,
+    FLAT, CLIP, LIGHT, CUT, FOG_FLAT, FOG_CLIP, FOG_LIGHT, FOG_CUT,
+    G_FLAT, G_CLIP, G_LIGHT, G_CUT, G_FOG_FLAT, G_FOG_CLIP, G_FOG_LIGHT, G_FOG_CUT,
+    PROGRAMS
+};
+enum { MAX_PIPELINES = 192, STREAM_BYTES = 12 << 20, TEX_BYTES = 88 << 20 };
 enum { PAGES = TEX_BYTES / PAGE_BYTES, EXTRA_BYTES = 16 << 20, EXTRA_PAGES = EXTRA_BYTES / PAGE_BYTES };
 extern const unsigned char paint_v_gxp_start[], world_v_gxp_start[];
 extern const unsigned char paint_f_gxp_start[], clip_f_gxp_start[];
 extern const unsigned char world_f_gxp_start[], cut_f_gxp_start[];
 extern const unsigned char fog_paint_f_gxp_start[], fog_clip_f_gxp_start[];
 extern const unsigned char fog_world_f_gxp_start[], fog_cut_f_gxp_start[];
+extern const unsigned char paint_gamma_f_gxp_start[], clip_gamma_f_gxp_start[];
+extern const unsigned char world_gamma_f_gxp_start[], cut_gamma_f_gxp_start[];
+extern const unsigned char fog_paint_gamma_f_gxp_start[], fog_clip_gamma_f_gxp_start[];
+extern const unsigned char fog_world_gamma_f_gxp_start[], fog_cut_gamma_f_gxp_start[];
 static const unsigned char *const code[] = {
-    paint_v_gxp_start, world_v_gxp_start, paint_f_gxp_start,
-    clip_f_gxp_start, world_f_gxp_start, cut_f_gxp_start,
-    fog_paint_f_gxp_start, fog_clip_f_gxp_start, fog_world_f_gxp_start, fog_cut_f_gxp_start
+    paint_v_gxp_start, world_v_gxp_start,
+    paint_f_gxp_start, clip_f_gxp_start, world_f_gxp_start, cut_f_gxp_start,
+    fog_paint_f_gxp_start, fog_clip_f_gxp_start, fog_world_f_gxp_start, fog_cut_f_gxp_start,
+    paint_gamma_f_gxp_start, clip_gamma_f_gxp_start, world_gamma_f_gxp_start, cut_gamma_f_gxp_start,
+    fog_paint_gamma_f_gxp_start, fog_clip_gamma_f_gxp_start, fog_world_gamma_f_gxp_start, fog_cut_gamma_f_gxp_start
 };
 typedef struct {
     unsigned key;
@@ -93,7 +105,7 @@ static struct {
     SceGxmVertexProgram *vp[4];
     const SceGxmProgramParameter *matrix[2], *compare[PROGRAMS], *fog[PROGRAMS], *gamma[PROGRAMS];
     Pipeline pipelines[MAX_PIPELINES];
-    unsigned registered, count;
+    unsigned registered, count, bound_f;
     Texture textures[AG_TEXTURES];
     uint8_t *pixels, *overflow, *stream;
     uint8_t pages[PAGES + EXTRA_PAGES];
@@ -660,16 +672,19 @@ static int init_programs(void) {
     }
     for (unsigned i = FLAT; i < PROGRAMS; ++i) {
         const SceGxmProgram *p = (const SceGxmProgram *)code[i];
-        if (i & 1) {
+        unsigned base = i >= G_FLAT ? i - (G_FLAT - FLAT) : i;
+        if (base & 1) {
             g.compare[i] = sceGxmProgramFindParameterByName(p, "compare");
             VALID(g.compare[i]);
         }
-        if (i >= FOG_FLAT) {
+        if (base >= FOG_FLAT) {
             g.fog[i] = sceGxmProgramFindParameterByName(p, "fog");
             VALID(g.fog[i]);
         }
-        g.gamma[i] = sceGxmProgramFindParameterByName(p, "gamma");
-        VALID(g.gamma[i]);
+        if (i >= G_FLAT) {
+            g.gamma[i] = sceGxmProgramFindParameterByName(p, "gamma");
+            VALID(g.gamma[i]);
+        }
     }
     return 0;
 }
@@ -683,7 +698,7 @@ static int bind_pipeline(const Draw *d, unsigned v, unsigned f, unsigned portal)
         SCE_GXM_BLEND_FACTOR_DST_ALPHA, SCE_GXM_BLEND_FACTOR_ONE_MINUS_DST_ALPHA,
         SCE_GXM_BLEND_FACTOR_SRC_ALPHA_SATURATE
     };
-    unsigned key = f | d->src << 4 | d->dst << 8 | d->mask << 12;
+    unsigned key = f | d->src << 5 | d->dst << 9 | d->mask << 13;
     unsigned i = 0;
     while (i < g.count && g.pipelines[i].key != key) ++i;
     VALID(i < MAX_PIPELINES);
@@ -1044,11 +1059,21 @@ static int issue(const Packet *packet, const Packet *previous) {
     };
     static const SceGxmCullMode cull[] = {SCE_GXM_CULL_NONE, SCE_GXM_CULL_CCW, SCE_GXM_CULL_CW};
     unsigned v = d->texture[1] ? WORLD : PAINT;
-    unsigned f = fragment_for(d);
+    // Detail 2x modulate (GL_DST_COLOR, GL_SRC_COLOR) treats 0.5 as neutral;
+    // keep its source untinted and skip the gamma fragment shader completely
+    // whenever r_gamma is at (or within ~2.5/255 of) default identity.
+    float gamma[3];
+    int use_gamma = 0;
+    if (!(d->src == BF_DST && d->dst == BF_SRC)) {
+        read_gamma(gamma);
+        use_gamma = !gxm_gamma_is_near_identity(gamma);
+    }
+    unsigned f = fragment_for(d) + (use_gamma ? (G_FLAT - FLAT) : 0);
     const Draw *p = previous ? &previous->state : NULL;
     if (!p || previous->portal != packet->portal || p->src != d->src || p->dst != d->dst ||
-        p->mask != d->mask || fragment_for(p) != f) {
+        p->mask != d->mask || g.bound_f != f) {
         TRY(bind_pipeline(d, v, f, packet->portal));
+        g.bound_f = f;
     }
     if (!p || memcmp(p->viewport, d->viewport, sizeof(d->viewport))) {
         const float *a = d->viewport;
@@ -1065,20 +1090,12 @@ static int issue(const Packet *packet, const Packet *previous) {
     void *buf;
     TRY(sceGxmReserveVertexDefaultUniformBuffer(g.ctx, &buf));
     TRY(sceGxmSetUniformDataF(buf, g.matrix[v], 0, 16, d->matrix));
-    // Detail 2x modulate (GL_DST_COLOR, GL_SRC_COLOR) treats 0.5 as neutral;
-    // keep its source untinted so detail-mapped walls match non-detail walls.
-    float gamma[3];
-    if (d->src == BF_DST && d->dst == BF_SRC) {
-        gamma[0] = 1.0f;
-        gamma[1] = 0.0f;
-        gamma[2] = 0.0f;
-    } else {
-        read_gamma(gamma);
+    if (g.compare[f] || g.fog[f] || g.gamma[f]) {
+        TRY(sceGxmReserveFragmentDefaultUniformBuffer(g.ctx, &buf));
+        if (g.compare[f]) TRY(sceGxmSetUniformDataF(buf, g.compare[f], 0, 4, d->compare));
+        if (g.fog[f]) TRY(sceGxmSetUniformDataF(buf, g.fog[f], 0, 4, d->fog));
+        if (g.gamma[f]) TRY(sceGxmSetUniformDataF(buf, g.gamma[f], 0, 3, gamma));
     }
-    TRY(sceGxmReserveFragmentDefaultUniformBuffer(g.ctx, &buf));
-    if (g.compare[f]) TRY(sceGxmSetUniformDataF(buf, g.compare[f], 0, 4, d->compare));
-    if (g.fog[f]) TRY(sceGxmSetUniformDataF(buf, g.fog[f], 0, 4, d->fog));
-    TRY(sceGxmSetUniformDataF(buf, g.gamma[f], 0, 3, gamma));
     for (unsigned i = 0; i <= v; ++i) {
         SceGxmTexture texture = packet->texture[i];
         TRY(sceGxmTextureSetUAddrMode(&texture, d->clamp[i] & 1 ? SCE_GXM_TEXTURE_ADDR_CLAMP : SCE_GXM_TEXTURE_ADDR_REPEAT));

@@ -1,12 +1,9 @@
 float4 main(float2 st:TEXCOORD0, float4 c:COLOR0, float depth:TEXCOORD2,
-            uniform sampler2D diffuse:TEXUNIT0, uniform float4 compare, uniform float4 fog,
-            uniform half3 gamma) {
+            uniform sampler2D diffuse:TEXUNIT0, uniform float4 compare, uniform float4 fog) {
     float4 rgba = tex2D(diffuse,st) * c;
     float delta = rgba.a - compare.y;
     float side = compare.x * (compare.z != 0 ? abs(delta) : delta);
     if (side < 0 || (compare.w != 0 && side == 0)) discard;
     rgba.rgb = lerp(rgba.rgb, fog.rgb, saturate(depth * fog.w));
-    half3 rgb = half3(rgba.rgb);
-    rgba.rgb = saturate((rgb * (gamma.x + gamma.y * rgb)) / (1.0h + gamma.z * rgb));
     return rgba;
 }

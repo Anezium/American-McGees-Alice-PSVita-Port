@@ -148,10 +148,25 @@ int main(void) {
     assert(mid[0] < 0.35f && mid[1] == 0.5f && mid[2] > 0.58f);
     assert(mid[0] < mid[1] && mid[1] < mid[2]);
 
-    // 4. Alice default r_gamma = 1.016006.
+    // 4. Alice default r_gamma = 1.016006 and SGX543 near-identity fast-path gate.
+    build_engine_lut(1.0, 0, lut);
+    gxm_gamma_fit_lut(lut, lut, lut, k);
+    assert(gxm_gamma_is_near_identity(k));
+
     build_engine_lut(1.016006, 0, lut);
     gxm_gamma_fit_lut(lut, lut, lut, k);
     assert(fabsf(eval_f16(0.5f, k) - (float)pow(0.5, 1.0 / 1.016006)) < 0.005f);
+    assert(gxm_gamma_is_near_identity(k));
+
+    const double non_ident[4] = {0.5, 0.95, 1.05, 1.5};
+    for (int i = 0; i < 4; ++i) {
+        build_engine_lut(non_ident[i], 0, lut);
+        gxm_gamma_fit_lut(lut, lut, lut, k);
+        assert(!gxm_gamma_is_near_identity(k));
+    }
+    build_engine_lut(1.0, 1, lut);
+    gxm_gamma_fit_lut(lut, lut, lut, k);
+    assert(!gxm_gamma_is_near_identity(k));
 
     // 5. Overbright shifts (r_overBrightBits = 1 and 2) remain monotonic and accurate.
     for (int shift = 1; shift <= 2; ++shift) {

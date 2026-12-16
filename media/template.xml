@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<livearea style="ad0" format-ver="01.00" content-rev="2">
+  <livearea-background>
+    <image>bg.png</image>
+  </livearea-background>
+  <frame id="frame1" multi="o" autoflip="0" rev="1">
+    <liveitem default="on">
+      <target>psla:eboot</target>
+      <image align="center" valign="center" origin="frame" width="350" height="166" x="0" y="-106">startup.png</image>
+    </liveitem>
+  </frame>
+</livearea>

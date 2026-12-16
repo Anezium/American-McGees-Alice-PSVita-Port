@@ -1,0 +1,2 @@
+# Preserve PS Vita LiveArea template.xml CRLF bytes across platforms.
+media/template.xml -text

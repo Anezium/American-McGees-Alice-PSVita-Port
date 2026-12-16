@@ -47,7 +47,7 @@ Copy these 28 loose files from `Alice1/bin/base/` (automatically handled by `vit
 
 Place any valid official or community `.pk3` pack in `ux0:data/Alice1/base/loc/` — the game discovers them automatically at startup and lists them under **Options → Game → Language**:
 
-- **Official 2000/2011 packs:** `base_f.pk3` (French dub + FRA UI), `base_g.pk3` (German dub + DEU UI), `base_s.pk3` (Spanish dub + ESN UI), `base_d.pk3` (Dutch), `base_i.pk3` (Italian), `base_j.pk3` (Japanese dub).
+- **Official 2000/2011 packs:** `base_f.pk3` (French dub + FRA UI), `base_g.pk3` (German dub + DEU UI), `base_s.pk3` (Spanish dub + ESN UI), `base_d.pk3` (Dutch), `base_i.pk3` (Italian), `base_j.pk3` (Japanese full dub, menus, `j00font`–`j16font` & subtitles).
 - **Russian & Community packs / fansubs:** `base_ru.pk3` (SoftClub Cheshire28 full Russian dub, menus, Cyrillic font & CP1251 subtitles), `pak5_russian.pk3` (Windows-1251 / UTF-8 Cyrillic subtitles + custom `gfx/fonts/` or `gfx/2d/fonts/` font loading), `pak5_polish.pk3`, Czech, Hungarian, Slovak, Croatian, Slovenian, Romanian (Windows-1250), Portuguese, Italian, Dutch, Turkish, Ukrainian, or any custom `.pk3` pack.
 - **Optional localized title artwork (`FRA/`, `DEU/`, `ESN/`):** `legalplate.tga` and `audio_video.tga` are also copied automatically when using `--include-loc` (and fall back cleanly to `INT/` if omitted).
 

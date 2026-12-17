@@ -15,6 +15,7 @@
 
 extern void UI_SetVitaCursor( qboolean show );
 extern int UI_VitaSelect( void );
+extern int UI_VitaLoadSave( void );
 extern float UI_GetWidthOffset( void );
 extern void CL_ResetInputTiming( void );
 extern void Vita_InstallFatalHandlers( void );
@@ -153,6 +154,7 @@ static VitaMenuCursor menuCursor;
 static int lastCursorMs;
 static int menuCursorVisible;
 static int touchDown;
+static int touchCursor;
 static int touchId = -1;
 static int crossMouse1;
 static int mouse1Held;
@@ -162,7 +164,7 @@ static void clear_menu_cursor_state( void ) {
 		queue( SE_KEY, K_MOUSE1, 0 );
 		mouse1Held = 0;
 	}
-	touchDown = 0;
+	touchDown = touchCursor = 0;
 	touchId = -1;
 	crossMouse1 = 0;
 	lastCursorMs = 0;
@@ -278,7 +280,11 @@ void IN_Frame( void ) {
 				queue( SE_KEY, navKeys[d], 1 );
 			}
 		}
-		if ( navMask && menuCursorVisible ) {
+		// Let ServiceEvents see the release at the original touch position.
+		// On the following frame Cross should load, not click the tap again.
+		int savePad = UI_VitaLoadSave() && !mouse1Held &&
+		              ( touchCursor || ( down & ( SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER | SCE_CTRL_TRIANGLE ) ) );
+		if ( ( navMask || savePad ) && menuCursorVisible ) {
 			menuCursorVisible = 0;
 			UI_SetVitaCursor( qfalse );
 		}
@@ -330,7 +336,7 @@ void IN_Frame( void ) {
 					menuCursorVisible = 1;
 					UI_SetVitaCursor( qtrue );
 				}
-				touchDown = 1;
+				touchDown = touchCursor = 1;
 			} else {
 				touchDown = 0;
 				if ( !menuCursor.initialized ) {
@@ -340,6 +346,7 @@ void IN_Frame( void ) {
 				int dx = 0, dy = 0;
 				if ( vita_cursor_step_stick( &menuCursor, pad.rx, pad.ry, dtMs,
 				                             vidW, vidH, minX, maxX, &dx, &dy ) ) {
+					touchCursor = 0;
 					if ( !menuCursorVisible ) {
 						CL_SetMousePos( (int)roundf( menuCursor.x ) - dx, (int)roundf( menuCursor.y ) - dy );
 						menuCursorVisible = 1;

@@ -341,6 +341,7 @@ void	CL_InitConsoleCommands( void );
 //
 void	SCR_Init( void );
 void	SCR_UpdateScreen( void );
+qboolean SCR_InUpdateScreen( void );
 void	SCR_DrawScreenField( void );
 void	UpdateStereoSide( stereoFrame_t stereoFrame );
 void	SCR_DrawDebugGraph( void );

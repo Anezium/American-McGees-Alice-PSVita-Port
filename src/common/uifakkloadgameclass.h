@@ -1,6 +1,9 @@
 #ifndef __UIFAKKLOADGAMECLASS_H__
 #define __UIFAKKLOADGAMECLASS_H__
 
+#ifdef ALICE_VITA
+#include "../../vita/save_slots.h"
+#endif
 #include "uilistctrl.h"
 
 class FAKKLoadGameItem : public UIListCtrlItem {
@@ -20,6 +23,14 @@ protected:
 	int m_selectedTab;
 	int m_page;
 	int m_lastNumItems;
+#ifdef ALICE_VITA
+	VitaSaveSlots m_slots;
+	void RequestDelete( Event *ev );
+	bool ConfirmingDelete();
+	void ClearSaveItems();
+#endif
+	int SelectedSlot() const { return 6 * m_page + m_selectedTab + 1; }
+	int RowForSlot( int slot );
 
 public:
 	CLASS_PROTOTYPE( UIFAKKLoadGameClass );

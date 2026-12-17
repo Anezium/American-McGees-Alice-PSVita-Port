@@ -1715,8 +1715,18 @@ void CL_SaveShot_f( void ) {
 
 	cls.takingScreenshot = qtrue;
 	UpdateStereoSide( STEREO_CENTER );
+#ifdef ALICE_VITA
+	// Native GXM resolves a scene into the displayed buffer on EndFrame/present;
+	// submit the clean 3D view before reading it back for the save thumbnail.
+	re.EndFrame( NULL, NULL );
+#endif
 	Cbuf_ExecuteText( EXEC_NOW, cmd );
 	cls.takingScreenshot = qfalse;
+#ifdef ALICE_VITA
+	if ( SCR_InUpdateScreen() ) {
+		re.BeginFrame( STEREO_CENTER );
+	}
+#endif
 }
 
 void CL_Dialog_f( void ) {

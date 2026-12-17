@@ -142,6 +142,12 @@ void UpdateStereoSide( stereoFrame_t stereoFrame ) {
 	UI_Update();
 }
 
+static int s_scr_recursive;
+
+qboolean SCR_InUpdateScreen( void ) {
+	return s_scr_recursive > 0 ? qtrue : qfalse;
+}
+
 /*
 ==================
 SCR_UpdateScreen
@@ -151,7 +157,6 @@ text to the screen.
 ==================
 */
 void SCR_UpdateScreen( void ) {
-	static int	recursive;
 	static int	belowframerate;
 	static int	belowlastplaytime = 10000;
 
@@ -161,10 +166,10 @@ void SCR_UpdateScreen( void ) {
 
 	CL_StartHunkUsers();
 
-	if ( ++recursive > 2 ) {
+	if ( ++s_scr_recursive > 2 ) {
 		Com_Error( ERR_FATAL, "SCR_UpdateScreen: recursively called" );
 	}
-	recursive = 1;
+	s_scr_recursive = 1;
 
 	// if running in stereo, we need to draw the frame twice
 	if ( cls.glconfig.stereoEnabled ) {
@@ -180,7 +185,7 @@ void SCR_UpdateScreen( void ) {
 		re.EndFrame( NULL, NULL );
 	}
 
-	recursive = 0;
+	s_scr_recursive = 0;
 
 	if ( fps->integer == 1 && cls.state == CA_ACTIVE ) {
 		if ( currentfps > TARGET_FRAMERATE * 1.1f ) {

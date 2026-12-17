@@ -115,6 +115,9 @@ host-check:
 	  $(HOST_CC) $(HOST_FLAGS) -std=c11 -I../src/qcommon $$src.c -lm -o $$out; \
 	  $$out; \
 	done
+	$(HOST_CXX) $(HOST_FLAGS) -std=c++11 save_slots_test.cpp -o $(BUILD)/host/save_slots_test
+	$(BUILD)/host/save_slots_test
+	python3 -B save_menu_test.py
 	$(HOST_CXX) $(HOST_FLAGS) -std=c++11 archive_test.cpp -o $(BUILD)/host/archive_test
 	$(BUILD)/host/archive_test
 	$(HOST_CXX) $(HOST_FLAGS) -std=c++11 event_owners_test.cpp -o $(BUILD)/host/event_owners_test

@@ -26,7 +26,39 @@ Event EV_FAKKLoadGame_SelectTab( "selecttab", EV_DEFAULT, "i", "tab", "Selects a
 
 Event EV_FAKKLoadGame_RefreshTab( "refreshtab", EV_DEFAULT, NULL, NULL, "Refresh info display for selected tab" );
 
+#ifdef ALICE_VITA
+static Event EV_FAKKLoadGame_RequestDelete( "requestdelete", EV_DEFAULT, NULL, NULL, "Confirm deletion of the selected save" );
+
+bool UIFAKKLoadGameClass::ConfirmingDelete() {
+	UIWidget *prompt = findSibling( str( "DeleteConfirm" ) );
+	return prompt && prompt->isEnabled() && prompt->IsVisible();
+}
+
+void UIFAKKLoadGameClass::RequestDelete( Event *ev ) {
+	if ( !RowForSlot( SelectedSlot() ) ) return;
+	Event prompt( "enablegroup" );
+	prompt.AddString( "delete_group" );
+	EnableGroup( &prompt );
+}
+
+void UIFAKKLoadGameClass::ClearSaveItems() {
+	// DeleteAllItems only releases the array of pointers.
+	for ( int i = 1; i <= getNumItems(); ++i ) delete GetItem( i );
+}
+#endif
+
+int UIFAKKLoadGameClass::RowForSlot( int slot ) {
+#ifdef ALICE_VITA
+	return m_slots.row( slot );
+#else
+	return slot <= getNumItems() ? slot : 0;
+#endif
+}
+
 UIFAKKLoadGameClass::~UIFAKKLoadGameClass() {
+#ifdef ALICE_VITA
+	ClearSaveItems();
+#endif
 }
 
 void UIFAKKLoadGameClass::setMaterial( UIReggedMaterial *shader ) {
@@ -83,10 +115,33 @@ int SaveDateToSeconds( const char *date ) {
 void UIFAKKLoadGameClass::SaveGame( Event *ev ) {
 	UIWidget *sibling;
 
+#ifdef ALICE_VITA
+	if ( !uii.IsPlayerAlive() || ConfirmingDelete() ) return;
+	int slot = SelectedSlot();
+	int row = RowForSlot( slot );
+	char name[MAX_QPATH], command[MAX_OSPATH];
+	if ( !VitaSaveSlots::nameForSave( slot, row ? GetItem( row )->getListItemString( 3 ).c_str() : NULL,
+	                                name, sizeof( name ) ) ) return;
+	Com_sprintf( command, sizeof( command ), "savegame \"%s\"", name );
+	savegame_result = SAVE_NOTINGAME;
+	Cbuf_ExecuteText( EXEC_NOW, command );
+#else
 	Cbuf_ExecuteText( EXEC_NOW, "savegame" );
+#endif
 	if ( savegame_result == SAVE_OK ) {
+#ifdef ALICE_VITA
+		// SetupFiles calls Vita_SaveBarrier. Let the worker finish while
+		// playing and refresh on the next menu open instead.
+		if ( row ) {
+			// Static maps cache by filename, which stays the same on overwrite.
+			uii.GetStaticMap( 6, "ui/load/bigdefault" );
+			uii.GetStaticMap( 7 + 2 * m_selectedTab, "ui/load/bigdefault" );
+		}
+		m_lastNumItems = getNumItems() + ( row ? 0 : 1 );
+#else
 		SetupFiles();
 		SelectLastGame();
+#endif
 		UI_ForceMenuOff( qtrue );
 		return;
 	}
@@ -107,6 +162,19 @@ void UIFAKKLoadGameClass::SaveGame( Event *ev ) {
 }
 
 int UIFAKKLoadGameClass::KeyEvent( int key, int time ) {
+#ifdef ALICE_VITA
+	if ( key == K_JOY13 || key == K_DEL ) {
+		RequestDelete( NULL );
+		return 1;
+	}
+	if ( key == K_ENTER ) {
+		if ( ConfirmingDelete() )
+			uii.Cbuf_AddText( "widgetcommand LoadSaveList removegame; widgetcommand LoadSaveList disablegroup delete_group\n" );
+		else
+			LoadGame( NULL );
+		return 1;
+	}
+#else
 	UIWidget *widget;
 
 	if ( key == K_DEL ) {
@@ -133,13 +201,14 @@ int UIFAKKLoadGameClass::KeyEvent( int key, int time ) {
 		return 1;
 	}
 
-	if ( key == K_JOY16 ) {
-		SaveGame( NULL );
+	if ( key == K_JOY13 ) {
+		uii.Cbuf_AddText( "widgetcommand LoadSaveList enablegroup delete_group \n" );
 		return 1;
 	}
 
-	if ( key == K_JOY13 ) {
-		uii.Cbuf_AddText( "widgetcommand LoadSaveList enablegroup delete_group \n" );
+#endif
+	if ( key == K_JOY16 ) {
+		SaveGame( NULL );
 		return 1;
 	}
 
@@ -191,6 +260,9 @@ void UIFAKKLoadGameClass::UpdateUIElement( void ) {
 	AddColumn( str( "Location" ), 0, (int)( width * 0.4f ), false, false );
 	AddColumn( str( "Elapased Time" ), 1, (int)( width * 0.2f ), true, false );
 	AddColumn( str( "Date & Time" ), 2, (int)( width * 0.4f ), true, false );
+#ifdef ALICE_VITA
+	AddColumn( str( "Filename" ), 3, 0, false, false );
+#endif
 	uWinMan.ActivateControl( this );
 	SetupFiles();
 }
@@ -208,6 +280,9 @@ UIFAKKLoadGameClass::UIFAKKLoadGameClass() {
 CLASS_DECLARATION( UIListCtrl, UIFAKKLoadGameClass, NULL ) {
 	{ &EV_UIListBase_ItemSelected, &UIFAKKLoadGameClass::SelectGame },
 	{ &EV_UIListBase_ItemDoubleClicked, &UIFAKKLoadGameClass::LoadGame },
+#ifdef ALICE_VITA
+	{ &EV_FAKKLoadGame_RequestDelete, &UIFAKKLoadGameClass::RequestDelete },
+#endif
 	{ &EV_FAKKLoadGame_RemoveGame, &UIFAKKLoadGameClass::RemoveGame },
 	{ &EV_FAKKLoadGame_LoadGame, &UIFAKKLoadGameClass::LoadGame },
 	{ &EV_FAKKLoadGame_SaveGame, &UIFAKKLoadGameClass::SaveGame },
@@ -220,10 +295,23 @@ CLASS_DECLARATION( UIListCtrl, UIFAKKLoadGameClass, NULL ) {
 	{ NULL, NULL }
 };
 void UIFAKKLoadGameClass::SelectLastGame( void ) {
+#ifdef ALICE_VITA
+	int newest = 1, latest = 0;
+	for ( int slot = 1; slot <= ( m_slots.lastPage() + 1 ) * 6; ++slot ) {
+		int row = RowForSlot( slot );
+		if ( row && GetItem( row )->getListItemValue( 2 ) >= latest ) {
+			latest = GetItem( row )->getListItemValue( 2 );
+			newest = slot;
+		}
+	}
+	m_page = ( newest - 1 ) / 6;
+	m_selectedTab = ( newest - 1 ) % 6;
+#else
 	if ( getNumItems() > 0 ) {
 		m_page = ( getNumItems() - 1 ) / 6;
 		m_selectedTab = ( getNumItems() - 1 ) % 6;
 	}
+#endif
 }
 
 FAKKLoadGameItem::FAKKLoadGameItem( str item0, str item1, str item2, str item3 ) {
@@ -401,10 +489,10 @@ void UIFAKKLoadGameClass::SelectGame( Event *ev ) {
 	}
 
 	for ( tab = 1; tab <= 6; tab++ ) {
-		index = first + tab;
+		index = RowForSlot( first + tab );
 		shotname = shotbase + tab;
 		buttonname = buttonbase + tab;
-		if ( getNumItems() <= 0 || index > getNumItems() ) {
+		if ( !index ) {
 			filename = "ui/load/bigDefault.tga";
 		} else {
 			str name = GetItem( index )->getListItemString( 3 );
@@ -432,7 +520,7 @@ void UIFAKKLoadGameClass::SelectGame( Event *ev ) {
 				( (UIFAKKLoadGameClass *)widget )->m_staticShaderName = filename;
 			}
 
-			if ( getNumItems() <= 0 || index > getNumItems() ) {
+			if ( !index ) {
 				mapstr = Loc_GetString( 44 );
 			} else {
 				mapstr = GetItem( index )->getListItemString( 0 );
@@ -448,7 +536,7 @@ void UIFAKKLoadGameClass::SelectGame( Event *ev ) {
 				}
 			}
 
-			if ( getNumItems() <= 0 || index > getNumItems() ) {
+			if ( !index ) {
 				datestr = "";
 			} else {
 				datestr = GetItem( index )->getListItemString( 2 );
@@ -475,11 +563,14 @@ void UIFAKKLoadGameClass::SelectGame( Event *ev ) {
 }
 
 void UIFAKKLoadGameClass::LoadGame( Event *ev ) {
+#ifdef ALICE_VITA
+	if ( ConfirmingDelete() ) return;
+#endif
 	char command[MAX_OSPATH];
 	int  index;
 
 	if ( getNumItems() ) {
-		index = m_selectedTab + 6 * m_page + 1;
+		index = RowForSlot( SelectedSlot() );
 		if ( ( index > 0 ) && ( index <= getNumItems() ) ) {
 			str name = GetItem( index )->getListItemString( 3 );
 
@@ -491,24 +582,33 @@ void UIFAKKLoadGameClass::LoadGame( Event *ev ) {
 }
 
 void UIFAKKLoadGameClass::SelectTab( int value ) {
+	if ( value < 0 || value >= 6 ) return;
+#ifdef ALICE_VITA
+	if ( ConfirmingDelete() ) {
+		Event cancel( "disablegroup" );
+		cancel.AddString( "delete_group" );
+		DisableGroup( &cancel );
+	}
+#endif
 	m_selectedTab = value;
 	SelectGame( NULL );
 }
 
 void UIFAKKLoadGameClass::NextPage( Event *ev ) {
-	int first;
-
-	first = 6 * m_page + 7;
-	if ( first <= getNumItems() ) {
+#ifdef ALICE_VITA
+	if ( m_page < m_slots.lastPage() ) {
+#else
+	if ( 6 * m_page + 7 <= getNumItems() ) {
+#endif
 		m_page++;
-		SelectGame( ev );
+		SelectTab( m_selectedTab );
 	}
 }
 
 void UIFAKKLoadGameClass::PrevPage( Event *ev ) {
 	if ( m_page > 0 ) {
 		m_page--;
-		SelectGame( ev );
+		SelectTab( m_selectedTab );
 	}
 }
 
@@ -524,6 +624,9 @@ void UIFAKKLoadGameClass::SetupFiles( void ) {
 	const char  *path;
 
 	path = Com_GetArchiveFileName( "*", SAVEGAME_SERVER_EXTENSION );
+#ifdef ALICE_VITA
+	ClearSaveItems();
+#endif
 	DeleteAllItems();
 	files = FS_ListFiles( path, "", &numFiles );
 
@@ -547,6 +650,10 @@ void UIFAKKLoadGameClass::SetupFiles( void ) {
 
 		save.mapName[sizeof( save.mapName ) - 1] = 0;
 		save.saveName[sizeof( save.saveName ) - 1] = 0;
+#ifdef ALICE_VITA
+		// Only plain archive names may be interpolated into console commands.
+		if ( !save.saveName[0] || strpbrk( save.saveName, "/\\:;\"\r\n" ) || strstr( save.saveName, ".." ) ) continue;
+#endif
 		if ( Q_stricmp( Com_GetArchiveFileName( save.saveName, SAVEGAME_SERVER_EXTENSION ), filename.c_str() ) ) {
 			continue;
 		}
@@ -560,7 +667,13 @@ void UIFAKKLoadGameClass::SetupFiles( void ) {
 	}
 
 	FS_FreeFileList( files );
+#ifdef ALICE_VITA
+	SortByColumn( 3 );
+	m_slots.rebuild( getNumItems(), [this]( int i ) { return GetItem( i )->getListItemString( 3 ); } );
+	if ( m_page > m_slots.lastPage() ) m_page = m_slots.lastPage();
+#else
 	SortByColumn( 2 );
+#endif
 	SelectGame( NULL );
 }
 
@@ -568,7 +681,7 @@ void UIFAKKLoadGameClass::RemoveGame( Event *ev ) {
 	int index;
 
 	if ( getNumItems() ) {
-		index = m_selectedTab + 6 * m_page + 1;
+		index = RowForSlot( SelectedSlot() );
 		if ( ( index > 0 ) && ( index <= getNumItems() ) ) {
 			str name = GetItem( index )->getListItemString( 3 );
 

@@ -21,6 +21,7 @@ FakkLoadGameClass
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.70
 	borderstyle		"NONE"
+	ordernumber		1
 	neverdraw
 }
 // BIG PREVIEW
@@ -49,7 +50,7 @@ Label
 }
 // LOAD SHOTS
 resource
-Button
+Label
 {
 	name			"LoadSaveShot1"
 	rect			12 69 128 90
@@ -190,12 +191,13 @@ Label
 resource
 Button
 {
+	allowactivate	false
 	name			"LoadSaveShot_alpha"
 	rect			12 69 128 90
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 //	staticshader	8 ui/load/maskA
-	stuffcommand	"widgetcommand LoadButton1 triggerwait\n"
+	stuffcommand	"widgetcommand LoadSaveList selecttab 1\n"
 	borderstyle		"NONE"
 	groupid			"lsd_group"
 	clicksound		"sound/ui/projector_long.wav"
@@ -203,29 +205,29 @@ Button
 resource
 Button
 {
+	allowactivate	false
 	name			"LoadButton1"
 	rect			23 159 32 32
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 	shader			ui/load/pushbtn_med
 	hovershader		ui/loadgame/pushbtn_med_lit
-	stuffcommand	"widgetcommand LoadButton1 triggerwait\n"
+	stuffcommand	"widgetcommand LoadSaveList selecttab 1\n"
 	borderstyle		"NONE"
 	groupid			"lsd_group"
 	clicksound		"sound/ui/projector_long.wav"
-	waitcommand		"widgetcommand LoadSaveList disablegroup delete_group" 0
-	waitcommand		"widgetcommand LoadSaveList selecttab 1" 350
 }
 // 2nd
 resource
 Button
 {
+	allowactivate	false
 	name			"LoadSaveShot2_alpha"
 	rect			157 65 128 90
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 //	staticshader	10 ui/load/maskB
-	stuffcommand	"widgetcommand LoadButton2 triggerwait\n"
+	stuffcommand	"widgetcommand LoadSaveList selecttab 2\n"
 	borderstyle		"NONE"
 	groupid			"lsd_group"
 	clicksound		"sound/ui/projector_long.wav"
@@ -233,29 +235,29 @@ Button
 resource
 Button
 {
+	allowactivate	false
 	name			"LoadButton2"
 	rect			247 154 32 32
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 	shader			ui/load/pushbtn_med
 	hovershader		ui/loadgame/pushbtn_med_lit
-	stuffcommand	"widgetcommand LoadButton2 triggerwait\n"
+	stuffcommand	"widgetcommand LoadSaveList selecttab 2\n"
 	borderstyle		"NONE"
 	groupid			"lsd_group"
 	clicksound		"sound/ui/projector_long.wav"
-	waitcommand		"widgetcommand LoadSaveList disablegroup delete_group" 0
-	waitcommand		"widgetcommand LoadSaveList selecttab 2" 350
 }
 // 3rd
 resource
 Button
 {
+	allowactivate	false
 	name			"LoadSaveShot3_alpha"
 	rect			17 193 128 90
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 //	staticshader	12 ui/load/maskC
-	stuffcommand	"widgetcommand LoadButton3 triggerwait\n"
+	stuffcommand	"widgetcommand LoadSaveList selecttab 3\n"
 	borderstyle		"NONE"
 	groupid			"lsd_group"
 	clicksound		"sound/ui/projector_long.wav"
@@ -263,29 +265,29 @@ Button
 resource
 Button
 {
+	allowactivate	false
 	name			"LoadButton3"
 	rect			21 282 32 32
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 	shader			ui/load/pushbtn_med
 	hovershader		ui/loadgame/pushbtn_med_lit
-	stuffcommand	"widgetcommand LoadButton3 triggerwait\n"
+	stuffcommand	"widgetcommand LoadSaveList selecttab 3\n"
 	borderstyle		"NONE"
 	groupid			"lsd_group"
 	clicksound		"sound/ui/projector_long.wav"
-	waitcommand		"widgetcommand LoadSaveList disablegroup delete_group" 0
-	waitcommand		"widgetcommand LoadSaveList selecttab 3" 350
 }
 // 4th
 resource
 Button
 {
+	allowactivate	false
 	name			"LoadSaveShot4_alpha"
 	rect			166 187 128 90
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 //	staticshader	14 ui/load/maskD
-	stuffcommand	"widgetcommand LoadButton4 triggerwait\n"
+	stuffcommand	"widgetcommand LoadSaveList selecttab 4\n"
 	borderstyle		"NONE"
 	groupid			"lsd_group"
 	clicksound		"sound/ui/projector_long.wav"
@@ -293,29 +295,29 @@ Button
 resource
 Button
 {
+	allowactivate	false
 	name			"LoadButton4"
 	rect			254 275 32 32
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 	shader			ui/load/pushbtn_med
 	hovershader		ui/loadgame/pushbtn_med_lit
-	stuffcommand	"widgetcommand LoadButton4 triggerwait\n"
+	stuffcommand	"widgetcommand LoadSaveList selecttab 4\n"
 	borderstyle		"NONE"
 	groupid			"lsd_group"
 	clicksound		"sound/ui/projector_long.wav"
-	waitcommand		"widgetcommand LoadSaveList disablegroup delete_group" 0
-	waitcommand		"widgetcommand LoadSaveList selecttab 4" 350
 }
 // 5th
 resource
 Button
 {
+	allowactivate	false
 	name			"LoadSaveShot5_alpha"
 	rect			21 314 128 90
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 //	staticshader	16 ui/load/maskE
-	stuffcommand	"widgetcommand LoadButton5 triggerwait\n"
+	stuffcommand	"widgetcommand LoadSaveList selecttab 5\n"
 	borderstyle		"NONE"
 	groupid			"lsd_group"
 	clicksound		"sound/ui/projector_long.wav"
@@ -323,29 +325,29 @@ Button
 resource
 Button
 {
+	allowactivate	false
 	name			"LoadButton5"
 	rect			27 404 32 32
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 	shader			ui/load/pushbtn_med
 	hovershader		ui/loadgame/pushbtn_med_lit
-	stuffcommand	"widgetcommand LoadButton5 triggerwait\n"
+	stuffcommand	"widgetcommand LoadSaveList selecttab 5\n"
 	borderstyle		"NONE"
 	groupid			"lsd_group"
 	clicksound		"sound/ui/projector_long.wav"
-	waitcommand		"widgetcommand LoadSaveList disablegroup delete_group" 0
-	waitcommand		"widgetcommand LoadSaveList selecttab 5" 350
 }
 // 6th
 resource
 Button
 {
+	allowactivate	false
 	name			"LoadSaveShot6_alpha"
 	rect			168 312 128 90
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 //	staticshader	18 ui/load/maskF
-	stuffcommand	"widgetcommand LoadButton6 triggerwait\n"
+	stuffcommand	"widgetcommand LoadSaveList selecttab 6\n"
 	borderstyle		"NONE"
 	groupid			"lsd_group"
 	clicksound		"sound/ui/projector_long.wav"
@@ -353,25 +355,26 @@ Button
 resource
 Button
 {
+	allowactivate	false
 	name			"LoadButton6"
 	rect			257 399 32 32
 	fgcolor			1.00 1.00 1.00 1.00
 	bgcolor			0.00 0.00 0.00 0.00
 	shader			ui/load/pushbtn_med
 	hovershader		ui/loadgame/pushbtn_med_lit
-	stuffcommand	"widgetcommand LoadButton6 triggerwait\n"
+	stuffcommand	"widgetcommand LoadSaveList selecttab 6\n"
 	borderstyle		"NONE"
 	groupid			"lsd_group"
 	clicksound		"sound/ui/projector_long.wav"
-	waitcommand		"widgetcommand LoadSaveList disablegroup delete_group" 0
-	waitcommand		"widgetcommand LoadSaveList selecttab 6" 350
 }
 // LOAD BUTTON (PlayStation Cross)
 resource
 Button
 {
+	allowactivate	false
 	title			"Load"
 	name			"LoadingButton"
+	stuffcommand	"widgetcommand LoadSaveList loadgame"
 	rect			300 400 100 35
 	fgcolor			0.199 0.043 0.043 1.00
 	bgcolor			0.00 0.00 0.00 0.00
@@ -384,7 +387,7 @@ Button
 	fontpos			35 8
 }
 resource
-Button
+Label
 {
 	name			"Default"
 	rect			305 405 24 24
@@ -392,15 +395,17 @@ Button
 	bgcolor			0.00 0.00 0.00 0.00
 	borderstyle		"NONE"
 	shader			"ui/vita/btn_cross"
-	allowactivate	false
+	noinput
 }
 
 // SAVE BUTTON (PlayStation Square)
 resource
 Button
 {
+	allowactivate	false
 	title			"Save"
 	name			"SaveButton"
+	stuffcommand	"widgetcommand LoadSaveList savegame"
 	rect			400 400 100 35
 	fgcolor			0.199 0.043 0.043 1.00
 	bgcolor			0.00 0.00 0.00 0.00
@@ -413,7 +418,7 @@ Button
 	fontpos			35 8
 }
 resource
-Button
+Label
 {
 	name			"Default"
 	rect			405 405 24 24
@@ -421,15 +426,17 @@ Button
 	bgcolor			0.00 0.00 0.00 0.00
 	borderstyle		"NONE"
 	shader			"ui/vita/btn_square"
-	allowactivate	false
+	noinput
 }
 
 // DELETE BUTTON (PlayStation Triangle)
 resource
 Button
 {
+	allowactivate	false
 	title			"Delete"
 	name			"DeleteButton"
+	stuffcommand	"widgetcommand LoadSaveList requestdelete"
 	rect			500 400 100 35
 	fgcolor			0.199 0.043 0.043 1.00
 	bgcolor			0.00 0.00 0.00 0.00
@@ -442,7 +449,7 @@ Button
 	fontpos			35 8
 }
 resource
-Button
+Label
 {
 	name			"Default"
 	rect			505 405 24 24
@@ -450,7 +457,7 @@ Button
 	bgcolor			0.00 0.00 0.00 0.00
 	borderstyle		"NONE"
 	shader			"ui/vita/btn_triangle"
-	allowactivate	false
+	noinput
 }
 
 resource
@@ -498,6 +505,7 @@ Label
 resource
 Button
 {
+	allowactivate	false
 	name			"DeleteYES"
 	rect			445 236 35 24
 	fgcolor			1.00 1.00 1.00 1.00
@@ -510,6 +518,7 @@ Button
 resource
 Button
 {
+	allowactivate	false
 	name			"DeleteNO"
 	rect			499 236 35 24
 	fgcolor			1.00 1.00 1.00 1.00
@@ -530,10 +539,43 @@ Label
 	shader			ui/load/disk_full
 	disable
 }
+// Page arrows painted below the Back button
+resource
+Button
+{
+	name			"PrevPage"
+	rect			110 435 40 22
+	bgcolor			0 0 0 0
+	borderstyle		"NONE"
+	allowactivate	false
+	stuffcommand	"widgetcommand LoadSaveList prevpage"
+}
+resource
+Label
+{
+	name			"PageNum"
+	rect			150 432 24 24
+	font			"asrafel"
+	fontjustify		center center
+	fgcolor			1 0.8 0.55 1
+	bgcolor			0 0 0 0
+	noinput
+}
+resource
+Button
+{
+	name			"NextPage"
+	rect			174 435 40 22
+	bgcolor			0 0 0 0
+	borderstyle		"NONE"
+	allowactivate	false
+	stuffcommand	"widgetcommand LoadSaveList nextpage"
+}
 // RETURN BUTTON (PlayStation Circle)
 resource
 Button
 {
+	allowactivate	false
 	title			"Back"
 	name			"Default"
 	rect			100 400 100 35
@@ -548,7 +590,7 @@ Button
 	stuffcommand	"popmenu"
 }
 resource
-Button
+Label
 {
 	name			"Default"
 	rect			105 405 24 24
@@ -556,6 +598,6 @@ Button
 	bgcolor			0.00 0.00 0.00 0.00
 	borderstyle		"NONE"
 	shader			"ui/vita/btn_circle"
-	allowactivate	false
+	noinput
 }
 end.

@@ -612,6 +612,11 @@ extern "C" int UI_VitaUpdateMenu( void ) {
 	       ( menu->m_name == "title" || menu->m_name == "main" );
 }
 
+extern "C" int UI_VitaLoadSave( void ) {
+	Menu *menu = menuManager.CurrentMenu();
+	return menu && menu->m_name == "loadsave";
+}
+
 extern "C" int UI_VitaGameOptions( void ) {
 	Menu *menu = menuManager.CurrentMenu();
 	return menu && menu->m_name == "controls" && active_group == "group_game";

@@ -8,8 +8,12 @@
 #include "snd_vita_preload.h"
 #include "music/player.h"
 
-enum { FRAMES = 512, SAMPLES = 32768 };
+enum { FRAMES = 512, SAMPLES = 32768, OUT_BUFFERS = 3 };
 static short ring[SAMPLES];
+// sceAudioOutOutput returns as soon as the buffer is accepted by DMA while the
+// hardware mixer is still reading it; triple-buffering prevents overwriting a
+// live DMA buffer (which caused periodic 512-frame / 93.75 Hz crackling).
+static short out_blocks[OUT_BUFFERS][FRAMES * 2] __attribute__((aligned(64)));
 static SceUID thread = -1, lock = -1;
 static int port = -1, cursor, running;
 static float gain = 1.0f;
@@ -386,11 +390,13 @@ void Vita_PreloadCues( const char *map ) {
 extern int g_bIsBigSuspended;
 
 static int output( SceSize size, void *arg ) {
-	short block[FRAMES * 2];
+	int slot = 0;
 	int wasSuspended = 0;
+	memset( out_blocks, 0, sizeof( out_blocks ) );
 	while ( __atomic_load_n( &running, __ATOMIC_ACQUIRE ) ) {
 		if ( __atomic_load_n( &g_bIsBigSuspended, __ATOMIC_ACQUIRE ) ) {
 			if ( !wasSuspended ) {
+				sceAudioOutOutput( port, NULL );
 				sceKernelLockMutex( lock, 1, NULL );
 				memset( ring, 0, sizeof( ring ) );
 				VitaDiscardWindow();
@@ -407,12 +413,13 @@ static int output( SceSize size, void *arg ) {
 			sceKernelUnlockMutex( lock, 1 );
 			wasSuspended = 0;
 		}
+		short *block = out_blocks[slot];
 		sceKernelLockMutex( lock, 1, NULL );
 		int pos = __atomic_load_n( &cursor, __ATOMIC_RELAXED );
 		VitaConsumeWindow( pos / 2, FRAMES );
 		// Clear consumed samples so a late mixer produces silence, not a loop.
-		memcpy( block, ring + pos, sizeof( block ) );
-		memset( ring + pos, 0, sizeof( block ) );
+		memcpy( block, ring + pos, sizeof( out_blocks[0] ) );
+		memset( ring + pos, 0, sizeof( out_blocks[0] ) );
 		__atomic_store_n( &cursor, (pos + FRAMES * 2) % SAMPLES, __ATOMIC_RELEASE );
 		if ( fadeDuration ) {
 			gain = 1.0f - (float)(Sys_Milliseconds() - fadeStart) / fadeDuration;
@@ -432,8 +439,11 @@ static int output( SceSize size, void *arg ) {
 			if ( !__atomic_load_n( &running, __ATOMIC_ACQUIRE ) )
 				break;
 			sceKernelDelayThread( 10000 );
+		} else {
+			slot = (slot + 1) % OUT_BUFFERS;
 		}
 	}
+	sceAudioOutOutput( port, NULL );
 	return 0;
 }
 

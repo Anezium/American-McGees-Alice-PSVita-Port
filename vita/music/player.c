@@ -26,8 +26,17 @@ typedef struct {
 static Track tracks[MAX_MUSIC_SONGS + 1];
 static Voice voices[2];
 static SceUID gate = -1;
-static int current = -1, movie, master;
+static int current = -1, movie, master, sfx_master;
 static unsigned rendered[2], peaks[2];
+
+static float unit_gain(float volume) {
+    return !(volume > 0) ? 0 : volume > 1 ? 1 : volume;
+}
+
+static void update_sfx_master(void) {
+    float gain = s_volume ? unit_gain(s_volume->value) : 1.0f;
+    __atomic_store_n(&sfx_master, (int)(gain * 32768), __ATOMIC_RELAXED);
+}
 
 static void acquire(void) { sceKernelLockMutex(gate, 1, NULL); }
 static void release(void) { sceKernelUnlockMutex(gate, 1); }
@@ -39,6 +48,7 @@ void VitaMusic_Init(void) {
     voices[0].song = voices[1].song = -1;
     movie = 0;
     master = 32768;
+    update_sfx_master();
     memset(rendered, 0, sizeof(rendered));
     memset(peaks, 0, sizeof(peaks));
 }
@@ -97,6 +107,7 @@ qboolean S_MILES_Preload_MP3File(const char *name) {
 qboolean S_MILES_Play_LoadedMP3(int loop) {
     Track *t = &tracks[MOVIE];
     if (gate < 0 || !t->data) return qfalse;
+    update_sfx_master();
     acquire();
     music_begin(&t->decoder, t->data, t->bytes, loop);
     movie = 1;
@@ -120,10 +131,6 @@ void MUSIC_StopChannel(int i) {
     acquire();
     stop_voice(i);
     release();
-}
-
-static float unit_gain(float volume) {
-    return !(volume > 0) ? 0 : volume > 1 ? 1 : volume;
 }
 
 void MUSIC_UpdateMusicVolumes(void) {
@@ -202,7 +209,7 @@ void VitaMusic_Mix(short *out, int frames) {
     acquire();
     if (movie) {
         Voice video = {MOVIE, 1, 1, 0};
-        mix_voice(&video, out, frames, 1);
+        mix_voice(&video, out, frames, __atomic_load_n(&sfx_master, __ATOMIC_RELAXED) / 32768.0f);
     } else {
         float volume = __atomic_load_n(&master, __ATOMIC_RELAXED) / 32768.0f;
         for (int i = 0; i < 2; ++i)
@@ -212,6 +219,7 @@ void VitaMusic_Mix(short *out, int frames) {
 }
 
 void VitaMusic_Update(void) {
+    update_sfx_master();
     S_QUAKE_Update();
     if (gate >= 0 && !movie) Music_Update();
 }

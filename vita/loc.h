@@ -2,6 +2,7 @@
 #define ALICE_VITA_LOC_H
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,52 +129,222 @@ static inline int vita_loc_is_valid_pk3_name( const char *name ) {
 	return 1;
 }
 
-// Fast central-directory sanity check so broken or zero-byte .pk3 files are skipped.
-static inline int vita_loc_validate_zip_file( const char *ospath ) {
+typedef enum {
+	VITA_ZIP_OK = 0,
+	VITA_ZIP_MISSING = 1,
+	VITA_ZIP_CORRUPT = 2,
+	VITA_ZIP_IO_ERROR = 3
+} VitaZipStatus;
+
+static inline uint16_t vita_loc_le16( const unsigned char *p ) {
+	return (uint16_t)( (uint16_t)p[0] | ( (uint16_t)p[1] << 8 ) );
+}
+
+static inline uint32_t vita_loc_le32( const unsigned char *p ) {
+	return (uint32_t)p[0] | ( (uint32_t)p[1] << 8 ) |
+	       ( (uint32_t)p[2] << 16 ) | ( (uint32_t)p[3] << 24 );
+}
+
+// Verify one central directory entry (46+ bytes at cd) against its 30-byte local file header,
+// matching src/qcommon/unzip.c's unzlocal_CheckCurrentFileCoherencyHeader() checks.
+static inline VitaZipStatus vita_loc_check_zip_entry_coherency( FILE *fp, const unsigned char *cd,
+                                                                size_t cd_rem, uint64_t byte_before,
+                                                                uint64_t eff_cd, size_t *out_step ) {
+	if ( cd_rem < 46u ) {
+		return VITA_ZIP_CORRUPT;
+	}
+	if ( cd[0] != 0x50 || cd[1] != 0x4b || cd[2] != 0x01 || cd[3] != 0x02 ) {
+		return VITA_ZIP_CORRUPT;
+	}
+	uint16_t cd_method = vita_loc_le16( cd + 10 );
+	uint32_t cd_comp = vita_loc_le32( cd + 20 );
+	uint16_t name_len = vita_loc_le16( cd + 28 );
+	uint16_t extra_len = vita_loc_le16( cd + 30 );
+	uint16_t comment_len = vita_loc_le16( cd + 32 );
+	uint32_t local_off = vita_loc_le32( cd + 42 );
+	size_t step = (size_t)46u + (size_t)name_len + (size_t)extra_len + (size_t)comment_len;
+	if ( name_len == 0 || step > cd_rem || ( cd_method != 0 && cd_method != 8 ) ) {
+		return VITA_ZIP_CORRUPT;
+	}
+	uint64_t eff_local = (uint64_t)local_off + byte_before;
+	if ( eff_local > eff_cd || eff_cd - eff_local < 30u ) {
+		return VITA_ZIP_CORRUPT;
+	}
+	unsigned char lh[30];
+	if ( fseek( fp, (long)eff_local, SEEK_SET ) != 0 ) {
+		return VITA_ZIP_IO_ERROR;
+	}
+	if ( fread( lh, 1, sizeof( lh ), fp ) != sizeof( lh ) ) {
+		return ferror( fp ) ? VITA_ZIP_IO_ERROR : VITA_ZIP_CORRUPT;
+	}
+	if ( lh[0] != 'P' || lh[1] != 'K' || lh[2] != 3 || lh[3] != 4 ) {
+		return VITA_ZIP_CORRUPT;
+	}
+	uint16_t lh_flags = vita_loc_le16( lh + 6 );
+	uint16_t lh_method = vita_loc_le16( lh + 8 );
+	uint16_t lh_name_len = vita_loc_le16( lh + 26 );
+	uint16_t lh_extra_len = vita_loc_le16( lh + 28 );
+	if ( lh_method != cd_method || lh_name_len != name_len ) {
+		return VITA_ZIP_CORRUPT;
+	}
+	if ( ( lh_flags & 8u ) == 0u ) {
+		// Compare CRC-32, compressed size, and uncompressed size (local +14..+25 vs central +16..+27).
+		if ( memcmp( lh + 14, cd + 16, 12 ) != 0 ) {
+			return VITA_ZIP_CORRUPT;
+		}
+	}
+	uint64_t data_span = (uint64_t)30u + (uint64_t)lh_name_len + (uint64_t)lh_extra_len + (uint64_t)cd_comp;
+	if ( data_span > eff_cd - eff_local ) {
+		return VITA_ZIP_CORRUPT;
+	}
+	if ( out_step ) {
+		*out_step = step;
+	}
+	return VITA_ZIP_OK;
+}
+
+// Internal ZIP checker matching src/qcommon/unzip.c (unzOpen + unzGoToFirstFile +
+// unzlocal_CheckCurrentFileCoherencyHeader). When check_all_entries is non-zero,
+// validates every central directory record and local header in the archive.
+static inline VitaZipStatus vita_loc_check_zip_file_ex( const char *ospath, int check_all_entries ) {
+	if ( !ospath || !ospath[0] ) {
+		return VITA_ZIP_CORRUPT;
+	}
+	errno = 0;
 	FILE *fp = fopen( ospath, "rb" );
 	if ( !fp ) {
-		return 0;
+		return ( errno == ENOENT ) ? VITA_ZIP_MISSING : VITA_ZIP_IO_ERROR;
 	}
 	if ( fseek( fp, 0, SEEK_END ) != 0 ) {
 		fclose( fp );
-		return 0;
+		return VITA_ZIP_IO_ERROR;
 	}
 	long size = ftell( fp );
+	if ( size < 0 ) {
+		fclose( fp );
+		return VITA_ZIP_IO_ERROR;
+	}
 	if ( size < 22 ) {
 		fclose( fp );
-		return 0;
+		return VITA_ZIP_CORRUPT;
 	}
-	unsigned char head[4];
-	if ( fseek( fp, 0, SEEK_SET ) != 0 || fread( head, 1, 4, fp ) != 4 ) {
-		fclose( fp );
-		return 0;
-	}
-	int head_ok = ( head[0] == 'P' && head[1] == 'K' &&
-	                ( ( head[2] == 3 && head[3] == 4 ) || ( head[2] == 5 && head[3] == 6 ) ) );
-	if ( !head_ok ) {
-		fclose( fp );
-		return 0;
-	}
-	long tail_len = size < 65557L ? size : 65557L;
-	unsigned char *buf = (unsigned char *)malloc( (size_t)tail_len );
+	// Match unzlocal_SearchCentralDir (uMaxBack = 0xffff, scanning backward from EOF).
+	long max_back = size < 0xffffL ? size : 0xffffL;
+	unsigned char *buf = (unsigned char *)malloc( (size_t)max_back );
 	if ( !buf ) {
 		fclose( fp );
-		return 0;
+		return VITA_ZIP_IO_ERROR;
 	}
-	int found = 0;
-	if ( fseek( fp, size - tail_len, SEEK_SET ) == 0 &&
-	     fread( buf, 1, (size_t)tail_len, fp ) == (size_t)tail_len ) {
-		for ( long i = tail_len - 22; i >= 0; i-- ) {
-			if ( buf[i] == 0x50 && buf[i + 1] == 0x4b &&
-			     buf[i + 2] == 0x05 && buf[i + 3] == 0x06 ) {
-				found = 1;
-				break;
-			}
+	long tail_start = size - max_back;
+	if ( fseek( fp, tail_start, SEEK_SET ) != 0 ) {
+		free( buf );
+		fclose( fp );
+		return VITA_ZIP_IO_ERROR;
+	}
+	if ( fread( buf, 1, (size_t)max_back, fp ) != (size_t)max_back ) {
+		int io_err = ferror( fp );
+		free( buf );
+		fclose( fp );
+		return io_err ? VITA_ZIP_IO_ERROR : VITA_ZIP_CORRUPT;
+	}
+	// Mirror unzlocal_SearchCentralDir: stop at the last PK\x05\x06 signature in the tail.
+	long eocd_pos = 0;
+	for ( long i = max_back - 4; i >= 0; i-- ) {
+		if ( buf[i] == 0x50 && buf[i + 1] == 0x4b &&
+		     buf[i + 2] == 0x05 && buf[i + 3] == 0x06 ) {
+			eocd_pos = tail_start + i;
+			break;
 		}
 	}
+	if ( eocd_pos == 0 || eocd_pos + 22L > size ) {
+		free( buf );
+		fclose( fp );
+		return VITA_ZIP_CORRUPT;
+	}
+	const unsigned char *eocd = buf + ( eocd_pos - tail_start );
+	uint16_t disk = vita_loc_le16( eocd + 4 );
+	uint16_t cd_disk = vita_loc_le16( eocd + 6 );
+	uint16_t entries_disk = vita_loc_le16( eocd + 8 );
+	uint16_t entries_total = vita_loc_le16( eocd + 10 );
+	uint32_t cd_size = vita_loc_le32( eocd + 12 );
+	uint32_t cd_offset = vita_loc_le32( eocd + 16 );
 	free( buf );
+
+	uint64_t cd_end = (uint64_t)cd_offset + (uint64_t)cd_size;
+	if ( disk != 0 || cd_disk != 0 ||
+	     entries_disk == 0 || entries_total != entries_disk ||
+	     cd_size < 46u || cd_end > (uint64_t)eocd_pos ) {
+		fclose( fp );
+		return VITA_ZIP_CORRUPT;
+	}
+	uint64_t byte_before = (uint64_t)eocd_pos - cd_end;
+	uint64_t eff_cd = (uint64_t)cd_offset + byte_before;
+
+	if ( !check_all_entries ) {
+		unsigned char cd[46];
+		if ( fseek( fp, (long)eff_cd, SEEK_SET ) != 0 ) {
+			fclose( fp );
+			return VITA_ZIP_IO_ERROR;
+		}
+		if ( fread( cd, 1, sizeof( cd ), fp ) != sizeof( cd ) ) {
+			int io_err = ferror( fp );
+			fclose( fp );
+			return io_err ? VITA_ZIP_IO_ERROR : VITA_ZIP_CORRUPT;
+		}
+		VitaZipStatus st = vita_loc_check_zip_entry_coherency( fp, cd, (size_t)cd_size, byte_before, eff_cd, NULL );
+		fclose( fp );
+		return st;
+	}
+
+	if ( cd_size > ( 8u << 20 ) ) {
+		fclose( fp );
+		return VITA_ZIP_IO_ERROR;
+	}
+	unsigned char *cd_buf = (unsigned char *)malloc( (size_t)cd_size );
+	if ( !cd_buf ) {
+		fclose( fp );
+		return VITA_ZIP_IO_ERROR;
+	}
+	if ( fseek( fp, (long)eff_cd, SEEK_SET ) != 0 ) {
+		free( cd_buf );
+		fclose( fp );
+		return VITA_ZIP_IO_ERROR;
+	}
+	if ( fread( cd_buf, 1, (size_t)cd_size, fp ) != (size_t)cd_size ) {
+		int io_err = ferror( fp );
+		free( cd_buf );
+		fclose( fp );
+		return io_err ? VITA_ZIP_IO_ERROR : VITA_ZIP_CORRUPT;
+	}
+	size_t pos = 0;
+	VitaZipStatus st = VITA_ZIP_OK;
+	for ( uint16_t i = 0; i < entries_total; i++ ) {
+		size_t step = 0;
+		st = vita_loc_check_zip_entry_coherency( fp, cd_buf + pos, (size_t)cd_size - pos,
+		                                         byte_before, eff_cd, &step );
+		if ( st != VITA_ZIP_OK ) {
+			break;
+		}
+		pos += step;
+	}
+	if ( st == VITA_ZIP_OK && pos != (size_t)cd_size ) {
+		st = VITA_ZIP_CORRUPT;
+	}
+	free( cd_buf );
 	fclose( fp );
-	return found;
+	return st;
+}
+
+static inline VitaZipStatus vita_loc_check_zip_file( const char *ospath ) {
+	return vita_loc_check_zip_file_ex( ospath, 0 );
+}
+
+static inline VitaZipStatus vita_loc_check_zip_all_entries( const char *ospath ) {
+	return vita_loc_check_zip_file_ex( ospath, 1 );
+}
+
+static inline int vita_loc_validate_zip_file( const char *ospath ) {
+	return vita_loc_check_zip_file( ospath ) == VITA_ZIP_OK;
 }
 
 static inline void vita_loc_titlecase_stem( const char *stem, char *out, size_t cap ) {
@@ -408,6 +579,100 @@ static inline void vita_loc_sort_packs( VitaLocPack *packs, int count ) {
 	if ( count > 1 ) {
 		qsort( packs, (size_t)count, sizeof( VitaLocPack ), vita_loc_pack_cmp );
 	}
+}
+
+static inline int vita_loc_has_sys_lang( const VitaLocPack *packs, int count, int sys_lang ) {
+	if ( !packs || count <= 0 || sys_lang < 0 || sys_lang >= 31 ) {
+		return 0;
+	}
+	unsigned int bit = VITA_SYS_BIT( sys_lang );
+	for ( int i = 0; i < count; i++ ) {
+		if ( packs[i].sys_lang_mask & bit ) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+typedef struct {
+	VitaZipStatus ( *check_zip )( const char *path );
+	int           ( *verify_staged )( const char *path );
+	int           ( *rename_file )( const char *oldpath, const char *newpath );
+	int           ( *remove_file )( const char *path );
+} VitaLocInstallOps;
+
+// Atomically install a bundled .pk3 pack into loc_dir if not already present and valid.
+// Preserves existing files on VITA_ZIP_OK or indeterminate VITA_ZIP_IO_ERROR.
+// On confirmed VITA_ZIP_CORRUPT, stages a recoverable .bak swap before publishing so
+// even VitaSDK's _rename_r (which unlinks target before sceIoRename) cannot lose data.
+// Returns 1 if newly installed, 0 if skipped or failed.
+static inline int vita_loc_install_pack_bytes_ex( const char *loc_dir, const char *filename,
+                                                  const unsigned char *data, size_t len,
+                                                  const VitaLocInstallOps *ops ) {
+	if ( !loc_dir || !loc_dir[0] || !vita_loc_is_valid_pk3_name( filename ) || !data || len < 22 ) {
+		return 0;
+	}
+	VitaZipStatus ( *check_fn )( const char * ) = ( ops && ops->check_zip ) ? ops->check_zip : vita_loc_check_zip_file;
+	int ( *verify_fn )( const char * ) = ops ? ops->verify_staged : NULL;
+	int ( *rename_fn )( const char *, const char * ) = ( ops && ops->rename_file ) ? ops->rename_file : rename;
+	int ( *remove_fn )( const char * ) = ( ops && ops->remove_file ) ? ops->remove_file : remove;
+
+	char dst_path[512];
+	char tmp_path[512];
+	char bak_path[512];
+	int dn = snprintf( dst_path, sizeof( dst_path ), "%s/%s", loc_dir, filename );
+	int tn = snprintf( tmp_path, sizeof( tmp_path ), "%s/.%s.tmp", loc_dir, filename );
+	int bn = snprintf( bak_path, sizeof( bak_path ), "%s/.%s.bak", loc_dir, filename );
+	if ( dn <= 0 || (size_t)dn >= sizeof( dst_path ) ||
+	     tn <= 0 || (size_t)tn >= sizeof( tmp_path ) ||
+	     bn <= 0 || (size_t)bn >= sizeof( bak_path ) ) {
+		return 0;
+	}
+	VitaZipStatus dst_status = check_fn( dst_path );
+	if ( dst_status == VITA_ZIP_OK || dst_status == VITA_ZIP_IO_ERROR ) {
+		return 0;
+	}
+	FILE *fp = fopen( tmp_path, "wb" );
+	if ( !fp ) {
+		return 0;
+	}
+	int write_ok = ( fwrite( data, 1, len, fp ) == len ) && ( fflush( fp ) == 0 ) && !ferror( fp );
+	if ( fclose( fp ) != 0 || !write_ok ) {
+		remove_fn( tmp_path );
+		return 0;
+	}
+	if ( check_fn( tmp_path ) != VITA_ZIP_OK ) {
+		remove_fn( tmp_path );
+		return 0;
+	}
+	if ( verify_fn && !verify_fn( tmp_path ) ) {
+		remove_fn( tmp_path );
+		return 0;
+	}
+	if ( dst_status == VITA_ZIP_CORRUPT ) {
+		remove_fn( bak_path );
+		if ( rename_fn( dst_path, bak_path ) != 0 ) {
+			remove_fn( tmp_path );
+			return 0;
+		}
+		if ( rename_fn( tmp_path, dst_path ) != 0 ) {
+			rename_fn( bak_path, dst_path );
+			remove_fn( tmp_path );
+			return 0;
+		}
+		remove_fn( bak_path );
+		return 1;
+	}
+	if ( rename_fn( tmp_path, dst_path ) != 0 ) {
+		remove_fn( tmp_path );
+		return 0;
+	}
+	return 1;
+}
+
+static inline int vita_loc_install_pack_bytes( const char *loc_dir, const char *filename,
+                                               const unsigned char *data, size_t len ) {
+	return vita_loc_install_pack_bytes_ex( loc_dir, filename, data, len, NULL );
 }
 
 // Resolve choice ("auto", "english", "int", exact/ci filename, or shorthand like "fra"/"japanese"/"russian")

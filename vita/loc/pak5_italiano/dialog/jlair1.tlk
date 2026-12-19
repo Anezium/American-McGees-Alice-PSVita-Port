@@ -1,0 +1,87 @@
+TALK
+
+
+// ALICE JLAIR DIALOG
+
+"sound/character/alice/vo/alcz4001.wav"
+Gatto, sta parlando come se fossi qui per spassarmela. Come se stessi girovagando in cerca di un pò di divertimento. L'oracolo è un vero idiota!
+"sound/character/alice/vo/alcz4002.wav"
+Sei TU? Che creatura bizzarra! Stai cominciando a piacermi!
+"sound/character/alice/vo/alcz4003.wav"
+Purtroppo, non possiedo ancora l'ultimo pezzo del Bastone. Senza il suo occhio, come sarebbe possibile farlo? 
+"sound/character/alice/vo/alcz4004.wav"
+A che mi servi? Ho pensato di attaccare quella feroce creatura; ma non sono più tanto sicura che questa sia la mia battaglia!
+"sound/character/alice/vo/alcz4005.wav"
+Salvarmi? Dalla morte? Tutto qui? E' questo il motivo per cui sono venuta in questo posto? Io non ho paura di morire! Ci sono stati dei momenti nella mia vita, in cui, ho desiderato che per me arrivasse la morte.
+"sound/character/alice/vo/alcz4006.wav"
+E di cosa allora? Esiste un destino peggiore della morte? Io non sono stupida. Non farmi cominciare a pensare, che invece tu lo sia.
+"sound/character/alice/vo/alcz4007.wav"
+I sentimenti che ho provato...ora comincio a capire... IO ho distrutto questo mondo; e solo IO posso ripararlo.
+
+// CATERPILLAR JLAIR DIALOG
+
+"sound/character/caterpillar/vo/cpl010.wav"
+E'arrivato il momento di agire. Non devi sprecare tempo prezioso. Non inventare scuse inutili, e non tollerare ritardi.
+"sound/character/caterpillar/vo/cpl011.wav"
+Che io ti piaccia oppure no, devi credermi: il Jabberwock deve essere eliminato al più presto. Spalanca i cancelli ed affronta la Regina.
+"sound/character/caterpillar/vo/cpl012.wav"
+Non lo so. Ma devi assolutamente farlo. La situazione è urgente.
+"sound/character/caterpillar/vo/cpl013.wav"
+Non c'è nessun'altro che possa farlo, Alice. Soltanto tu puoi salvare te stessa.   
+"sound/character/caterpillar/vo/cpl014.wav"
+Non parlo della morte.
+"sound/character/caterpillar/vo/cpl015.wav"
+Pensa quello che vuoi. Ma sappi questo: dopo l'incendio, Tu sei fuggita dal tuo mondo perchè non riuscivi a sopportare l'idea di aver perso i tuoi cari. Quando hai risposto alla chiamata del Coniglio, hai cominciato ad uscire fuori dalla tua tragica situazione. Continua su questa strada, Alice. Salva te stessa, e così facendo,non solo salverai Wonderland, ma anche tutti noi.
+"sound/character/caterpillar/vo/cpl016.wav"
+Allora vai, Alice. Il Jabberwock ti sta aspettando. Con il Grifone come compagno, hai motivo di sperare nella vittoria. Egli è il più potente fra tutti noi.
+
+// GRYPHON JLAIR DIALOG
+
+"sound/character/gryphon/vo/gry007.wav"
+Alice, recluta quanti più alleati puoi! Noi abbiamo bisogno di tutti loro. Ritornerò con dei rinforzi. Fatti coraggio...
+
+// JABBERWOCK JLAIR DIALOG
+
+"sound/character/jabberwock/vo/jbwk001.wav"
+Mi hai fatto aspettare parecchio, Alice. Non hai mai sentito dire che la puntualità è una virtù?
+"sound/character/jabberwock/vo/jbwk002.wav"
+Sei abituata ad essere sempre in ritardo, non è vero? Le ore se ne volano via mentre, stupidamente, sogni ad occhi aperti o ti abbellisci per vanità; scommetto che ti resta pochissimo tempo per fare altre cose!
+"sound/character/jabberwock/vo/jbwk003.wav"
+I tuoi familiari si aspettavano che tu andassi da loro, non è vero? Probabilmente hanno pensato che avresti potuto avvertirli del pericolo... dal momento che ti trovavi vicina al luogo dove ebbe origine l'incendio. Ma hanno aspettato invano, tu non andasti da loro ed essi morirono con questo pensiero.
+"sound/character/jabberwock/vo/jbwk004.wav"
+Tu! Bambina egoista, bastarda ed anormale!!! Tu sentisti l'odore del fumo. Ma eri nel mondo dei sogni, a sorseggiare un tè con i tuoi amici. Non potevi essere disturbata. La tua stanza fu protetta e risparmiata dal fuoco--mentre il resto della tua famiglia, che si trovava al piano superiore, arrostì in un inferno d'inimmaginabile orrore. 
+
+// CSB JLAIR DIALOG
+
+"sound/character/cheshire_cat/vo/catz318.wav"
+Affronta ciò che ti spaventa o che ti offende. I discorsi avventati o offensivi non dovrebbero mai essere presi in considerazione.
+"sound/character/cheshire_cat/vo/catz319.wav"
+Il Grifone è un alleato ideale. Probabilmente si sarà appena ritirato per schiacciare un pisolino.
+"sound/character/cheshire_cat/vo/catz320.wav"
+Il guardiano della Regina abbandona raramente il suo lurido covo.
+
+
+// CAT IDLE DIALOG
+
+"sound/character/cheshire_cat/vo/cat037.wav"
+Ogni avventura richiede un primo passo. Banale, ma vero, pure qui.
+"sound/character/cheshire_cat/vo/cat038.wav"
+Quando l'eccezionale si trasforma in bizzarro, il buon senso diviene inutile.
+"sound/character/cheshire_cat/vo/cat039.wav"
+Ciò che si cerca molto spesso si trova... se lo si cerca veramente.
+"sound/character/cheshire_cat/vo/cat040.wav"
+Solo alcuni trovano la strada; certi non la riconoscono mentre la percorrono; altri invece non la vogliono percorrere.  
+"sound/character/cheshire_cat/vo/cat041.wav"
+C'è un termine poco gradevole per definire quelli che fanno le cose nel modo più difficile.
+"sound/character/cheshire_cat/vo/cat042.wav"
+Gli ignoranti dovrebbero colmare le proprie lacune, o morire. 
+"sound/character/cheshire_cat/vo/cat043.wav"
+Per le guardie reali di questo reame, noi tutti siamo carne da macello.
+"sound/character/cheshire_cat/vo/cat044.wav"
+Solo uno sciocco può credere che la sofferenza sia la giusta ricompensa per coloro che sono differenti. 
+"sound/character/cheshire_cat/vo/cat045.wav"
+Solo un selvaggio considera la resistenza al dolore come metro di misura del valore.
+"sound/character/cheshire_cat/vo/cat046.wav"
+Solo un folle pone sullo stesso piano la sofferenza e il successo. 
+"sound/character/cheshire_cat/vo/cat047.wav"
+Fatti coraggio, per sentirti meglio pensa che al Rutledge hai passato momenti peggiori di questo! 

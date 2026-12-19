@@ -1,0 +1,106 @@
+TALK
+
+// ALICE WFOREST DIALOG
+
+"sound/character/alice/vo/alcz2031.wav"
+Io possiedo solo uno dei pezzi del Bastone Occhio. Dove si trovano gli altri?
+"sound/character/alice/vo/alcz2032.wav"
+Trovo queste oscure allusioni agli scacchi eleganti; ma sono preoccupata per il fatto che, quest'oracolo senza un nome, sia a conoscenza delle mie faccende più di quanto io stessa lo sia.
+"sound/character/alice/vo/alcz4001.wav"
+Gatto, sta parlando come se fossi qui per spassarmela. Come se stessi girovagando in cerca di un pò di divertimento. L'oracolo è un vero idiota!
+"sound/character/alice/vo/alcz4002.wav"
+Sei TU? Che creatura bizzarra! Stai cominciando a piacermi!
+"sound/character/alice/vo/alcz4003.wav"
+Purtroppo, non possiedo ancora l'ultimo pezzo del Bastone. Senza il suo occhio, come sarebbe possibile farlo?  
+"sound/character/alice/vo/alcz4004.wav"
+A che mi servi? Ho pensato di attaccare quella feroce creatura; ma non sono più tanto sicura che questa sia la mia battaglia!
+"sound/character/alice/vo/alcz4005.wav"
+Salvarmi? Dalla morte? Tutto qui? E' questo il motivo per cui sono venuta in questo posto? Io non ho paura di morire! Ci sono stati dei momenti nella mia vita, in cui, ho desiderato che per me arrivasse la morte.
+"sound/character/alice/vo/alcz4006.wav"
+E di cosa allora? Esiste un destino peggiore della morte? Io non sono stupida. Non farmi cominciare a pensare, che invece tu lo sia.
+"sound/character/alice/vo/alcz4007.wav"
+I sentimenti che ho provato...ora comincio a capire... IO ho distrutto questo mondo; e solo IO posso ripararlo.
+
+// CATERPILLAR WFOREST DIALOG
+
+"sound/character/caterpillar/vo/cpl007.wav"
+Distruggere il palazzo, colmo di malignità, è l'audace compito che attende la nobile Alice.
+"sound/character/caterpillar/vo/cpl008.wav"
+Uno scontro finale con la Regina Rossa sarà possibile solo dopo che tu avrai distrutto la sua sentinella--il vile, ferocissimo, e vendicativo Jabberwock. Senza il Bastone che porta il suo nome, sconfiggerlo sarà impossibile così come sperare di sopravvivere.
+"sound/character/caterpillar/vo/cpl009.wav"
+Sparpagliati in ogni parte di questo mondo. Quando saranno tutti in mano tua, potrai dare scaccomatto alla Regina. Il distretto reale potrebbe essere un buon posto per iniziare la tua ricerca. 
+"sound/character/caterpillar/vo/cpl010.wav"
+E'arrivato il momento di agire. Non devi sprecare tempo prezioso. Non inventare scuse inutili, e non tollerare ritardi.
+"sound/character/caterpillar/vo/cpl011.wav"
+Che io ti piaccia oppure no, devi credermi: il Jabberwock deve essere eliminato al più presto. Spalanca i cancelli ed affronta la Regina.
+"sound/character/caterpillar/vo/cpl012.wav"
+Non lo so. Ma devi assolutamente farlo. La situazione è urgente.
+"sound/character/caterpillar/vo/cpl013.wav"
+Non c'è nessun'altro che possa farlo, Alice. Soltanto tu puoi salvare te stessa. 
+"sound/character/caterpillar/vo/cpl014.wav"
+Non parlo della morte.
+"sound/character/caterpillar/vo/cpl015.wav"
+Pensa quello che vuoi. Ma sappi questo: dopo l'incendio, Tu sei fuggita dal tuo mondo perchè non riuscivi a sopportare l'idea di aver perso i tuoi cari. Quando hai risposto alla chiamata del Coniglio, hai cominciato ad uscire fuori dalla tua tragica situazione. Continua su questa strada, Alice. Salva te stessa, e così facendo,non solo salverai Wonderland, ma anche tutti noi.
+"sound/character/caterpillar/vo/cpl016.wav"
+Allora vai, Alice. Il Jabberwock ti sta aspettando. Con il Grifone come compagno, hai motivo di sperare nella vittoria. Egli è il più potente fra tutti noi.
+
+// ALICE CAT WFOREST DIALOG
+
+"sound/character/alice/vo/alcz2033.wav"
+Un tale ordine in mezzo al caos mi confonde e mi disorienta.
+
+// CSB WFOREST DIALOG
+
+"sound/character/cheshire_cat/vo/catz222.wav"
+Le dimensioni di questa regione desolata sono sconosciute a tutti tranne che ai suoi abitanti. E'solo uno il sentiero che ti condurrà alla tua meta.
+"sound/character/cheshire_cat/vo/catz223.wav"
+Gli elogi e le lusinghe, spesso, spingono chi ne è oggetto a commettere azioni avventate. Cerca sempre di capire, quale possa essere il loro vero scopo.
+"sound/character/cheshire_cat/vo/catz224.wav"
+Dal momento che conosci le mosse, giocheresti bene tenendo i Bianchi. Loro, muovono per primi.
+"sound/character/cheshire_cat/vo/catz225.wav"
+I gatti non possono vedere i colori, lo sai. Perciò i caleidoscopi non ci interessano per niente.
+"sound/character/cheshire_cat/vo/catz226.wav"
+La regolarità di questa superficie maschera la pericolosità di alcuni pezzi.
+"sound/character/cheshire_cat/vo/catz317.wav"
+Questi boschi mi sono familiari. La voce dallo strapiombo, ricordi? Chissà se l'oracolo avrà già tagliato la corda.
+
+
+// CAT WFOREST CINEMATIC DIALOG
+
+"sound/character/cheshire_cat/vo/catz221.wav"
+Il Bastone Occhio del Jabberwock è incomparabilmente potente. Ma i pezzi che lo compongono, presi singolarmente, non valgono un fico secco. 
+"sound/character/cheshire_cat/vo/cat016.wav"
+Uno schioppo nelle mani di un idiota, è come una catastrofe in procinto di accadere. Tu non sei una stupida, ma fai comunque molta attenzione.
+
+
+// CAT IDLE DIALOG
+
+"sound/character/cheshire_cat/vo/cat037.wav"
+Ogni avventura richiede un primo passo. Banale, ma vero, pure qui.
+"sound/character/cheshire_cat/vo/cat038.wav"
+Quando l'eccezionale si trasforma in bizzarro, il buon senso diviene inutile.
+"sound/character/cheshire_cat/vo/cat039.wav"
+Ciò che si cerca molto spesso si trova... se lo si cerca veramente.
+"sound/character/cheshire_cat/vo/cat040.wav"
+Solo alcuni trovano la strada; certi non la riconoscono mentre la percorrono; altri invece non la vogliono percorrere.  
+"sound/character/cheshire_cat/vo/cat041.wav"
+C'è un termine poco gradevole per definire quelli che fanno le cose nel modo più difficile.
+"sound/character/cheshire_cat/vo/cat042.wav"
+Gli ignoranti dovrebbero colmare le proprie lacune, o morire.  
+"sound/character/cheshire_cat/vo/cat043.wav"
+Per le guardie reali di questo reame, noi tutti siamo carne da macello.
+"sound/character/cheshire_cat/vo/cat044.wav"
+Solo uno sciocco può credere che la sofferenza sia la giusta ricompensa per coloro che sono differenti. 
+"sound/character/cheshire_cat/vo/cat045.wav"
+Solo un selvaggio considera la resistenza al dolore come metro di misura del valore.
+"sound/character/cheshire_cat/vo/cat046.wav"
+Solo un folle pone sullo stesso piano la sofferenza e il successo.
+"sound/character/cheshire_cat/vo/cat047.wav"
+Fatti coraggio, per sentirti meglio pensa che al Rutledge hai passato momenti peggiori di questo! 
+
+
+
+// GRYPHON MEMORY DIALOG
+
+"sound/character/gryphon/vo/gry006a.wav"
+...solo il Bastone Occhio del Jabberwock può riuscire ad infrangere questa barriera...

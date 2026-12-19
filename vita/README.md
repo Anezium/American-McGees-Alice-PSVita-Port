@@ -31,7 +31,14 @@ that folder private and back it up before updating. Optional official or communi
 language/dub/fansub packs (`base_f.pk3`, `base_g.pk3`, `base_s.pk3`, `base_d.pk3`,
 `base_i.pk3`, `base_j.pk3`, `base_ru.pk3`, `pak5_russian.pk3`, `pak5_polish.pk3`, etc.) placed in
 `ux0:data/Alice1/base/loc/` are auto-discovered and selectable in **Options → Game → Language**
-(`vita_lang`, defaulting to `auto` based on PS Vita system language). The hardware test
+(`vita_lang`, defaulting to `auto` based on PS Vita system language).
+
+Italian subtitles (`pak5_italiano.pk3`, 43 text `dialog/*.tlk` files by **Doppiapunta & Micartu**
+/ **I Figli di Gaucci Productions**, archived on
+[OldGamesItalia](https://www.oldgamesitalia.net/traduzioni/american-mcgees-alice)) are bundled
+inside `pak9_vita_ui.pk3` (`vita_bundled/pak5_italiano.pk3`) and automatically installed to
+`ux0:data/Alice1/base/loc/pak5_italiano.pk3` on startup when no Italian language pack is already
+present. Existing custom Italian packs are never overwritten. The hardware test
 executable in `build/hardware` is only for a controlled benchmark.
 
 The normal startup requests **444 MHz ARM, 222 MHz bus, 222 MHz GPU and
@@ -112,7 +119,7 @@ parity test or an FPS measurement. The normal VPK has no automatic exit.
 
 ## What is built
 
-- `build/AmericanMcGeesAlice.vpk` (also copied to `build/gxm.vpk`, Title ID `ALICE1001`, `APP_VER=02.00`, `ATTRIBUTE2=12`): native GXM engine. `build/native/game.elf`
+- `build/AmericanMcGeesAlice.vpk` (also copied to `build/gxm.vpk`, Title ID `ALICE1001`, `APP_VER=02.04`, `ATTRIBUTE2=12`): native GXM engine. `build/native/game.elf`
   and `game.map` in the same native directory provide symbols and link evidence.
   The target checks `sceGxmDraw` and rejects GL and runtime compiler linkage.
 - `build/engine.vpk` (`ALDCP0001`): engine, server, both game modules and

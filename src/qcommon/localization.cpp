@@ -2,6 +2,7 @@
 #include "qcommon.h"
 #ifdef ALICE_VITA
 #include "loc.h"
+#include "loc_archive.h"
 #endif
 
 #define MAX_LOCALIZED_STRINGS	45
@@ -63,14 +64,56 @@ void Loc_ScanPacks( const char *basepath ) {
 		}
 		char fullPath[MAX_OSPATH];
 		Com_sprintf( fullPath, sizeof( fullPath ), "%s/%s", locDir, files[i] );
-		if ( !vita_loc_validate_zip_file( fullPath ) ) {
-			Com_Printf( "VITA: skipping invalid language pack %s\n", files[i] );
+		VitaZipStatus zst = ( pack.sys_lang_mask & VITA_SYS_BIT( VITA_SYS_LANG_ITALIAN ) )
+		    ? vita_loc_check_zip_all_entries( fullPath )
+		    : vita_loc_check_zip_file( fullPath );
+		if ( zst != VITA_ZIP_OK ) {
+			Com_Printf( "VITA: skipping %s language pack %s\n",
+			            zst == VITA_ZIP_IO_ERROR ? "unreadable" : "invalid", files[i] );
 			continue;
 		}
 		s_vitaPacks[s_vitaPackCount++] = pack;
 	}
 	Sys_FreeFileList( files );
 	vita_loc_sort_packs( s_vitaPacks, s_vitaPackCount );
+}
+
+qboolean Loc_InstallBundledPacks( const char *basepath ) {
+	if ( !basepath || !basepath[0] ) {
+		return qfalse;
+	}
+	if ( vita_loc_has_sys_lang( s_vitaPacks, s_vitaPackCount, VITA_SYS_LANG_ITALIAN ) ) {
+		return qfalse;
+	}
+	char locDir[MAX_OSPATH];
+	int n = snprintf( locDir, sizeof( locDir ), "%s/%s/loc", basepath, BASEGAME );
+	if ( n <= 0 || (size_t)n >= sizeof( locDir ) ) {
+		return qfalse;
+	}
+	size_t len = 0;
+	unsigned char *buf = vita_loc_read_zip_member(
+	    "app0:base/pak9_vita_ui.pk3", "vita_bundled/pak5_italiano.pk3", &len );
+	if ( !buf || len < 22 ) {
+		free( buf );
+		Com_Printf( "VITA: bundled Italian subtitles unavailable or failed CRC check\n" );
+		return qfalse;
+	}
+	Sys_Mkdir( locDir );
+	VitaLocInstallOps ops;
+	memset( &ops, 0, sizeof( ops ) );
+	ops.check_zip = vita_loc_check_zip_all_entries;
+	ops.verify_staged = vita_loc_verify_italian_archive;
+	int installed = vita_loc_install_pack_bytes_ex(
+	    locDir, "pak5_italiano.pk3", buf, len, &ops );
+	free( buf );
+	if ( installed ) {
+		Com_Printf( "VITA: installed bundled Italian subtitles (%u bytes) to %s/pak5_italiano.pk3\n",
+		            (unsigned)len, locDir );
+		return qtrue;
+	}
+	Com_Printf( "VITA: skipped or failed installing bundled Italian subtitles to %s/pak5_italiano.pk3\n",
+	            locDir );
+	return qfalse;
 }
 
 int Loc_GetPackCount( void ) {

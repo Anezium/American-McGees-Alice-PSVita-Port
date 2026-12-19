@@ -46,7 +46,7 @@ profile applies inside the UI archive, with up to 128 entries.
 * `sce_sys/livearea/contents/bg.png` (840 × 500)
 * `sce_sys/livearea/contents/startup.png` (350 × 166)
 * `sce_sys/livearea/contents/template.xml` referencing both images and psla:eboot
-* `base/pak9_vita_ui.pk3` containing the four localized controls menus and Vita shader
+* `base/pak9_vita_ui.pk3` containing the four localized controls menus, Vita shader, and bundled Italian subtitles (`vita_bundled/pak5_italiano.pk3`, auto-extracted to `ux0:data/Alice1/base/loc/pak5_italiano.pk3` at runtime when absent)
 * `sce_sys/param.sfo` with TITLE_ID ALICE1001, ATTRIBUTE2 12 and matching APP_VER
 * `eboot.bin` with SELF magic and different content from the running version
 

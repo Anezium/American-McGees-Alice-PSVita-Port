@@ -1,0 +1,185 @@
+TALK
+
+// WHITE RABBIT GVILLAGE DIALOG
+
+"sound/character/white_rabbit/vo/rbt000.wav"
+Ti prego Alice non gingillarti. Siamo davvero in ritardo!
+
+// ALICE CAT GVILLAGE DIALOG
+
+"sound/character/alice/vo/alcz1001.wav"
+Sei diventato proprio un gatto rognoso, ma comunque mi conforta rivedere il tuo ghigno.
+"sound/character/alice/vo/alcz1002.wav"
+Wonderland è diventato parecchio strano. Com'è possibile trovare la strada?
+"sound/character/alice/vo/alcz1010.wav"
+E se non lo sono, c'è più di un metodo per scuoiare un gatto, se mi perdoni l'espressione.
+
+// CSB GVILLAGE DIALOG
+
+"sound/character/cheshire_cat/vo/catz102.wav"
+Sapere dove si sta andando è preferibile al perdersi, chiedi. Il Coniglio conosce un paio di cose. E Io stesso, non ho bisogno di una banderuola per sapere in quale direzione il vento soffi.
+"sound/character/cheshire_cat/vo/catz103.wav"
+Lascia che sia la necessità a guidare il tuo comportamento. Reprimi il tuo istinto di comandare.Segui il Coniglio.
+"sound/character/cheshire_cat/vo/cat027.wav"
+La Meta-Essenza è la forza vitale di Wonderland; quella dei tuoi nemici è particolarmente potente. Accumulane più che puoi. Usala con saggezza. 
+"sound/character/cheshire_cat/vo/cat037.wav"
+Ogni avventura richiede un primo passo. Banale, ma vero, pure qui.
+
+
+// CAT GVILLAGE CINEMATIC DIALOG
+
+"sound/character/cheshire_cat/vo/catz101.wav"
+E tu non hai cambiato atteggiamento. Ancora curiosa, e disposta a imparare, spero.
+"sound/character/cheshire_cat/vo/catz106.wav"
+Le Porte hanno serrature, le serrature hanno bisogno di chiavi, che tu non hai. Speriamo che le Porte siano aperte.
+"sound/character/cheshire_cat/vo/catz107.wav"
+Una metafora molto sgradevole. Per favore evitala in futuro.
+
+// TORCH GNOME1 GVILLAGE DIALOG
+
+"sound/character/gnome/torch/vo/gt1001.wav"
+La nostra terra è distrutta; il nostro spirito annientato.
+"sound/character/gnome/torch/vo/gt1002.wav"
+Schiavitù e felicità non dimorano nella stessa casa.
+
+// TORCH GNOME2 GVILLAGE DIALOG
+
+"sound/character/gnome/torch/vo/gt2001.wav"
+Non creare problemi, straniera. Gli emissari della Regina Rossa sono spietati.
+"sound/character/gnome/torch/vo/gt2002.wav"
+Sfidarla è inutile. Mentre la Regina regna, solo la morte può liberarci da questa sofferenza.
+
+
+// TORCH GNOME3 GVILLAGE DIALOG
+
+"sound/character/gnome/torch/vo/gt3001.wav"
+La verità ti ridurrebbe ad una bimba piagnucolante...Sei tu la salvatrice di cui il Coniglio ci ha parlato per tutto questo tempo?
+"sound/character/gnome/torch/vo/gt3002.wav"
+Richiede una vera e propria torsione. Tu hai bisogno di piegarti sul fianco, non in avanti. Se sapessi come, mi rimpicciolirei torcendomi su di un fianco pure io.
+"sound/character/gnome/torch/vo/gt3003.wav"
+La Fortezza delle Porte possiede tali segreti. Ma ci vorrà qualcosa di più che desiderarlo per poter entrare.
+
+// TORCH GNOME4 GVILLAGE DIALOG
+
+"sound/character/gnome/torch/vo/gt4001.wav"
+Il Coniglio ci ha detto che sarebbe giunto un campione. Sei tu questo campione?
+"sound/character/gnome/torch/vo/gt4002.wav"
+Oh no. Non oserei. Dal momento del cambiamento siamo diventati del tutto privi di coraggio e stupidi. Io posso a malapena rischiare di attraversare la strada. . . Ma, dirigiti alle miniere--al pozzo più profondo--qui c'è una persona più saggia e coraggiosa di me che potrebbe aiutarti. Egli vive ancora in libertà.
+
+// ALICE TORCH GNOME GVILLAGE DIALOG
+
+"sound/character/alice/vo/alcz1003.wav"
+Perchè qui tutti si mostrano ostili? O dementi per quanto riguarda ciò?
+"sound/character/alice/vo/alcz1004.wav"
+Mi ricorda il manicomio. Non c'è gioia in questo luogo?
+"sound/character/alice/vo/alcz1005.wav"
+Io non ho paura della Regina, o delle sue creature. In realtà non ne ho mai avuta. Voi dovreste opporvi a lei.
+"sound/character/alice/vo/alcz1006.wav"
+O la Sua morte, suppongo.
+"sound/character/alice/vo/alcz1007.wav"
+Sembrate tutti completamente scoraggiati. Davvero le cose si sono messe così male?
+"sound/character/alice/vo/alcz1008.wav"
+Io non la metterei in questo modo. Sono una persona qualunque...e in questo momento desidero diventare molto piccola...pressappoco grande così.
+"sound/character/alice/vo/alcz1009.wav"
+Non ritorta. Piccola. Vorrei diventare circa di questa grandezza.
+"sound/character/alice/vo/alcz1011.wav"
+Forse. Puoi farmi entrare nella Fortezza delle Porte?
+
+
+// THESE ARE BEING LOADED IN MANUALLY TO FIX A LOAD/SAVE BUG - SEE JDM OR SMF
+
+// CAT ACTION INSTRUCTIONS
+
+
+//RUN
+"sound/character/cheshire_cat/vo/cat006.wav"
+La fretta è cattiva consigliera, così io non vado mai di fretta, ma se un furetto stesse per infilarsi a razzo su per il mio vestito, io correrei.
+
+//JUMP
+"sound/character/cheshire_cat/vo/cat007.wav"
+Quando la strada è problematica, prendi in considerazione un balzo di fede. Cavalca il vento.
+
+//CLIMB
+"sound/character/cheshire_cat/vo/cat008.wav"
+Le corde sospese sono utili tanto quanto i gradini delle scale, per quelli che sanno come usarle.
+
+//SWING
+"sound/character/cheshire_cat/vo/cat009.wav"
+Falci, anche, e cappi del boia oscillano tutti. Perchè non tu?
+
+//EXIT
+"sound/character/cheshire_cat/vo/cat040.wav"
+Solo alcuni trovano la strada; certi non la riconoscono quando la percorrono; altri invece non la vogliono percorrere. 
+
+//COLLECT X
+"sound/character/cheshire_cat/vo/cat010.wav"
+Il tuo coltello è necessario, ma insufficiente. Raccogli sempre ciò che ti potrebbe essere utile. Rifiuta solo la tua ignoranza e potresti sopravvivere. 
+
+//JACKS O'DEATH
+"sound/character/cheshire_cat/vo/cat011.wav"
+Questo semplice gioco può diventare davvero pericoloso. Non giocarci mai da sola.
+
+//PLAYING CARDS
+"sound/character/cheshire_cat/vo/cat012.wav"
+La scala quaranta è un gioco divertente, ma quando le carte ti tagliuzzano e ti fanno a cubetti, c'è più poco da divertirsi.
+
+//JACK IN THE BOX
+"sound/character/cheshire_cat/vo/cat013.wav"
+Jack il pupazzo a molla è un amico, ma ha un temperamento come dire...'esplosivo'.Sarebbe meglio lasciarlo giocare da solo. 
+
+//ICE WAND
+"sound/character/cheshire_cat/vo/cat014.wav"
+Il freddo paralizzante incapacita un nemico in modo maggiore rispetto a delle ferite profonde. Ma l'inverno e il gelo non durano in eterno.
+
+//DEMON DICE
+"sound/character/cheshire_cat/vo/cat015.wav"
+Ah, i dadi diabolici. Un consiglio: non lanciarli quando sei sola. I demoni non conoscono la lealtà, e la loro concezione del nutrirsi è piuttosto disturbante.
+
+//BLUNDERBUSS
+"sound/character/cheshire_cat/vo/cat016.wav"
+Uno schioppo nelle mani di un idiota, è come una catastrofe in procinto di accadere. Tu non sei una stupida, ma fai comunque molta attenzione.
+
+//JABBERWOCK EYE STAFF
+"sound/character/cheshire_cat/vo/cat017.wav"
+Lancia questo razzo contro un bersaglio distante. La sua energia incandescente causa un danno tremendo.
+
+//CROQUET MALLET
+"sound/character/cheshire_cat/vo/cat018.wav"
+Ecco un indovinello. Quando un bastone da croquet può essere usato come un randello? Te lo dirò io: tutte le volte che lo vorrai.
+
+//COLLECT HEALTH
+"sound/character/cheshire_cat/vo/cat019.wav"
+Chiunque affermi che non si possiede mai una troppo grande quantità di una cosa utile, dice la verità.  
+"sound/character/cheshire_cat/vo/cat020.wav"
+Chiunque sostenga il contrario, dice una menzogna.
+
+//USE WEAPON
+"sound/character/cheshire_cat/vo/cat021.wav"
+Per ogni compito esiste uno strumento appropriato; talvolta più di uno.
+
+
+
+// CAT IDLE DIALOG
+
+"sound/character/cheshire_cat/vo/cat037.wav"
+Ogni avventura richiede un primo passo. Banale, ma vero, pure qui.
+"sound/character/cheshire_cat/vo/cat038.wav"
+Quando l'eccezionale si trasforma in bizzarro, il buon senso diviene inutile.
+"sound/character/cheshire_cat/vo/cat039.wav"
+Ciò che si cerca molto spesso si trova... se lo si cerca veramente.
+"sound/character/cheshire_cat/vo/cat040.wav"
+Solo alcuni trovano la strada; certi non la riconoscono mentre la percorrono; altri invece non la vogliono percorrere. 
+"sound/character/cheshire_cat/vo/cat041.wav"
+C'è un termine poco gradevole per definire quelli che fanno le cose nel modo più difficile.
+"sound/character/cheshire_cat/vo/cat042.wav"
+Gli ignoranti dovrebbero colmare le proprie lacune, o morire. 
+"sound/character/cheshire_cat/vo/cat043.wav"
+Per le guardie reali di questo reame, noi tutti siamo carne da macello.
+"sound/character/cheshire_cat/vo/cat044.wav"
+Solo uno sciocco può credere che la sofferenza sia la giusta ricompensa per coloro che sono differenti. 
+"sound/character/cheshire_cat/vo/cat045.wav"
+Solo un selvaggio considera la resistenza al dolore come metro di misura del valore.
+"sound/character/cheshire_cat/vo/cat046.wav"
+Solo un folle pone sullo stesso piano la sofferenza e il successo.
+"sound/character/cheshire_cat/vo/cat047.wav"
+Fatti coraggio, per sentirti meglio pensa che al Rutledge hai passato momenti peggiori di questo! 

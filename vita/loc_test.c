@@ -1,7 +1,11 @@
+#define _POSIX_C_SOURCE 200809L
 #include <assert.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "loc.h"
 #include "jp_dialog_font.h"
@@ -282,12 +286,247 @@ static void test_jp_dialog_fonts( void ) {
 	puts( "[PASS] test_jp_dialog_fonts" );
 }
 
+static void count_tlk_entry( const char *wav, const char *text, void *user ) {
+	(void)wav;
+	assert( text && text[0] );
+	int *total = (int *)user;
+	( *total )++;
+}
+
+// Build a real, minimal 1-entry stored ZIP archive (valid local header, central directory, EOCD).
+static size_t build_real_zip( unsigned char *out, size_t cap, const char *name,
+                              const unsigned char *body, size_t body_len, uint32_t crc ) {
+	size_t nlen = strlen( name );
+	size_t lh_len = 30 + nlen + body_len;
+	size_t cd_len = 46 + nlen;
+	size_t total = lh_len + cd_len + 22;
+	assert( total <= cap );
+	memset( out, 0, total );
+
+	// Local file header
+	unsigned char *p = out;
+	p[0] = 0x50; p[1] = 0x4b; p[2] = 0x03; p[3] = 0x04;
+	p[4] = 20;
+	p[14] = (unsigned char)( crc & 0xff );
+	p[15] = (unsigned char)( ( crc >> 8 ) & 0xff );
+	p[16] = (unsigned char)( ( crc >> 16 ) & 0xff );
+	p[17] = (unsigned char)( ( crc >> 24 ) & 0xff );
+	p[18] = p[22] = (unsigned char)( body_len & 0xff );
+	p[19] = p[23] = (unsigned char)( ( body_len >> 8 ) & 0xff );
+	p[26] = (unsigned char)( nlen & 0xff );
+	p[27] = (unsigned char)( ( nlen >> 8 ) & 0xff );
+	memcpy( p + 30, name, nlen );
+	memcpy( p + 30 + nlen, body, body_len );
+
+	// Central directory header
+	unsigned char *cd = out + lh_len;
+	cd[0] = 0x50; cd[1] = 0x4b; cd[2] = 0x01; cd[3] = 0x02;
+	cd[4] = 20; cd[6] = 20;
+	memcpy( cd + 16, p + 14, 12 );
+	cd[28] = (unsigned char)( nlen & 0xff );
+	cd[29] = (unsigned char)( ( nlen >> 8 ) & 0xff );
+	memcpy( cd + 46, name, nlen );
+
+	// End of central directory
+	unsigned char *eocd = cd + cd_len;
+	eocd[0] = 0x50; eocd[1] = 0x4b; eocd[2] = 0x05; eocd[3] = 0x06;
+	eocd[8] = 1; eocd[10] = 1;
+	eocd[12] = (unsigned char)( cd_len & 0xff );
+	eocd[13] = (unsigned char)( ( cd_len >> 8 ) & 0xff );
+	eocd[16] = (unsigned char)( lh_len & 0xff );
+	eocd[17] = (unsigned char)( ( lh_len >> 8 ) & 0xff );
+	return total;
+}
+
+static int g_mock_rename_calls = 0;
+static int g_mock_fail_rename_at = 0;
+static int g_mock_verify_fail = 0;
+static const char *g_mock_io_err_path = NULL;
+
+static VitaZipStatus mock_check_zip( const char *path ) {
+	if ( g_mock_io_err_path && strcmp( path, g_mock_io_err_path ) == 0 ) {
+		return VITA_ZIP_IO_ERROR;
+	}
+	return vita_loc_check_zip_file( path );
+}
+
+static int mock_verify_staged( const char *path ) {
+	(void)path;
+	return g_mock_verify_fail ? 0 : 1;
+}
+
+static int mock_rename( const char *oldpath, const char *newpath ) {
+	g_mock_rename_calls++;
+	if ( g_mock_fail_rename_at && g_mock_rename_calls == g_mock_fail_rename_at ) {
+		return -1;
+	}
+	return rename( oldpath, newpath );
+}
+
+static void test_bundled_italian_install( void ) {
+	// Verify vita_loc_has_sys_lang().
+	VitaLocPack packs[3];
+	assert( vita_loc_classify( "base_f.pk3", &packs[0] ) );
+	assert( vita_loc_classify( "base_j.pk3", &packs[1] ) );
+	assert( vita_loc_has_sys_lang( packs, 2, VITA_SYS_LANG_FRENCH ) );
+	assert( !vita_loc_has_sys_lang( packs, 2, VITA_SYS_LANG_ITALIAN ) );
+	assert( vita_loc_classify( "pak5_italiano.pk3", &packs[2] ) );
+	assert( vita_loc_has_sys_lang( packs, 3, VITA_SYS_LANG_ITALIAN ) );
+
+	// Real non-empty 1-entry ZIP fixtures.
+	unsigned char zip_a[256];
+	unsigned char zip_b[256];
+	const unsigned char body_a[] = "TALK\n";
+	const unsigned char body_b[] = "TALK\n// custom\n";
+	size_t zip_a_len = build_real_zip( zip_a, sizeof( zip_a ), "dialog/a.tlk", body_a, sizeof( body_a ) - 1, 0x12345678u );
+	size_t zip_b_len = build_real_zip( zip_b, sizeof( zip_b ), "dialog/b.tlk", body_b, sizeof( body_b ) - 1, 0x87654321u );
+
+	// Unusable 0-entry archives that unzOpen() / files.c reject must fail validation.
+	static const unsigned char empty_eocd_zip[22] = {
+		0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	};
+	static const unsigned char fake_zero_entry_zip[26] = {
+		0x50, 0x4b, 0x03, 0x04,
+		0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	};
+	static const unsigned char bad_bytes[32] = "not a zip archive at all!!!!!!!";
+
+	char dir_tmpl[] = "/tmp/alice_loc_test_XXXXXX";
+	char *dir = mkdtemp( dir_tmpl );
+	assert( dir != NULL );
+
+	char dst[512];
+	char tmp[512];
+	char bak[512];
+	snprintf( dst, sizeof( dst ), "%s/pak5_italiano.pk3", dir );
+	snprintf( tmp, sizeof( tmp ), "%s/.pak5_italiano.pk3.tmp", dir );
+	snprintf( bak, sizeof( bak ), "%s/.pak5_italiano.pk3.bak", dir );
+
+	// Missing file reports VITA_ZIP_MISSING.
+	assert( vita_loc_check_zip_file( dst ) == VITA_ZIP_MISSING );
+
+	// Reject invalid filename / corrupt / 0-entry payloads without leaving files behind.
+	assert( !vita_loc_install_pack_bytes( dir, "../evil.pk3", zip_a, zip_a_len ) );
+	assert( !vita_loc_install_pack_bytes( dir, "pak5_italiano.pk3", bad_bytes, sizeof( bad_bytes ) ) );
+	assert( !vita_loc_install_pack_bytes( dir, "pak5_italiano.pk3", empty_eocd_zip, sizeof( empty_eocd_zip ) ) );
+	assert( !vita_loc_install_pack_bytes( dir, "pak5_italiano.pk3", fake_zero_entry_zip, sizeof( fake_zero_entry_zip ) ) );
+	assert( access( dst, F_OK ) != 0 );
+	assert( access( tmp, F_OK ) != 0 );
+
+	// Staged CRC/verify callback failure must reject payload and leave destination untouched.
+	VitaLocInstallOps ops;
+	memset( &ops, 0, sizeof( ops ) );
+	ops.verify_staged = mock_verify_staged;
+	g_mock_verify_fail = 1;
+	assert( vita_loc_install_pack_bytes_ex( dir, "pak5_italiano.pk3", zip_a, zip_a_len, &ops ) == 0 );
+	assert( access( dst, F_OK ) != 0 && access( tmp, F_OK ) != 0 );
+	g_mock_verify_fail = 0;
+
+	// Fresh install writes atomically and validates.
+	assert( vita_loc_install_pack_bytes_ex( dir, "pak5_italiano.pk3", zip_a, zip_a_len, &ops ) == 1 );
+	assert( vita_loc_check_zip_file( dst ) == VITA_ZIP_OK );
+	assert( access( tmp, F_OK ) != 0 && access( bak, F_OK ) != 0 );
+
+	// Must never overwrite an already valid user pack.
+	assert( vita_loc_install_pack_bytes( dir, "pak5_italiano.pk3", zip_b, zip_b_len ) == 0 );
+	struct stat st;
+	assert( stat( dst, &st ) == 0 && (size_t)st.st_size == zip_a_len );
+
+	// Indeterminate I/O error on destination must preserve existing file (never delete it!).
+	memset( &ops, 0, sizeof( ops ) );
+	ops.check_zip = mock_check_zip;
+	g_mock_io_err_path = dst;
+	assert( vita_loc_install_pack_bytes_ex( dir, "pak5_italiano.pk3", zip_b, zip_b_len, &ops ) == 0 );
+	g_mock_io_err_path = NULL;
+	assert( stat( dst, &st ) == 0 && (size_t)st.st_size == zip_a_len );
+	assert( vita_loc_check_zip_file( dst ) == VITA_ZIP_OK );
+
+	// Real unreadable file (EACCES) also reports VITA_ZIP_IO_ERROR and is preserved (when non-root).
+	if ( geteuid() != 0 ) {
+		assert( chmod( dst, 0 ) == 0 );
+		assert( vita_loc_check_zip_file( dst ) == VITA_ZIP_IO_ERROR );
+		assert( vita_loc_install_pack_bytes( dir, "pak5_italiano.pk3", zip_b, zip_b_len ) == 0 );
+		assert( chmod( dst, 0644 ) == 0 );
+		assert( stat( dst, &st ) == 0 && (size_t)st.st_size == zip_a_len );
+	}
+
+	// Empty 0-entry ZIP on disk is reported as VITA_ZIP_CORRUPT (cannot block bundled fallback).
+	FILE *f = fopen( dst, "wb" );
+	assert( f != NULL );
+	assert( fwrite( empty_eocd_zip, 1, sizeof( empty_eocd_zip ), f ) == sizeof( empty_eocd_zip ) );
+	assert( fclose( f ) == 0 );
+	assert( vita_loc_check_zip_file( dst ) == VITA_ZIP_CORRUPT );
+
+	// Failure-injection during corrupt-archive repair: if publishing tmp -> dst fails (2nd rename),
+	// backup .bak MUST be restored to dst cleanly!
+	memset( &ops, 0, sizeof( ops ) );
+	ops.rename_file = mock_rename;
+	g_mock_rename_calls = 0;
+	g_mock_fail_rename_at = 2; // 1st rename: dst -> bak succeeds, 2nd: tmp -> dst fails, 3rd: bak -> dst restores
+	assert( vita_loc_install_pack_bytes_ex( dir, "pak5_italiano.pk3", zip_b, zip_b_len, &ops ) == 0 );
+	assert( g_mock_rename_calls == 3 );
+	assert( stat( dst, &st ) == 0 && (size_t)st.st_size == sizeof( empty_eocd_zip ) );
+	assert( access( tmp, F_OK ) != 0 && access( bak, F_OK ) != 0 );
+
+	// Confirmed corrupt archive is healed cleanly when renames succeed.
+	g_mock_fail_rename_at = 0;
+	assert( vita_loc_install_pack_bytes( dir, "pak5_italiano.pk3", zip_b, zip_b_len ) == 1 );
+	assert( stat( dst, &st ) == 0 && (size_t)st.st_size == zip_b_len );
+	assert( vita_loc_check_zip_file( dst ) == VITA_ZIP_OK );
+	assert( access( tmp, F_OK ) != 0 && access( bak, F_OK ) != 0 );
+
+	assert( unlink( dst ) == 0 );
+	assert( rmdir( dir ) == 0 );
+
+	// Parse all 43 bundled Italian dialog/*.tlk files with the real Vita decoder & parser.
+	DIR *d = opendir( "loc/pak5_italiano/dialog" );
+	assert( d != NULL );
+	int file_count = 0;
+	int entry_count = 0;
+	struct dirent *ent;
+	while ( ( ent = readdir( d ) ) != NULL ) {
+		size_t nlen = strlen( ent->d_name );
+		if ( nlen < 5 || vita_loc_stricmp( ent->d_name + nlen - 4, ".tlk" ) != 0 ) {
+			continue;
+		}
+		char path[512];
+		snprintf( path, sizeof( path ), "loc/pak5_italiano/dialog/%s", ent->d_name );
+		FILE *tf = fopen( path, "rb" );
+		assert( tf != NULL );
+		assert( fseek( tf, 0, SEEK_END ) == 0 );
+		long tlen = ftell( tf );
+		assert( tlen > 0 );
+		assert( fseek( tf, 0, SEEK_SET ) == 0 );
+		unsigned char *raw = (unsigned char *)malloc( (size_t)tlen );
+		assert( raw != NULL );
+		assert( fread( raw, 1, (size_t)tlen, tf ) == (size_t)tlen );
+		fclose( tf );
+
+		size_t cap = (size_t)tlen * 3 + 16;
+		char *dec = (char *)malloc( cap );
+		assert( dec != NULL );
+		vita_loc_decode_text( raw, (size_t)tlen, VITA_LOC_ENC_WIN1252, 0, dec, cap );
+		int parsed = vita_loc_parse_tlk( dec, count_tlk_entry, &entry_count );
+		assert( parsed > 0 );
+		free( dec );
+		free( raw );
+		file_count++;
+	}
+	closedir( d );
+	assert( file_count == 43 && entry_count == 848 );
+
+	puts( "[PASS] test_bundled_italian_install" );
+}
+
 int main( void ) {
 	test_pack_classification();
 	test_resolution();
 	test_text_decoding();
 	test_tlk_parser();
 	test_jp_dialog_fonts();
+	test_bundled_italian_install();
 	puts( "ALL LOC TESTS PASSED" );
 	return 0;
 }

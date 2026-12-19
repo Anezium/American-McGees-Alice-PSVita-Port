@@ -177,6 +177,41 @@ def exercise(test, root):
     run("success", [fallback])
     for name, payload in old.items():
         (app/name).write_bytes(payload)
+    # Verify real pack_vita_ui.py output (including bundled vita_bundled/pak5_italiano.pk3)
+    # passes the strict 8-file / <=128-member auto-updater transaction from 02.00 -> 02.01.
+    real_ui = root/"pak9_vita_ui.pk3"
+    subprocess.run([sys.executable, str(Path(__file__).parent / "ui" / "pack_vita_ui.py"), "-o", str(real_ui)],
+                   stdout=subprocess.PIPE, check=True)
+    ita_root = Path(__file__).parent / "loc" / "pak5_italiano"
+    expected_tlks = [
+        line.strip().lower()
+        for line in (ita_root / "manifest.txt").read_text(encoding="ascii").splitlines()
+        if line.strip()
+    ]
+    assert len(expected_tlks) == 43
+    with zipfile.ZipFile(real_ui) as zui:
+        assert "vita_bundled/pak5_italiano.pk3" in zui.namelist()
+        assert len(zui.namelist()) <= 128
+        outer_info = zui.getinfo("vita_bundled/pak5_italiano.pk3")
+        assert outer_info.compress_type == zipfile.ZIP_STORED
+        assert outer_info.create_system == 3
+        with zipfile.ZipFile(io.BytesIO(zui.read("vita_bundled/pak5_italiano.pk3"))) as zita:
+            assert zita.namelist() == [f"dialog/{n}" for n in expected_tlks]
+            assert zita.testzip() is None
+            for n in expected_tlks:
+                info = zita.getinfo(f"dialog/{n}")
+                assert info.compress_type == zipfile.ZIP_DEFLATED
+                assert info.create_system == 3
+                assert zita.read(f"dialog/{n}") == (ita_root / "dialog" / n).read_bytes()
+    real_ui_new = new | {UI: real_ui.read_bytes()}
+    new_saved = new
+    new = real_ui_new
+    candidate.write_bytes(archive(real_ui_new))
+    run("success")
+    new = new_saved
+    candidate.write_bytes(archive(new))
+    for name, payload in old.items():
+        (app/name).write_bytes(payload)
     run("recover", fail=16)
     assert (data/"updater_bak/7").read_bytes() == old[SELF]
     print(f"PASS: {checks} offline checks including all 16 rename failures, readback, recovery and 02.00 → 02.01")

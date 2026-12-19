@@ -1346,6 +1346,9 @@ void Com_Init( char *commandLine ) {
 
 #ifdef ALICE_VITA
 	Loc_ScanPacks( Cvar_VariableString( "fs_basepath" ) );
+	if ( Loc_InstallBundledPacks( Cvar_VariableString( "fs_basepath" ) ) ) {
+		Loc_ScanPacks( Cvar_VariableString( "fs_basepath" ) );
+	}
 	{
 		cvar_t *vita_lang = Cvar_Get( "vita_lang", "auto", CVAR_ARCHIVE );
 		int sysLang = Vita_GetSystemLanguage();

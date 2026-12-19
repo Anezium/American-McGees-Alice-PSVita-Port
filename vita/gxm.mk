@@ -1,5 +1,5 @@
 native := $(BUILD)/native
-ALICE_VITA_APP_VER := 02.03
+ALICE_VITA_APP_VER := 02.04
 update_core := updater/version.c updater/github_json.c updater/url_allowlist.c updater/sha256.c \
   updater/archive.c updater/vpk_install.c
 update_objects := $(addprefix $(native)/,$(update_core:.c=.o) updater/network.o updater/dialog.o)
@@ -58,7 +58,9 @@ $(native)/game.elf: $(native_objs) $(native)/update.o gxm.mk module-gap.ld
 	  $(native_objs) $(native)/update.o -Wl,--start-group $(native_libs) $(update_libs) -Wl,--end-group
 	$(PREFIX)size $@
 
-vita_ui_srcs := ui/pack_vita_ui.py ui/scripts/vita_ui.shader $(wildcard ui/INT/*.urc ui/ui/vita/*.tga)
+vita_ita_tlks := $(addprefix loc/pak5_italiano/dialog/,$(shell tr -d '\r' < loc/pak5_italiano/manifest.txt))
+vita_ui_srcs := ui/pack_vita_ui.py ui/scripts/vita_ui.shader loc/pak5_italiano/manifest.txt \
+  $(wildcard ui/INT/*.urc ui/ui/vita/*.tga) $(vita_ita_tlks)
 $(native)/pak9_vita_ui.pk3: $(vita_ui_srcs) gxm.mk
 	@mkdir -p $(@D)
 	python3 ui/pack_vita_ui.py -o $@

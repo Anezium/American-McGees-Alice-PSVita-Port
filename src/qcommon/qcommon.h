@@ -790,6 +790,7 @@ int         Vita_GetSystemLanguage( void );
 qboolean    FS_FileInLanguagePak( const char *filename );
 void        Com_WriteConfiguration( void );
 void        Loc_ScanPacks( const char *basepath );
+qboolean    Loc_InstallBundledPacks( const char *basepath );
 int         Loc_GetPackCount( void );
 const char *Loc_GetPackFilename( int index );
 const char *Loc_GetPackLabel( int index );

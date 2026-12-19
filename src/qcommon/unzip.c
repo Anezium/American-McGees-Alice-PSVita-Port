@@ -1128,7 +1128,7 @@ static int unzlocal_getShort (FILE* fin, uLong *pX)
 	if ( fread( &v, sizeof(v), 1, fin ) != 1 )
 		return UNZ_ERRNO;
 
-	*pX = LittleShort( v);
+	*pX = (unsigned short)LittleShort( v );
 	return UNZ_OK;
 
 /*
@@ -1158,7 +1158,7 @@ static int unzlocal_getLong (FILE *fin, uLong *pX)
 	if ( fread( &v, sizeof(v), 1, fin ) != 1 )
 		return UNZ_ERRNO;
 
-	*pX = LittleLong( v);
+	*pX = (unsigned int)LittleLong( v );
 	return UNZ_OK;
 
 /*

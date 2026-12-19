@@ -137,3 +137,7 @@ host-check:
 	$(BUILD)/host/patch_trace_test
 	$(HOST_CC) $(HOST_FLAGS) -std=gnu99 -I../src -I../src/qcommon lip_test.c -o $(BUILD)/host/lip_test
 	$(BUILD)/host/lip_test
+	$(HOST_CC) -std=gnu99 -O2 -DALICE_VITA -include compat.h -I. -I../src -I../src/qcommon -c ../src/qcommon/unzip.c -o $(BUILD)/host/unzip.o
+	$(HOST_CC) $(HOST_FLAGS) -std=gnu99 -DALICE_VITA -include compat.h -I. -I../src -I../src/qcommon loc_archive_test.c $(BUILD)/host/unzip.o -o $(BUILD)/host/loc_archive_test
+	python3 ui/pack_vita_ui.py -o $(BUILD)/host/pak9_vita_ui.pk3 >/dev/null
+	$(BUILD)/host/loc_archive_test $(BUILD)/host/pak9_vita_ui.pk3

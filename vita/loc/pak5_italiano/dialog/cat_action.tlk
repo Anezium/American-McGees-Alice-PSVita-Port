@@ -1,0 +1,70 @@
+TALK
+
+// CAT ACTION INSTRUCTIONS
+
+//RUN
+"sound/character/cheshire_cat/vo/cat006.wav"
+La fretta è cattiva consigliera, così io non vado mai di fretta, ma se un furetto stesse per infilarsi a razzo su per il mio vestito, io correrei.
+
+//JUMP
+"sound/character/cheshire_cat/vo/cat007.wav"
+Quando la strada è problematica, prendi in considerazione un balzo di fede. Cavalca il vento.
+
+//CLIMB
+"sound/character/cheshire_cat/vo/cat008.wav"
+Le corde sospese sono utili tanto quanto i gradini delle scale, per quelli che sanno come usarle.
+
+//SWING
+"sound/character/cheshire_cat/vo/cat009.wav"
+Falci, anche, e cappi del boia oscillano tutti. Perchè non tu?
+
+//EXIT
+"sound/character/cheshire_cat/vo/cat040.wav"
+Solo alcuni trovano la strada; certi non la riconoscono quando la percorrono; altri invece non la vogliono percorrere. 
+
+//COLLECT X
+"sound/character/cheshire_cat/vo/cat010.wav"
+Il tuo coltello è necessario, ma insufficiente. Raccogli sempre ciò che ti potrebbe essere utile. Rifiuta solo la tua ignoranza e potresti sopravvivere. 
+
+//JACKS O'DEATH
+"sound/character/cheshire_cat/vo/cat011.wav"
+Questo semplice gioco può diventare davvero pericoloso. Non giocarci mai da sola.
+
+//PLAYING CARDS
+"sound/character/cheshire_cat/vo/cat012.wav"
+La scala quaranta è un gioco divertente, ma quando le carte ti tagliuzzano e ti fanno a cubetti, c'è più poco da divertirsi.
+
+//JACK IN THE BOX
+"sound/character/cheshire_cat/vo/cat013.wav"
+Jack il pupazzo a molla è un amico, ma ha un temperamento come dire...'esplosivo'. Sarebbe meglio lasciarlo giocare da solo. 
+
+//ICE WAND
+"sound/character/cheshire_cat/vo/cat014.wav"
+Il freddo paralizzante incapacita un nemico in modo maggiore rispetto a delle ferite profonde. Ma l'inverno e il gelo non durano in eterno.
+
+//DEMON DICE
+"sound/character/cheshire_cat/vo/cat015.wav"
+Ah, i dadi diabolici. Un consiglio: non lanciarli quando sei sola. I demoni non conoscono la lealtà, e la loro concezione del nutrirsi è piuttosto disturbante.
+
+//BLUNDERBUSS
+"sound/character/cheshire_cat/vo/cat016.wav"
+Uno schioppo nelle mani di un idiota, è come una catastrofe in procinto di accadere. Tu non sei una stupida, ma fai comunque molta attenzione.
+
+//JABBERWOCK EYE STAFF
+"sound/character/cheshire_cat/vo/cat017.wav"
+Lancia questo razzo contro un bersaglio distante. La sua energia incandescente causa un danno tremendo.
+
+//CROQUET MALLET
+"sound/character/cheshire_cat/vo/cat018.wav"
+Ecco un indovinello. Quando un bastone da croquet può essere usato come un randello? Te lo dirò io: tutte le volte che lo vorrai.
+
+//COLLECT HEALTH
+"sound/character/cheshire_cat/vo/cat019.wav"
+Chiunque affermi che non si possiede mai una troppo grande quantità di una cosa utile, dice la verità.   
+"sound/character/cheshire_cat/vo/cat020.wav"
+Chiunque sostenga il contrario, dice una menzogna.
+
+//USE WEAPON
+"sound/character/cheshire_cat/vo/cat021.wav"
+Per ogni compito esiste uno strumento appropriato; talvolta più di uno.
+

@@ -8,11 +8,18 @@ controls diagram, Frame Rate, and Language selector) across INT, FRA, DEU, and E
 without modifying owner PC assets or conflicting with localized art/dub/font packs.
 """
 import argparse
+import io
 import pathlib
 import re
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent
+VITA_ROOT = ROOT.parent
+BUNDLED_ITALIAN_ROOT = VITA_ROOT / "loc" / "pak5_italiano"
+BUNDLED_ITALIAN_DIR = BUNDLED_ITALIAN_ROOT / "dialog"
+BUNDLED_ITALIAN_MANIFEST = BUNDLED_ITALIAN_ROOT / "manifest.txt"
+BUNDLED_ITALIAN_ARCNAME = "vita_bundled/pak5_italiano.pk3"
+BUNDLED_ITALIAN_TLK_COUNT = 43
 INCLUDE_DIRS = ("INT", "scripts", "ui")
 
 # Authentic Latin-1 translations for PS Vita URC labels in FRA / DEU / ESN.
@@ -405,8 +412,43 @@ def check_update_row(name: str, payload: bytes) -> None:
     print(f"{name}: {title} {width:g}/{w} px, 0 overruns")
 
 
+def build_bundled_italian_pk3() -> bytes:
+    if not BUNDLED_ITALIAN_DIR.is_dir():
+        raise FileNotFoundError(f"Missing bundled Italian dialog directory: {BUNDLED_ITALIAN_DIR}")
+    if not BUNDLED_ITALIAN_MANIFEST.is_file():
+        raise FileNotFoundError(f"Missing bundled Italian manifest: {BUNDLED_ITALIAN_MANIFEST}")
+    expected = [
+        line.strip().lower()
+        for line in BUNDLED_ITALIAN_MANIFEST.read_text(encoding="ascii").splitlines()
+        if line.strip()
+    ]
+    if len(expected) != BUNDLED_ITALIAN_TLK_COUNT or len(set(expected)) != BUNDLED_ITALIAN_TLK_COUNT:
+        raise ValueError(
+            f"Expected {BUNDLED_ITALIAN_TLK_COUNT} unique entries in {BUNDLED_ITALIAN_MANIFEST}, found {len(expected)}"
+        )
+    tlk_files = sorted(BUNDLED_ITALIAN_DIR.glob("*.tlk"), key=lambda p: p.name.lower())
+    actual = [p.name.lower() for p in tlk_files]
+    if actual != sorted(expected):
+        raise ValueError(
+            f"Italian .tlk directory mismatch against manifest: "
+            f"missing={sorted(set(expected) - set(actual))}, extra={sorted(set(actual) - set(expected))}"
+        )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as inner:
+        for p in tlk_files:
+            payload = p.read_bytes()
+            if not payload:
+                raise ValueError(f"Empty Italian .tlk file: {p}")
+            zi = zipfile.ZipInfo(f"dialog/{p.name.lower()}", date_time=(2026, 1, 1, 0, 0, 0))
+            zi.create_system = 3
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o644 << 16
+            inner.writestr(zi, payload, compress_type=zipfile.ZIP_DEFLATED)
+    return buf.getvalue()
+
+
 def pack(out_path: pathlib.Path) -> list[str]:
-    entries: list[tuple[str, bytes]] = []
+    entries: list[tuple[str, bytes, int]] = []
     for sub in INCLUDE_DIRS:
         base = ROOT / sub
         if not base.exists():
@@ -414,28 +456,31 @@ def pack(out_path: pathlib.Path) -> list[str]:
         for p in sorted(base.rglob("*")):
             if p.is_file():
                 arcname = p.relative_to(ROOT).as_posix()
-                entries.append((arcname, p.read_bytes()))
+                entries.append((arcname, p.read_bytes(), zipfile.ZIP_DEFLATED))
 
     int_dir = ROOT / "INT"
     if int_dir.exists():
         for lang in ("DEU", "ESN", "FRA"):
             for p in sorted(int_dir.glob("*.urc")):
                 arcname = f"{lang}/{p.name}"
-                entries.append((arcname, translate_urc(p.read_bytes(), lang, p.name)))
+                entries.append((arcname, translate_urc(p.read_bytes(), lang, p.name), zipfile.ZIP_DEFLATED))
 
     for lang in LEVEL_TEXT:
-        entries.append((f"{lang}/levelselect2.urc", level_menu(lang)))
+        entries.append((f"{lang}/levelselect2.urc", level_menu(lang), zipfile.ZIP_DEFLATED))
+
+    entries.append((BUNDLED_ITALIAN_ARCNAME, build_bundled_italian_pk3(), zipfile.ZIP_STORED))
     entries.sort(key=lambda item: item[0])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-        for arcname, payload in entries:
+        for arcname, payload, method in entries:
             if arcname.endswith("/controls2.urc"):
                 check_update_row(arcname, payload)
             zi = zipfile.ZipInfo(arcname, date_time=(2026, 1, 1, 0, 0, 0))
-            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.create_system = 3
+            zi.compress_type = method
             zi.external_attr = 0o644 << 16
-            z.writestr(zi, payload)
-    return [a for a, _ in entries]
+            z.writestr(zi, payload, compress_type=method)
+    return [a for a, _, _ in entries]
 
 
 def main() -> None:

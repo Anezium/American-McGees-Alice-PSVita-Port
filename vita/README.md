@@ -178,6 +178,14 @@ a save and reload. It records display callbacks and effective clocks. It
 shares the engine and renderer with the normal package. Keep test data and
 logs isolated. The normal VPK starts at the title screen.
 
+For Fortress of Doors, put `60-sweep-fortress1` or `60-approach-fortress1`
+in the test data directory's `bench-map` file without a trailing newline.
+Both use the first campaign entrance from Pandemonium. The ordinary
+`walk-fortress1` starts at the return from Beyond the Wall. The sweep
+holds the starting position, while the approach walks forward first.
+Each turns twice with the right stick. Match each `LOOK` line to the
+following `DEVICE` line for the rendered view direction and display interval.
+
 Use the following commands on logs retrieved from the test build.
 
 ```sh

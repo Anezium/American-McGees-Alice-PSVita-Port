@@ -146,6 +146,7 @@ static void unregister_power_callback( void ) {
 // Time completed engine frames, not GPU commands or the simulation clock.
 enum { MAX_SAMPLES = 1280 };
 static unsigned intervals[MAX_SAMPLES], sampleCount;
+static int sweep, approach;
 static GxmTiming timing[MAX_SAMPLES];
 static VitaFrameCost costs[MAX_SAMPLES];
 static uint64_t activeStart, previous, windowStart;
@@ -201,13 +202,20 @@ static void next_segment( char map[MAX_QPATH] ) {
 	int trace = !strncmp( name, "trace-", 6 );
 	if ( trace ) name += 6;
 	fight = !strncmp( name, "fight-", 6 );
-	exercise = fight || !strncmp( name, "walk-", 5 );
-	if ( exercise ) name += fight ? 6 : 5;
+	approach = !strncmp( name, "approach-", 9 );
+	sweep = approach || !strncmp( name, "sweep-", 6 );
+	exercise = fight || sweep || !strncmp( name, "walk-", 5 );
+	if ( approach ) name += 9;
+	else if ( exercise ) name += (fight || sweep) ? 6 : 5;
 	size_t n = strspn( name, "abcdefghijklmnopqrstuvwxyz0123456789_" );
 	if ( !n || n >= MAX_QPATH - 9 || name[n] || segment >= 48 )
 		Sys_Error( "Invalid benchmark segment" );
 	Q_strncpyz( map, name, MAX_QPATH );
+	if ( sweep && strcmp( map, "fortress1" ) )
+		Sys_Error( "No camera sweep for that map" );
 	Com_sprintf( expectedMap, sizeof(expectedMap), "maps/%s.bsp", map );
+	// A bare map command starts at the return from Beyond the Wall.
+	if ( sweep ) Q_strncpyz( map, "fortress1$fortress1_start1", MAX_QPATH );
 	if ( fight && strcmp(map, "hatter2") && strcmp(map, "jlair2") )
 		Sys_Error( "No arena route for that map" );
 	bridge = fight && !strcmp(map, "hatter2");
@@ -409,6 +417,21 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 		}
 		if ( (cl.snap.ps.stats[STAT_CINEMATIC] & 1) && elapsed >= 1500 && elapsed < 1700 )
 			pad->buttons = SCE_CTRL_TRIANGLE;
+		return;
+	}
+	if ( sweep ) {
+		// Hold the initial view, then turn at two elevations. Record
+		// the actual angles since the stick lags the requested yaw.
+		unsigned elapsed = (unsigned)((sceKernelGetProcessTimeWide() - windowStart) / 1000);
+		if ( elapsed < 3000 ) {
+			if ( approach && cl.snap.ps.origin[0] > 3050 ) pad->ly = 0;
+			return;
+		}
+		elapsed -= 3000;
+		float yaw = 180.f + (elapsed % 8500) * (360.f / 8500);
+		float pitch = elapsed < 8500 ? 0.f : -25.f;
+		pad->rx = turn_stick( AngleSubtract( cl.snap.ps.viewangles[YAW], yaw ) );
+		pad->ry = turn_stick( AngleSubtract( pitch, cl.snap.ps.viewangles[PITCH] ) );
 		return;
 	}
 	if ( descent ) {
@@ -636,6 +659,11 @@ static int measure_frame( void ) {
 	}
 	for ( unsigned i = 0; i < sampleCount; ++i ) {
 		VitaFrameCost *cost = &costs[i];
+		if ( sweep ) {
+			vec3_t angles;
+			vectoangles( cost->forward, angles );
+			Com_Printf( "LOOK: i=%u yaw=%.2f pitch=%.2f\n", i, angles[YAW], AngleNormalize180( angles[PITCH] ) );
+		}
 		Com_Printf( "DEVICE: interval_us=%u scene_us=%u finish_us=%u queue_us=%u vb=%u idle_us=%u scan_us=%u "
 		            "sv=%u cl=%u scr=%u bk=%u snd=%u log=%u view=%u world=%u ref=%u join_us=%u issued=%u "
 		            "submit_us=%u ready_us=%u read=%u slow=%u file=%s\n",

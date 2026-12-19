@@ -119,7 +119,7 @@ parity test or an FPS measurement. The normal VPK has no automatic exit.
 
 ## What is built
 
-- `build/AmericanMcGeesAlice.vpk` (also copied to `build/gxm.vpk`, Title ID `ALICE1001`, `APP_VER=02.04`, `ATTRIBUTE2=12`): native GXM engine. `build/native/game.elf`
+- `build/AmericanMcGeesAlice.vpk` (also copied to `build/gxm.vpk`, Title ID `ALICE1001`, `APP_VER=02.05`, `ATTRIBUTE2=12`): native GXM engine. `build/native/game.elf`
   and `game.map` in the same native directory provide symbols and link evidence.
   The target checks `sceGxmDraw` and rejects GL and runtime compiler linkage.
 - `build/engine.vpk` (`ALDCP0001`): engine, server, both game modules and
@@ -177,6 +177,19 @@ map by name, walk routes, exercise the Hatter and Jabberwock fights or run
 a save and reload. It records display callbacks and effective clocks. It
 shares the engine and renderer with the normal package. Keep test data and
 logs isolated. The normal VPK starts at the title screen.
+
+For Fortress of Doors, put one of these requests in the test data
+directory's `bench-map` file without a trailing newline. All three use
+the first campaign entrance from Pandemonium. The ordinary `walk-fortress1`
+starts at the return from Beyond the Wall.
+
+- `60-turn-fortress1` repeatedly turns between 180° and 105° to bring
+  the portal into view quickly.
+- `60-sweep-fortress1` turns twice at different elevations at the drop point.
+- `60-approach-fortress1` walks through the doorway before the two turns.
+
+Match each `LOOK` line to the following `DEVICE` line for the rendered
+view direction and display interval. Use `MOTION` to check the route.
 
 Use the following commands on logs retrieved from the test build.
 

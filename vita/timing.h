@@ -13,6 +13,7 @@ typedef struct {
     unsigned face, grid, triangles, poly, sprite, pack;
     unsigned begin, light, transform, orient, flares, shadow, swap;
     unsigned add_entity, add_sprite, count_sprite, count_face, count_grid;
+    float forward[3];
     char file[96];
 } VitaFrameCost;
 

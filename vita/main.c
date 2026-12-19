@@ -146,7 +146,7 @@ static void unregister_power_callback( void ) {
 // Time completed engine frames, not GPU commands or the simulation clock.
 enum { MAX_SAMPLES = 1280 };
 static unsigned intervals[MAX_SAMPLES], sampleCount;
-static int sweep, approach;
+static enum { NO_ROUTE, SWEEP, APPROACH, QUICK_TURNS } cameraRoute;
 static GxmTiming timing[MAX_SAMPLES];
 static VitaFrameCost costs[MAX_SAMPLES];
 static uint64_t activeStart, previous, windowStart;
@@ -202,20 +202,21 @@ static void next_segment( char map[MAX_QPATH] ) {
 	int trace = !strncmp( name, "trace-", 6 );
 	if ( trace ) name += 6;
 	fight = !strncmp( name, "fight-", 6 );
-	approach = !strncmp( name, "approach-", 9 );
-	sweep = approach || !strncmp( name, "sweep-", 6 );
-	exercise = fight || sweep || !strncmp( name, "walk-", 5 );
-	if ( approach ) name += 9;
-	else if ( exercise ) name += (fight || sweep) ? 6 : 5;
+	cameraRoute = NO_ROUTE;
+	if ( !strncmp( name, "approach-", 9 ) ) cameraRoute = APPROACH;
+	else if ( !strncmp( name, "turn-", 5 ) ) cameraRoute = QUICK_TURNS;
+	else if ( !strncmp( name, "sweep-", 6 ) ) cameraRoute = SWEEP;
+	exercise = fight || cameraRoute || !strncmp( name, "walk-", 5 );
+	if ( exercise ) name = strchr( name, '-' ) + 1;
 	size_t n = strspn( name, "abcdefghijklmnopqrstuvwxyz0123456789_" );
 	if ( !n || n >= MAX_QPATH - 9 || name[n] || segment >= 48 )
 		Sys_Error( "Invalid benchmark segment" );
 	Q_strncpyz( map, name, MAX_QPATH );
-	if ( sweep && strcmp( map, "fortress1" ) )
+	if ( cameraRoute && strcmp( map, "fortress1" ) )
 		Sys_Error( "No camera sweep for that map" );
 	Com_sprintf( expectedMap, sizeof(expectedMap), "maps/%s.bsp", map );
 	// A bare map command starts at the return from Beyond the Wall.
-	if ( sweep ) Q_strncpyz( map, "fortress1$fortress1_start1", MAX_QPATH );
+	if ( cameraRoute ) Q_strncpyz( map, "fortress1$fortress1_start1", MAX_QPATH );
 	if ( fight && strcmp(map, "hatter2") && strcmp(map, "jlair2") )
 		Sys_Error( "No arena route for that map" );
 	bridge = fight && !strcmp(map, "hatter2");
@@ -419,14 +420,21 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 			pad->buttons = SCE_CTRL_TRIANGLE;
 		return;
 	}
-	if ( sweep ) {
-		// Hold the initial view, then turn at two elevations. Record
-		// the actual angles since the stick lags the requested yaw.
+	if ( cameraRoute ) {
+		// Record actual angles since the stick lags the requested yaw.
 		unsigned elapsed = (unsigned)((sceKernelGetProcessTimeWide() - windowStart) / 1000);
+		if ( cameraRoute == QUICK_TURNS ) {
+			// Cross the angle where the remote portal view becomes active.
+			unsigned phase = elapsed % 2600;
+			float yaw = phase >= 700 && phase < 1700 ? 105.f : 180.f;
+			pad->rx = turn_stick( AngleSubtract( cl.snap.ps.viewangles[YAW], yaw ) );
+			pad->ry = turn_stick( AngleSubtract( 0.f, cl.snap.ps.viewangles[PITCH] ) );
+			return;
+		}
 		if ( elapsed < 4000 ) {
 			// After the airship drops Alice she faces west. Line up
 			// with the narrow doorway, then strafe north through it.
-			if ( approach ) {
+			if ( cameraRoute == APPROACH ) {
 				float dx = cl.snap.ps.origin[0] + 3524.f;
 				if ( fabsf(dx) > 4.f )
 					pad->ly = stick_byte( -copysignf( 28.f + 1.6f * fabsf(dx), dx ) );
@@ -666,7 +674,7 @@ static int measure_frame( void ) {
 	}
 	for ( unsigned i = 0; i < sampleCount; ++i ) {
 		VitaFrameCost *cost = &costs[i];
-		if ( sweep ) {
+		if ( cameraRoute ) {
 			vec3_t angles;
 			vectoangles( cost->forward, angles );
 			Com_Printf( "LOOK: i=%u yaw=%.2f pitch=%.2f\n", i, angles[YAW], AngleNormalize180( angles[PITCH] ) );

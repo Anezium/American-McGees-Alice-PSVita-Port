@@ -24,7 +24,16 @@ TRACE(SCR_UpdateScreen, (void), (), screen)
 TRACE(S_Update, (void), (), audio)
 TRACE(R_RenderView, (void *parms), (parms), view)
 TRACE(R_AddWorldSurfaces, (void), (), world)
-TRACE(RE_RenderScene, (const void *refdef), (refdef), scene)
+// Keep the camera with its submission through the SMP handoff. The next
+// snapshot can already be facing a different way when a frame is reported.
+extern void __real_RE_RenderScene(const refdef_t *fd);
+void __wrap_RE_RenderScene(const refdef_t *fd) {
+    if (!(fd->rdflags & RDF_NOWORLDMODEL))
+        VectorCopy(fd->viewaxis[0], vita_cur.forward);
+    unsigned start = sceKernelGetProcessTimeLow();
+    __real_RE_RenderScene(fd);
+    vita_cur.scene += sceKernelGetProcessTimeLow() - start;
+}
 
 extern void __real_RB_ExecuteRenderCommands(const void *cmd);
 void __wrap_RB_ExecuteRenderCommands(const void *cmd) {

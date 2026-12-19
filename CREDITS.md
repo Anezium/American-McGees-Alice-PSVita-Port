@@ -26,6 +26,10 @@ Before migrating to `Wemino/Alice1-decomp`, this repository hosted documentation
 
 The previous v1.0 / v1.1 Looking Glass documentation and commit history remain preserved on the `legacy/looking-glass-docs` branch.
 
+## Community Translations
+
+- **Italian Subtitles (`pak5_italiano.pk3`):** Created by **Doppiapunta & Micartu** (**I Figli di Gaucci Productions**), archived on **[OldGamesItalia](https://www.oldgamesitalia.net/traduzioni/american-mcgees-alice)** (v1.1). Only the 43 plain-text `dialog/*.tlk` subtitle files (all 846 dialogue cues) are bundled inside `pak9_vita_ui.pk3` (`vita_bundled/pak5_italiano.pk3`) and auto-installed into `ux0:data/Alice1/base/loc/pak5_italiano.pk3` on startup when no valid Italian pack is already present; the original PC 2000 `default.cfg` and binary game assets are excluded.
+
 ## Vita Libraries and Tools
 
 - **[VitaSDK](https://vitasdk.org/)** and its contributors (ARM toolchain, SCE stubs, newlib Vita port).

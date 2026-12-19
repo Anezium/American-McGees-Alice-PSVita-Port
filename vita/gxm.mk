@@ -1,5 +1,5 @@
 native := $(BUILD)/native
-ALICE_VITA_APP_VER := 02.04
+ALICE_VITA_APP_VER := 02.05
 update_core := updater/version.c updater/github_json.c updater/url_allowlist.c updater/sha256.c \
   updater/archive.c updater/vpk_install.c
 update_objects := $(addprefix $(native)/,$(update_core:.c=.o) updater/network.o updater/dialog.o)

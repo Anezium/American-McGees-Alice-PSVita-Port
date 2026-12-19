@@ -102,7 +102,7 @@ Across the 7 real-time 60 Hz tour maps verified on physical PS Vita hardware at 
 
 ## Installation
 
-1. **Install the VPK:** Copy `AmericanMcGeesAlice.vpk` (Title ID **`ALICE1001`**, `APP_VER=02.00`) to your PS Vita and install it with VitaShell *(accept the extended-permissions prompt used by the built-in GitHub auto-updater)*.
+1. **Install the VPK:** Copy `AmericanMcGeesAlice.vpk` (Title ID **`ALICE1001`**, `APP_VER=02.05`) to your PS Vita and install it with VitaShell *(accept the extended-permissions prompt used by the built-in GitHub auto-updater)*.
 2. **Stage your PC game data** from `Alice1/bin/base/`:
    - **Fresh standalone install** (stages the 6 `.pk3` archives + 28 loose UI/config files + optional `loc/*.pk3` packs with SHA-256 verification):
      ```sh

@@ -325,12 +325,29 @@ static int portal_draw(Array xyz, Array color, const Array uv[2],
         unsigned nv, const glIndex_t *src, unsigned count) {
     double p[4];
     portal_local(p, s.portal, top(&s.model));
+    // Shared corners in a split batch need the same signed distance for
+    // every adjacent triangle. Cache only this draw, in full precision.
+    enum { SIDE_LIMIT = 2048 };
+    static double distance[SIDE_LIMIT];
     unsigned sides = 0;
-    for (unsigned i = 0; i < nv && sides != 3; ++i)
-        sides |= portal_side(p, element(xyz, i)) < 0 ? 1u : 2u;
+    if (nv <= SIDE_LIMIT) {
+        for (unsigned i = 0; i < nv; ++i) {
+            distance[i] = portal_side(p, element(xyz, i));
+            sides |= distance[i] < 0 ? 1u : 2u;
+        }
+    } else {
+        for (unsigned i = 0; i < nv && sides != 3; ++i)
+            sides |= portal_side(p, element(xyz, i)) < 0 ? 1u : 2u;
+    }
     if (sides == 2) return 0;
     rbVitaStageVertices = 0;
     if (sides == 1) return 1;
+
+    // Keep the original division's rounding (including at cut edges)
+    // without dividing four times for every expanded triangle corner.
+    static float channel[256];
+    if (!channel[255])
+        for (unsigned i = 0; i < 256; ++i) channel[i] = i / 255.0f;
 
     // Bounded scratch, independent of the source mesh. No CPU readback
     // of uncached stream pages. Keep the order across batch boundaries.
@@ -347,18 +364,20 @@ static int portal_draw(Array xyz, Array color, const Array uv[2],
         }
         double side[3];
         for (unsigned j = 0; j < 3; ++j)
-            side[j] = portal_side(p, element(xyz, idx[j]));
+            side[j] = nv <= SIDE_LIMIT ? distance[idx[j]] : portal_side(p, element(xyz, idx[j]));
         if (side[0] >= 0 || side[1] >= 0 || side[2] >= 0) {
-            PortalVertex in[3];
+            PortalVertex cut[3];
+            int inside = side[0] >= 0 && side[1] >= 0 && side[2] >= 0;
+            PortalVertex *in = inside ? vertices+n : cut;
             for (unsigned j = 0; j < 3; ++j) {
                 unsigned k = idx[j];
                 memcpy(in[j].xyz, element(xyz,k), sizeof(in[j].xyz));
                 const byte *c = element(color, k);
-                for (unsigned a = 0; a < 4; ++a) in[j].rgba[a] = c[a] / 255.0f;
+                for (unsigned a = 0; a < 4; ++a) in[j].rgba[a] = channel[c[a]];
                 for (unsigned a = 0; a < 2; ++a)
                     memcpy(in[j].uv[a], element(uv[a],k), sizeof(in[j].uv[a]));
             }
-            unsigned size = portal_polygon(vertices+n, in, side);
+            unsigned size = inside ? 3 : portal_polygon(vertices+n, in, side);
             for (unsigned j = 2; j < size; ++j) {
                 indices[m++] = n;
                 indices[m++] = n+j-1;

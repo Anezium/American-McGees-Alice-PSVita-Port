@@ -423,13 +423,20 @@ void Vita_ExercisePad( SceCtrlData *pad ) {
 		// Hold the initial view, then turn at two elevations. Record
 		// the actual angles since the stick lags the requested yaw.
 		unsigned elapsed = (unsigned)((sceKernelGetProcessTimeWide() - windowStart) / 1000);
-		if ( elapsed < 3000 ) {
-			if ( approach && cl.snap.ps.origin[0] > 3050 ) pad->ly = 0;
+		if ( elapsed < 4000 ) {
+			// After the airship drops Alice she faces west. Line up
+			// with the narrow doorway, then strafe north through it.
+			if ( approach ) {
+				float dx = cl.snap.ps.origin[0] + 3524.f;
+				if ( fabsf(dx) > 4.f )
+					pad->ly = stick_byte( -copysignf( 28.f + 1.6f * fabsf(dx), dx ) );
+				if ( fabsf(dx) < 22.f && cl.snap.ps.origin[1] < 2420.f ) pad->lx = 255;
+			}
 			return;
 		}
-		elapsed -= 3000;
-		float yaw = 180.f + (elapsed % 8500) * (360.f / 8500);
-		float pitch = elapsed < 8500 ? 0.f : -25.f;
+		elapsed -= 4000;
+		float yaw = 180.f + (elapsed % 8000) * (360.f / 8000);
+		float pitch = elapsed < 8000 ? 0.f : -25.f;
 		pad->rx = turn_stick( AngleSubtract( cl.snap.ps.viewangles[YAW], yaw ) );
 		pad->ry = turn_stick( AngleSubtract( pitch, cl.snap.ps.viewangles[PITCH] ) );
 		return;

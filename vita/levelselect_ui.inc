@@ -13,14 +13,14 @@ static void LevelOpen() {
 	if ( levelSkill < 0 || levelSkill > 3 ) levelSkill = 1;
 }
 
-static const char *LevelTitle( int index ) {
+static const char *LevelTitle( int index, char *buf, size_t bufSize ) {
 	const char *names[255], *texts[255];
 	int n = mapInfoNum < 255 ? mapInfoNum : 255;
 	for ( int i = 0; i < n; ++i ) {
 		names[i] = mapInfo[i].mapname.c_str();
 		texts[i] = mapInfo[i].textname.c_str();
 	}
-	return level_display_name( index, names, texts, n );
+	return level_format_title( index, names, texts, n, buf, bufSize );
 }
 
 static void LevelMove( int index ) {
@@ -47,16 +47,8 @@ static void LevelLaunch_f() {
 	     strspn( Cmd_Argv( 1 ), "0123456789" ) != strlen( Cmd_Argv( 1 ) ) ||
 	     strlen( Cmd_Argv( 2 ) ) != 1 || !strchr( "0123", Cmd_Argv( 2 )[0] ) ) return;
 	int index = atoi( Cmd_Argv( 1 ) ), difficulty = atoi( Cmd_Argv( 2 ) );
-	if ( index < 0 || index >= LEVEL_COUNT ) return;
-	const char *map = level_campaign[index].mapname;
-	if ( !*map || strlen( map ) >= MAX_QPATH ||
-	     strspn( map, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" ) != strlen( map ) ) return;
-	// These BSPs list their return visit before the first campaign entrance.
-	char command[MAX_QPATH + 8];
-	if ( !strcmp( map, "fortress1" ) || !strcmp( map, "skool1" ) || !strcmp( map, "wforest" ) )
-		Com_sprintf( command, sizeof( command ), "spmap %s$%s_start1", map, map );
-	else
-		Com_sprintf( command, sizeof( command ), "spmap %s", map );
+	char command[MAX_QPATH + 6];
+	if ( !level_launch_command( index, command, sizeof( command ) ) ) return;
 	UI_ForceMenuOff( qfalse );
 	Cvar_Get( "skill", "1", CVAR_ARCHIVE );
 	Cvar_SetValue( "skill", difficulty );
@@ -178,8 +170,9 @@ void UIVitaLevelSelect::Draw() {
 		for ( int row = 0; row < LEVEL_ROWS && levelTop + row < LEVEL_COUNT; ++row ) {
 			int i = levelTop + row, y = 126 + row * 27;
 			bool current = i == levelIndex;
+			char title[128];
 			if ( current ) DrawBox( 74, y, 478, 27, red, .96f );
-			Text( 90, y + 3, 450, .82f, va( "%02d.  %s", i+1, LevelTitle( i ) ), current ? paper : ink );
+			Text( 90, y + 3, 450, .82f, va( "%02d.  %s", i+1, LevelTitle( i, title, sizeof( title ) ) ), current ? paper : ink );
 		}
 		if ( LEVEL_COUNT > LEVEL_ROWS ) {
 			int thumb = 270 * LEVEL_ROWS / LEVEL_COUNT;

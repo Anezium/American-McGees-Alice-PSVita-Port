@@ -38,7 +38,7 @@ An unofficial native PlayStation Vita port of **American McGee's Alice (2000)** 
   - Custom PlayStation Vita button icons (`×`, `○`, `□`, `△`, `L`, `R`, sticks, D-pad) and an engraved PS Vita PCH-1000 **Controls** screen packed automatically inside `app0:base/pak9_vita_ui.pk3`, localized across **English (`INT`)**, **French (`FRA`)**, **German (`DEU`)**, and **Spanish (`ESN`)**.
   - Hybrid menu navigation: navigate with **D-pad / Left Stick** (with soft auto-repeat) or move a free pointer with the **Right Stick** or **Front Touchscreen** (tap to click, drag sliders).
   - Progressive Right Stick aim curve in gameplay, `△` view recentering, and `scePowerRegisterCallback` suspend/resume handling.
-- **Localized Level & Difficulty Selector (`Select` on Main Menu):** Press **`Select`** (or click **Levels**) on the Main Menu to jump directly to any of the **36 canonical campaign maps** across all 9 chapters (`L`/`R` skips chapters, Left/Right switches Easy / Normal / Hard / Nightmare) with authentic progressive weapon loadouts and localized map titles.
+- **Localized Level & Difficulty Selector (`Select` on Main Menu):** Press **`Select`** (or click **Levels**) on the Main Menu to jump directly to any of the **39 canonical campaign visits** (all 36 maps including the 3 return visits to *Fortress of Doors*, *Skool Daze*, and *Caterpillar's Plot*) across all 9 chapters (`L`/`R` skips chapters, Left/Right switches Easy / Normal / Hard / Nightmare) with authentic progressive weapon loadouts and localized map titles.
 - **Native PlayStation Vita Auto-Updater:** Checks GitHub Releases once at startup over TLS 1.2 (using bundled Mozilla roots, SHA-256 verification, atomic same-volume swap with rollback, and native `SceMsgDialog` progress UI), controllable anytime via **Options → Game → Check for Updates** (`vita_update_check`). See [vita/UPDATER.md](vita/UPDATER.md).
 - **Full Multi-Language, Dub & Community Fansub Support:**
   - Auto-discovers any valid `.pk3` placed in `ux0:data/Alice1/base/loc/`: official 2000/2011 packs (`base_f.pk3` French, `base_g.pk3` German, `base_s.pk3` Spanish, `base_d.pk3` Dutch, `base_i.pk3` Italian, `base_j.pk3` Japanese full dub, menus, `j00font`–`j16font` & subtitles), Russian SoftClub Cheshire28 (`base_ru.pk3` full dub, menus, Cyrillic font & subtitles), and community translations/fansubs (`pak5_italiano.pk3`, `pak5_russian.pk3`, `pak5_polish.pk3`, Czech, Hungarian, Portuguese, Slovak, Croatian, Slovenian, Romanian, Turkish, Ukrainian, etc.).
@@ -56,7 +56,7 @@ Captured directly from physical PS Vita hardware running the native SCE GXM rend
 | :---: | :---: |
 | ![Fortress of Doors on PS Vita](media/screenshot-01-fortress-of-doors.png)<br>*Fortress of Doors (60 FPS)* | ![About Face Clocks on PS Vita](media/screenshot-02-about-face-clocks.png)<br>*About Face — Mad Hatter's Domain (60 FPS)* |
 | ![About Face Real-Time Mirror on PS Vita](media/screenshot-03-about-face-mirror.png)<br>*About Face — Real-Time GXM Mirror & Subtitles (60 FPS)* | ![Royal Grounds Combat on PS Vita](media/screenshot-04-royal-grounds-combat.png)<br>*Royal Grounds — Ice Wand Combat (60 FPS)* |
-| ![Pool of Tears on PS Vita](media/screenshot-05-pool-of-tears.png)<br>*Pool of Tears — Translucent Water (60 FPS)* | ![36-Map Level Selector on PS Vita](media/screenshot-06-level-select.png)<br>*Built-in 36-Map Level & Difficulty Selector* |
+| ![Pool of Tears on PS Vita](media/screenshot-05-pool-of-tears.png)<br>*Pool of Tears — Translucent Water (60 FPS)* | ![Level Selector on PS Vita](media/screenshot-06-level-select.png)<br>*Built-in Level & Difficulty Selector* |
 | ![Official Japanese Subtitles on PS Vita](media/screenshot-07-japanese-subtitles.png)<br>*Official Japanese Edition (`j00font`–`j16font` Subtitles, 60 FPS)* | ![Russian SoftClub Cyrillic Menu on PS Vita](media/screenshot-08-russian-cyrillic.png)<br>*Russian SoftClub Cheshire28 Cyrillic UI & PS Vita Prompts* |
 
 <p align="center">
@@ -102,7 +102,7 @@ Across the 7 real-time 60 Hz tour maps verified on physical PS Vita hardware at 
 
 ## Installation
 
-1. **Install the VPK:** Copy `AmericanMcGeesAlice.vpk` (Title ID **`ALICE1001`**, `APP_VER=02.05`) to your PS Vita and install it with VitaShell *(accept the extended-permissions prompt used by the built-in GitHub auto-updater)*.
+1. **Install the VPK:** Copy `AmericanMcGeesAlice.vpk` (Title ID **`ALICE1001`**, `APP_VER=02.06`) to your PS Vita and install it with VitaShell *(accept the extended-permissions prompt used by the built-in GitHub auto-updater)*.
 2. **Stage your PC game data** from `Alice1/bin/base/`:
    - **Fresh standalone install** (stages the 6 `.pk3` archives + 28 loose UI/config files + optional `loc/*.pk3` packs with SHA-256 verification):
      ```sh

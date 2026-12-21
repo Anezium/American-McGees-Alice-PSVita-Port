@@ -119,7 +119,7 @@ parity test or an FPS measurement. The normal VPK has no automatic exit.
 
 ## What is built
 
-- `build/AmericanMcGeesAlice.vpk` (also copied to `build/gxm.vpk`, Title ID `ALICE1001`, `APP_VER=02.05`, `ATTRIBUTE2=12`): native GXM engine. `build/native/game.elf`
+- `build/AmericanMcGeesAlice.vpk` (also copied to `build/gxm.vpk`, Title ID `ALICE1001`, `APP_VER=02.06`, `ATTRIBUTE2=12`): native GXM engine. `build/native/game.elf`
   and `game.map` in the same native directory provide symbols and link evidence.
   The target checks `sceGxmDraw` and rejects GL and runtime compiler linkage.
 - `build/engine.vpk` (`ALDCP0001`): engine, server, both game modules and
